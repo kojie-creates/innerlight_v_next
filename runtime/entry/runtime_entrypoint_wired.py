@@ -1346,6 +1346,17 @@ def handle_user_turn(
                     host_probe_results=dict(scenario.get("host_probe_results") or {}),
                 )
 
+                scenario_command = str(scenario.get("command_name") or "").strip()
+
+                if scenario_command == "/client":
+                    event_state = router.last_event_state or {}
+                    _store_ownership_auto_check(
+                        command_name=str(event_state.get("command_name") or "/client"),
+                        status=str(event_state.get("execution_status") or ""),
+                        blocked_stage=str(event_state.get("blocked_stage") or ""),
+                        missing_inputs=list(event_state.get("missing") or []),
+                    )
+
                 if batch_mode and result.mode != "command":
                     continue
 
