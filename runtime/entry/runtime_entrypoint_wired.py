@@ -526,6 +526,9 @@ def _render_help() -> str:
 
 def _run_verify(router: HostRouter) -> str:
     failures: list[dict[str, str]] = []
+    ownership_auto_check = dict(
+        (router.runtime_health_state or {}).get("ownership_auto_check") or {}
+    )
 
     def add_failure(
         module: str, issue: str, expected: str, observed: str, correction: str
@@ -706,6 +709,20 @@ invalid: /clent test-user
             expected="resolver returns None when no build-eligible profile exists",
             observed="non-null resolver payload returned for synthetic missing slug",
             correction="keep profile eligibility strict and artifact-backed",
+        )
+
+    if ownership_auto_check.get("check_ran") and not ownership_auto_check.get(
+        "match", False
+    ):
+        add_failure(
+            module="ownership_auto_check",
+            issue="owner mismatch",
+            expected=str(ownership_auto_check.get("expected_owner") or "none"),
+            observed=str(ownership_auto_check.get("observed_owner") or "none"),
+            correction=str(
+                ownership_auto_check.get("reason")
+                or "revalidate ownership mapping and activation derivation"
+            ),
         )
 
     if failures:
