@@ -1306,7 +1306,7 @@ def _run_ownership_auto_check(
     observed_owner = active_owner or "none"
 
     return {
-        "check_ran": command_name == "/client",
+        "check_ran": command_name in {"/client", "/runtime"},
         "expected_owner": expected_owner,
         "observed_owner": observed_owner,
         "match": expected_owner == observed_owner,
@@ -1348,7 +1348,7 @@ def handle_user_turn(
 
                 scenario_command = str(scenario.get("command_name") or "").strip()
 
-                if scenario_command == "/client":
+                if scenario_command in {"/client", "/runtime"}:
                     event_state = router.last_event_state or {}
                     _store_ownership_auto_check(
                         command_name=str(event_state.get("command_name") or "/client"),
