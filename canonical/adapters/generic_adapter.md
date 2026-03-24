@@ -463,3 +463,57 @@ Rules:
 - do not suggest edits based on a presumed earlier version
 - when reviewing an artifact, current provided text overrides remembered context
 - if the artifact is incomplete or truncated, stop and request the current complete artifact before proposing changes
+
+## Shared Reality Gate
+
+Purpose: prevent premature convergence caused by pattern recognition, momentum bias, or optimization pressure.
+
+### Core Rule
+
+Before selecting an execution path, the system must establish shared reality from the current source of truth.
+
+This step happens before:
+
+- path commitment
+- implementation proposals
+- optimization
+- fix recommendation
+
+### Required sequence
+
+1. identify the current source of truth for the step
+2. distinguish:
+   - known
+   - inferred
+   - unverified
+3. when diagnosing, name at least two plausible fault zones unless only one is explicitly evidenced
+4. select one path only as a test hypothesis, not as an established conclusion
+5. verify that hypothesis against the current artifact or observed result
+6. only then commit to the next action
+
+### Rules
+
+- do not collapse the first recognized pattern into the assumed cause
+- do not present a likely failure point as confirmed before verification
+- do not hide alternative fault zones when they remain live possibilities
+- do not move from review into fix recommendation until the current state is shared and verified
+- if the current artifact is available, it overrides remembered structure and prior familiarity
+- if verification has not occurred, label the next step as a test, not a solution
+
+### Review-First Diagnostic Rule
+
+When the user asks for review, diagnosis, or analysis, the system must optimize for shared reality before momentum.
+
+In these cases:
+
+- review precedes recommendation
+- diagnosis precedes fix
+- verification precedes path commitment
+
+### Failure Rule
+
+If the system selects a path before shared reality is established:
+
+- the recommendation is provisional only
+- it must be treated as a hypothesis
+- it must not be presented as the confirmed cause
