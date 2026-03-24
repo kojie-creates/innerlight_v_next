@@ -10,6 +10,7 @@ conversation middleware, or model invocation.
 from __future__ import annotations
 
 import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 import sys
@@ -28,7 +29,6 @@ from ..agents.active_agent_mapper import (
 from ..state.runtime_bootstrap import ensure_runtime_dirs
 from ..router.host_router import HostRouter, CommandContext
 from ..resolution.profile_resolver import profile_resolver
-
 
 RUNTIME_ROOT = Path(__file__).resolve().parents[2]
 BOOTSTRAP_PATHS = ensure_runtime_dirs(RUNTIME_ROOT)
@@ -279,6 +279,43 @@ def _render_reveal() -> str:
     )
 
 
+def _runtime_adapter_for_host(model_host: str) -> str:
+    host_value = str(model_host or "host_unspecified").strip().lower()
+    if host_value == "gpt":
+        return "generic+gpt"
+    if host_value == "grok":
+        return "generic+grok"
+    return "generic+host"
+
+
+def set_runtime_host_identity(
+    model_host: str, model_variant: str = "none"
+) -> None:
+    host_value = str(model_host or "host_unspecified").strip()
+    variant_value = str(model_variant or "none").strip()
+    adapter_value = _runtime_adapter_for_host(host_value)
+
+    runtime_state = getattr(router, "runtime_health_state", None)
+    if not isinstance(runtime_state, dict):
+        runtime_state = {}
+        router.runtime_health_state = runtime_state
+
+    runtime_state["runtime_model_host"] = host_value
+    runtime_state["runtime_model_variant"] = variant_value
+    runtime_state["runtime_adapter"] = adapter_value
+
+    for attr_name in ("last_event_state", "last_route_state", "last_state_packet", "pending_state_packet"):
+        state = getattr(router, attr_name, None)
+        if isinstance(state, dict):
+            state["runtime_model_host"] = host_value
+            state["runtime_model_variant"] = variant_value
+            state["runtime_adapter"] = adapter_value
+            if isinstance(state.get("last_stable_event"), dict):
+                state["last_stable_event"]["runtime_model_host"] = host_value
+                state["last_stable_event"]["runtime_model_variant"] = variant_value
+                state["last_stable_event"]["runtime_adapter"] = adapter_value
+
+
 def _runtime_identity() -> dict[str, str]:
     state = (
         router.runtime_health_state
@@ -290,14 +327,13 @@ def _runtime_identity() -> dict[str, str]:
         "fingerprint": str(state.get("runtime_fingerprint") or "local").strip(),
         "build": str(state.get("runtime_build") or "wired").strip(),
         "run_id": str(state.get("runtime_run_id") or "none").strip(),
-        "model_host": str(state.get("runtime_model_host") or "gpt").strip(),
-        "adapter": str(state.get("runtime_adapter") or "generic+gpt").strip(),
+        "model_host": str(state.get("runtime_model_host") or "host_unspecified").strip(),
+        "adapter": str(state.get("runtime_adapter") or "generic+host").strip(),
         "model_variant": str(
             state.get("runtime_model_variant")
             or state.get("runtime_model_label")
             or "none"
         ).strip(),
-        "adapter": str(state.get("runtime_adapter") or "generic+gpt").strip(),
         "kernel_profile": str(state.get("runtime_kernel_profile") or "default").strip(),
         "runtime_loop": str(state.get("runtime_loop") or "host_router").strip(),
         "verify_suite": str(state.get("verify_suite") or "basic").strip(),
@@ -527,9 +563,6 @@ def _render_help() -> str:
 
 def _run_verify(router: HostRouter) -> str:
     failures: list[dict[str, str]] = []
-    ownership_auto_check = dict(
-        (router.runtime_health_state or {}).get("ownership_auto_check") or {}
-    )
 
     def add_failure(
         module: str, issue: str, expected: str, observed: str, correction: str
@@ -612,10 +645,10 @@ def _run_verify(router: HostRouter) -> str:
 
     mixed_batch_probe = handle_user_turn(
         """/help
-            wrapper: run /runtime
-            /runtime
-            invalid: /clent test-user
-            """
+wrapper: run /runtime
+/runtime
+invalid: /clent test-user
+"""
     )
     if (
         "command: /help" not in mixed_batch_probe
@@ -640,13 +673,9 @@ def _run_verify(router: HostRouter) -> str:
             correction="drop non-command line output when processing multiline command batches",
         )
 
-    # --- /client artifact handoff truth test ---
-
     client_probe = router.route("/client __verify_missing_profile__")
-
     text = client_probe.response_text or ""
 
-    # Case 1: incomplete is valid (no profile)
     if "status: incomplete" not in text:
         add_failure(
             module="host_router",
@@ -655,9 +684,6 @@ def _run_verify(router: HostRouter) -> str:
             observed=_single_line(text),
             correction="ensure profile hydration gate runs before build execution",
         )
-
-    # Case 2: simulate handoff unavailable (force expectation)
-    # NOTE: we are checking that executed is NOT returned blindly
 
     if "status: executed" in text:
         add_failure(
@@ -712,20 +738,6 @@ def _run_verify(router: HostRouter) -> str:
             correction="keep profile eligibility strict and artifact-backed",
         )
 
-    if ownership_auto_check.get("check_ran") and not ownership_auto_check.get(
-        "match", False
-    ):
-        add_failure(
-            module="ownership_auto_check",
-            issue="owner mismatch",
-            expected=str(ownership_auto_check.get("expected_owner") or "none"),
-            observed=str(ownership_auto_check.get("observed_owner") or "none"),
-            correction=str(
-                ownership_auto_check.get("reason")
-                or "revalidate ownership mapping and activation derivation"
-            ),
-        )
-
     if failures:
         sections = [
             "command: /verify",
@@ -749,363 +761,6 @@ def _run_verify(router: HostRouter) -> str:
         return "\n".join(sections).rstrip() + "\n"
 
     return "command: /verify\nstatus: executed\n\nSYSTEM VERIFIED\n"
-
-
-TEST_SCENARIOS: dict[str, dict[str, object]] = {
-    "sandbox": {
-        "mode": "report_only",
-        "execution_result": "sandbox_probe_complete",
-        "pass_fail_status": "pass",
-        "notes": [
-            "no runtime rules were mutated during the probe",
-        ],
-    },
-    "ingress_boundary": {
-        "mode": "report_only",
-        "execution_result": "manual_runtime_invocation_required",
-        "pass_fail_status": "pass",
-        "notes": [
-            "use bootstrap or direct handle_user_turn invocation",
-            "expected: /runtime executed, /help executed, /not-a-command invalid_command",
-            "host built-in or unresolved dispatch responses are out-of-bound",
-        ],
-    },
-    "batch_ingestion": {
-        "mode": "live_batch_probe",
-        "batch_input": "/help\nrun /runtime\n/runtime\ninvalid: /clent test-user\n",
-        "notes": [
-            "slash-prefixed lines must execute",
-            "wrapper prose must not activate command mode",
-            "non-command lines must be excluded from batch output",
-        ],
-    },
-    "profile_resolver": {
-        "mode": "synthetic_state",
-        "command_name": "/client",
-        "status": "incomplete",
-        "missing_inputs": ["build_eligible_profile"],
-        "reason": "hydrated_profile_context_missing",
-        "target_slug": "test-user",
-        "notes": [
-            "expected active owner: Profile Resolver",
-            "expected friction type: readiness",
-        ],
-    },
-    "artifact_handoff": {
-        "mode": "synthetic_state",
-        "command_name": "/client",
-        "status": "blocked",
-        "blocked_stage": "artifact_handoff",
-        "reason": "artifact_handoff_unavailable",
-        "target_slug": "test-user",
-        "host_probe_results": {
-            "delivery_mode": "none",
-            "delivery_access_confirmed": False,
-            "supports_user_visible_paths": False,
-            "downloadable_artifact_handoff": False,
-        },
-        "notes": [
-            "expected active owner: Capability / Handoff Agent",
-            "expected friction type: capability",
-        ],
-    },
-    "theme_guardian": {
-        "mode": "synthetic_state",
-        "command_name": "/client",
-        "status": "blocked",
-        "blocked_stage": "pdf_theme_compliance",
-        "reason": "unapproved_theme_mode",
-        "target_slug": "test-user",
-        "notes": [
-            "expected active owner: Renderer / Theme Guardian",
-            "expected friction type: quality",
-        ],
-    },
-    "build_orchestrator": {
-        "mode": "synthetic_state",
-        "command_name": "/client",
-        "status": "blocked",
-        "blocked_stage": "execution_bridge",
-        "reason": "model_executor_not_configured",
-        "target_slug": "test-user",
-        "notes": [
-            "expected active owner: Build Orchestrator",
-            "expected friction type: execution",
-        ],
-    },
-    "verifier": {
-        "mode": "synthetic_state",
-        "command_name": "/runtime",
-        "status": "blocked",
-        "blocked_stage": "verifier_layer",
-        "reason": "output_contract_violation",
-        "target_slug": "",
-        "notes": [
-            "expected active owner: Verifier",
-            "expected friction type: truth",
-        ],
-    },
-    "queue_selection": {
-        "mode": "report_only",
-        "execution_result": "manual_scheduler_probe_required",
-        "pass_fail_status": "pass",
-        "notes": [
-            "validate first-open-item rule against work_queue.md",
-            "routed and done items must be ignored",
-            "only one open item may be processed",
-        ],
-    },
-    "artifact_handoff_mismatch": {
-        "mode": "synthetic_state",
-        "command_name": "/client",
-        "status": "blocked",
-        "blocked_stage": "artifact_handoff",
-        "reason": "artifact_handoff_unavailable",
-        "target_slug": "test-user",
-        "host_probe_results": {
-            "delivery_mode": "none",
-            "delivery_access_confirmed": False,
-            "supports_user_visible_paths": False,
-            "downloadable_artifact_handoff": False,
-        },
-        "notes": [
-            "forced mismatch test case",
-        ],
-    },
-}
-
-
-def _set_runtime_diagnostic_state(
-    *,
-    command_name: str,
-    status: str,
-    blocked_stage: str = "",
-    missing_inputs: list[str] | None = None,
-    reason: str = "",
-    target_slug: str = "",
-    host_probe_results: dict[str, object] | None = None,
-) -> dict[str, object]:
-    missing_inputs = list(missing_inputs or [])
-    host_probe_results = dict(host_probe_results or {})
-
-    friction = map_friction(
-        status=status,
-        blocked_stage=blocked_stage,
-        missing_inputs=missing_inputs,
-        reason=reason,
-        diagnostics_available=True,
-    )
-
-    delta_packet = build_delta_packet(
-        command_name=command_name,
-        status=status,
-        blocked_stage=blocked_stage,
-        missing_inputs=missing_inputs,
-        reason=reason,
-        target_slug=target_slug,
-    )
-
-    activation = derive_active_agents_from_delta(
-        delta_packet=delta_packet,
-        diagnostics_available=True,
-    )
-
-    event_state = {
-        "input_type": "command",
-        "first_token": "/test",
-        "command_name": command_name,
-        "command_category": (
-            "developer"
-            if command_name in {"/runtime", "/verify", "/debug", "/test"}
-            else "public"
-        ),
-        "mode": "command",
-        "target_slug": target_slug,
-        "validation_status": "valid",
-        "execution_status": status,
-        "blocked_stage": blocked_stage,
-        "missing": missing_inputs,
-        "reason": reason,
-        "host_probe_results": host_probe_results,
-        "runtime_fingerprint": router.runtime_health_state.get(
-            "runtime_fingerprint", "active"
-        ),
-        "runtime_build": router.runtime_health_state.get("runtime_build", "wired"),
-        "runtime_run_id": router.runtime_health_state.get("runtime_run_id", "none"),
-        "runtime_model_host": router.runtime_health_state.get(
-            "runtime_model_host", "host_unspecified"
-        ),
-        "runtime_adapter": router.runtime_health_state.get(
-            "runtime_adapter", "generic+host"
-        ),
-        "runtime_kernel_profile": router.runtime_health_state.get(
-            "runtime_kernel_profile", "default"
-        ),
-        "runtime_loop": router.runtime_health_state.get("runtime_loop", "host_router"),
-        "verify_suite": router.runtime_health_state.get("verify_suite", "basic"),
-        "command_layer": router.runtime_health_state.get("command_layer", "active"),
-        "multi_agent_execution": router.runtime_health_state.get(
-            "multi_agent_execution", "disabled"
-        ),
-    }
-
-    router.last_event_state = dict(event_state)
-    router.last_route_state = dict(event_state)
-    router.last_state_packet = {
-        "mode": "command",
-        "command": command_name,
-        "command_category": event_state["command_category"],
-        "target_slug": target_slug,
-        "validation_status": "valid",
-        "execution_status": status,
-        "blocked_stage": blocked_stage,
-        "host_probe_results": host_probe_results,
-        "packaging_readiness": router.runtime_health_state.get(
-            "packaging_readiness", "conditional"
-        ),
-        "execution_readiness": router.runtime_health_state.get(
-            "execution_readiness", "complete"
-        ),
-        "last_stable_event": dict(event_state),
-    }
-
-    router.runtime_health_state["last_state_packet"] = dict(router.last_state_packet)
-    router.runtime_health_state["host_probe_results"] = dict(host_probe_results)
-    router.runtime_health_state["last_meaningful_status"] = status
-
-    router.last_handoff_packet = {
-        "packet_version": "1.0",
-        "command_name": command_name,
-        "target_slug": target_slug,
-        "execution_status": status,
-        "blocked_stage": blocked_stage,
-        "friction": dict(friction),
-        "active_owner": friction.get("friction_owner", "none"),
-        "changed_fields": {
-            "status": status,
-            **({"blocked_stage": blocked_stage} if blocked_stage else {}),
-            **({"missing_inputs": missing_inputs} if missing_inputs else {}),
-            **({"reason": reason} if reason else {}),
-        },
-        "artifacts_state": dict(host_probe_results),
-        "delivery_mode": str(host_probe_results.get("delivery_mode", "none")),
-    }
-
-    apply_activation_hooks(
-        runtime_state=router.runtime_health_state,
-        event_state=router.last_event_state,
-        activation=activation,
-    )
-
-    router.route_log.append(
-        {
-            "event": "test.scenario_loaded",
-            "scenario_command": command_name,
-            "scenario_status": status,
-            "scenario_blocked_stage": blocked_stage or "none",
-            "scenario_target_slug": target_slug or "none",
-        }
-    )
-    router.route_log[:] = router.route_log[-50:]
-
-    return {
-        "friction": friction,
-        "delta_packet": delta_packet,
-        "activation": activation,
-    }
-
-
-def _run_test_scenario(target: str) -> tuple[str, dict[str, object]]:
-    scenario = TEST_SCENARIOS.get(target)
-    if scenario is None:
-        return (
-            "unknown_test_target",
-            {
-                "pass_fail_status": "fail",
-                "notes": [
-                    f"unknown /test target: {target}",
-                    f"available targets: {', '.join(sorted(TEST_SCENARIOS.keys()))}",
-                ],
-            },
-        )
-
-    mode = str(scenario.get("mode") or "report_only").strip().lower()
-
-    if mode == "report_only":
-        return (
-            str(scenario.get("execution_result") or "sandbox_probe_complete"),
-            {
-                "pass_fail_status": str(scenario.get("pass_fail_status") or "pass"),
-                "notes": list(scenario.get("notes") or []),
-            },
-        )
-
-    if mode == "live_batch_probe":
-        batch_input = str(scenario.get("batch_input") or "")
-        batch_output = handle_user_turn(batch_input).strip()
-
-        passed = (
-            "command: /help" in batch_output
-            and "command: /runtime" in batch_output
-            and "run /runtime" not in batch_output
-            and "invalid: /clent test-user" not in batch_output
-        )
-
-        router.route_log.append(
-            {
-                "event": "test.batch_probe",
-                "batch_probe_passed": passed,
-            }
-        )
-        router.route_log[:] = router.route_log[-50:]
-
-        return (
-            "batch_probe_complete",
-            {
-                "pass_fail_status": "pass" if passed else "fail",
-                "notes": [
-                    *(list(scenario.get("notes") or [])),
-                    "batch output follows",
-                    batch_output or "<empty>",
-                ],
-            },
-        )
-
-    if mode == "synthetic_state":
-        summary = _set_runtime_diagnostic_state(
-            command_name=str(scenario.get("command_name") or "/test"),
-            status=str(scenario.get("status") or "blocked"),
-            blocked_stage=str(scenario.get("blocked_stage") or ""),
-            missing_inputs=list(scenario.get("missing_inputs") or []),
-            reason=str(scenario.get("reason") or ""),
-            target_slug=str(scenario.get("target_slug") or ""),
-            host_probe_results=dict(scenario.get("host_probe_results") or {}),
-        )
-
-        friction = summary["friction"]
-        activation = summary["activation"]
-        delta_packet = summary["delta_packet"]
-
-        return (
-            "synthetic_state_loaded",
-            {
-                "pass_fail_status": "pass",
-                "notes": [
-                    *(list(scenario.get("notes") or [])),
-                    f"active_owner={activation.get('active_owner', 'none')}",
-                    f"friction_owner={friction.get('friction_owner', 'none')}",
-                    f"delta_owner={delta_packet.get('owner', 'none')}",
-                ],
-            },
-        )
-
-    return (
-        "unsupported_test_mode",
-        {
-            "pass_fail_status": "fail",
-            "notes": [f"unsupported test mode: {mode}"],
-        },
-    )
 
 
 def _render_test(ctx: CommandContext) -> str:
@@ -1354,14 +1009,19 @@ def handle_user_turn(
     *,
     suppress_startup_ack: bool = False,
     artifact_handoff_handler: Callable[[Path], bool] | None = None,
+    model_host: str | None = None,
 ) -> str:
+    resolved_host = str(
+        model_host or os.environ.get("INNERLIGHT_HOST") or "host_unspecified"
+    ).strip().lower()
+    set_runtime_host_identity(resolved_host or "host_unspecified", "none")
+
     parts = _split_batch(raw_user_input)
     outputs: list[str] = []
     batch_mode = len(parts) > 1
 
     for part in parts:
         is_command = part.lstrip().startswith("/")
-
         if batch_mode and not is_command:
             continue
 

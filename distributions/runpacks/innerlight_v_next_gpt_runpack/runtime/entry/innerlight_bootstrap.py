@@ -10,13 +10,17 @@ Purpose:
 Usage:
 1. Put this file in the same folder as:
    - runtime_entrypoint_wired.py
-   - gpt_host_wrapper.py (optional but preferred for GPT host behavior)
-2. Drag it into the new project folder if needed.
+   - gpt_host_wrapper.py or grok_host_wrapper.py (optional but preferred)
+2. Set INNERLIGHT_HOST environment variable to select the host shim:
+   - "gpt"  => runtime.host_shims.gpt.gpt_host_wrapper
+   - "grok" => runtime.host_shims.grok.grok_host_wrapper
+   - unset  => falls back to GPT, then wired entrypoint directly
 3. Run:
    python innerlight_bootstrap.py "/help"
 
 Examples:
-   python innerlight_bootstrap.py "/runtime"
+   python innerlight_bootstrap.py --host gpt "/runtime"
+   python innerlight_bootstrap.py --host grok "/runtime"
    python innerlight_bootstrap.py "/client chelsea-schoonover"
    python innerlight_bootstrap.py "hello there"
 """
@@ -24,6 +28,7 @@ Examples:
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -33,34 +38,45 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 
-def _load_runtime_handler():
+def _load_runtime_handler(host: str | None = None):
     """
     Preferred path:
-    - GPT wrapper first (keeps host-specific behavior intact)
+    - selected host shim first
     Fallback:
     - wired runtime entrypoint directly
     """
-    try:
-        from runtime.host_shims.gpt.gpt_host_wrapper import process_user_turn
+    resolved_host = (host or os.environ.get("INNERLIGHT_HOST", "")).strip().lower()
 
-        return process_user_turn, "gpt_host_wrapper.process_user_turn"
-    except Exception:
-        pass
+    from runtime.entry.runtime_entrypoint_wired import (
+        handle_user_turn,
+        set_runtime_host_identity,
+    )
 
-    try:
-        from runtime.entry.runtime_entrypoint_wired import handle_user_turn
+    if resolved_host == "grok":
+        from runtime.host_shims.grok.grok_host_wrapper import process_user_turn
 
-        return handle_user_turn, "runtime_entrypoint_wired.handle_user_turn"
-    except Exception as exc:
-        raise RuntimeError(
-            "Could not load InnerLight runtime boundary. "
-            "Make sure this file lives beside runtime_entrypoint_wired.py "
-            "or gpt_host_wrapper.py."
-        ) from exc
+        set_runtime_host_identity(model_host="grok", model_variant="none")
+        return process_user_turn, "grok_host_wrapper.process_user_turn"
+
+    if resolved_host == "gpt" or not resolved_host:
+        try:
+            from runtime.host_shims.gpt.gpt_host_wrapper import process_user_turn
+
+            set_runtime_host_identity(model_host="gpt", model_variant="none")
+            return process_user_turn, "gpt_host_wrapper.process_user_turn"
+        except Exception:
+            set_runtime_host_identity(model_host="gpt", model_variant="none")
+            return handle_user_turn, "runtime_entrypoint_wired.handle_user_turn"
+
+    set_runtime_host_identity(
+        model_host=resolved_host or "host_unspecified",
+        model_variant="none",
+    )
+    return handle_user_turn, "runtime_entrypoint_wired.handle_user_turn"
 
 
-def run_innerlight(user_input: str) -> str:
-    handler, _source = _load_runtime_handler()
+def run_innerlight(user_input: str, host: str | None = None) -> str:
+    handler, _source = _load_runtime_handler(host=host)
     result = handler(user_input)
     return result if isinstance(result, str) else str(result)
 
@@ -74,25 +90,31 @@ def main() -> int:
         nargs="*",
         help="The exact user input to send into InnerLight, including slash commands.",
     )
+    parser.add_argument(
+        "--host",
+        default=None,
+        help='Host shim to use: "gpt" or "grok". Overrides INNERLIGHT_HOST env var.',
+    )
     args = parser.parse_args()
 
     raw_input = " ".join(args.user_input).strip()
     if not raw_input:
         print(
-            "Usage: python innerlight_bootstrap.py \"/help\"\n"
-            "Example: python innerlight_bootstrap.py \"/runtime\""
+            'Usage: python innerlight_bootstrap.py "/help"\n'
+            'Example: python innerlight_bootstrap.py --host gpt "/runtime"\n'
+            'Example: python innerlight_bootstrap.py --host grok "/runtime"'
         )
         return 1
 
     try:
-        output = run_innerlight(raw_input)
+        output = run_innerlight(raw_input, host=args.host)
         print(output.rstrip())
         return 0
     except Exception as exc:
         print(
             "command: system\n"
             "status: blocked\n"
-            f"reason: bootstrap_error\n"
+            "reason: bootstrap_error\n"
             f"detail: {exc}"
         )
         return 2

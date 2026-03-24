@@ -772,6 +772,31 @@ router = HostRouter(
 )
 
 
+def set_runtime_host_identity(model_host: str, model_variant: str = "none") -> None:
+    host_value = str(model_host or "host_unspecified").strip()
+    variant_value = str(model_variant or "none").strip()
+
+    router.runtime_health_state["runtime_model_host"] = host_value
+    router.runtime_health_state["runtime_model_variant"] = variant_value
+
+    if isinstance(router.last_event_state, dict):
+        router.last_event_state["runtime_model_host"] = host_value
+        router.last_event_state["runtime_model_variant"] = variant_value
+
+    if isinstance(router.last_route_state, dict):
+        router.last_route_state["runtime_model_host"] = host_value
+        router.last_route_state["runtime_model_variant"] = variant_value
+
+    if isinstance(getattr(router, "last_state_packet", None), dict):
+        router.last_state_packet["runtime_model_host"] = host_value
+        router.last_state_packet["runtime_model_variant"] = variant_value
+
+    pending_state = getattr(router, "pending_state_packet", None)
+    if isinstance(pending_state, dict):
+        pending_state["runtime_model_host"] = host_value
+        pending_state["runtime_model_variant"] = variant_value
+
+
 def _looks_like_standalone_command(line: str) -> bool:
     stripped = line.strip()
     if not stripped:

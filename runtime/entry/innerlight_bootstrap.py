@@ -14,13 +14,13 @@ Usage:
 2. Set INNERLIGHT_HOST environment variable to select the host shim:
    - "gpt"  => runtime.host_shims.gpt.gpt_host_wrapper
    - "grok" => runtime.host_shims.grok.grok_host_wrapper
-   - unset  => falls back to wired entrypoint directly
+   - unset  => falls back to GPT, then wired entrypoint directly
 3. Run:
    python innerlight_bootstrap.py "/help"
 
 Examples:
-   INNERLIGHT_HOST=gpt  python innerlight_bootstrap.py "/runtime"
-   INNERLIGHT_HOST=grok python innerlight_bootstrap.py "/runtime"
+   python innerlight_bootstrap.py --host gpt "/runtime"
+   python innerlight_bootstrap.py --host grok "/runtime"
    python innerlight_bootstrap.py "/client chelsea-schoonover"
    python innerlight_bootstrap.py "hello there"
 """
@@ -31,74 +31,51 @@ import argparse
 import os
 import sys
 from pathlib import Path
+from typing import Callable
+
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from distributions.runpacks.innerlight_v_next_gpt_runpack.runtime import router
 
-
-def _set_runtime_host_identity(model_host: str, model_variant: str = "none") -> None:
-    runtime_state = getattr(router, "runtime_health_state", None)
-
-    if runtime_state is None:
-        return
-
-    runtime_state["runtime_model_host"] = str(model_host or "host_unspecified").strip()
-    runtime_state["runtime_model_variant"] = str(model_variant or "none").strip()
-
-
-def _load_runtime_handler(host: str | None = None):
+def _load_runtime_handler(host: str | None = None) -> tuple[Callable[[str], str], str]:
     """
-    Host flag (Option A): select the correct shim via the host argument
-    or the INNERLIGHT_HOST environment variable.
-
-    Supported values: "gpt", "grok"
-    Fallback: wired runtime entrypoint directly
+    Preferred path:
+    - selected host shim first
+    Fallback:
+    - wired runtime entrypoint directly
     """
     resolved_host = (host or os.environ.get("INNERLIGHT_HOST", "")).strip().lower()
 
-    if resolved_host == "grok":
-        try:
-            from runtime.host_shims.grok.grok_host_wrapper import process_user_turn
+    from runtime.entry.runtime_entrypoint_wired import handle_user_turn
 
-            _set_runtime_host_identity(
-                model_host="grok",
-                model_variant="none",
-            )
-            return process_user_turn, "grok_host_wrapper.process_user_turn"
-        except Exception as exc:
-            raise RuntimeError(
-                "INNERLIGHT_HOST=grok but grok_host_wrapper could not be loaded."
-            ) from exc
+    if resolved_host == "grok":
+        os.environ["INNERLIGHT_HOST"] = "grok"
+        from runtime.host_shims.grok.grok_host_wrapper import process_user_turn
+
+        return process_user_turn, "grok_host_wrapper.process_user_turn"
 
     if resolved_host == "gpt" or not resolved_host:
+        os.environ["INNERLIGHT_HOST"] = "gpt"
         try:
             from runtime.host_shims.gpt.gpt_host_wrapper import process_user_turn
 
-            _set_runtime_host_identity(
-                model_host="gpt",
-                model_variant="none",
-            )
             return process_user_turn, "gpt_host_wrapper.process_user_turn"
         except Exception:
-            pass
+            return (
+                lambda user_input: handle_user_turn(user_input, model_host="gpt"),
+                "runtime_entrypoint_wired.handle_user_turn",
+            )
 
-    try:
-        from runtime.entry.runtime_entrypoint_wired import handle_user_turn
-
-        _set_runtime_host_identity(
+    os.environ["INNERLIGHT_HOST"] = resolved_host
+    return (
+        lambda user_input: handle_user_turn(
+            user_input,
             model_host=resolved_host or "host_unspecified",
-            model_variant="none",
-        )
-        return handle_user_turn, "runtime_entrypoint_wired.handle_user_turn"
-    except Exception as exc:
-        raise RuntimeError(
-            "Could not load InnerLight runtime boundary. "
-            "Make sure this file lives beside runtime_entrypoint_wired.py "
-            "or a supported host wrapper."
-        ) from exc
+        ),
+        "runtime_entrypoint_wired.handle_user_turn",
+    )
 
 
 def run_innerlight(user_input: str, host: str | None = None) -> str:
@@ -127,7 +104,7 @@ def main() -> int:
     if not raw_input:
         print(
             'Usage: python innerlight_bootstrap.py "/help"\n'
-            'Example: INNERLIGHT_HOST=grok python innerlight_bootstrap.py "/runtime"\n'
+            'Example: python innerlight_bootstrap.py --host gpt "/runtime"\n'
             'Example: python innerlight_bootstrap.py --host grok "/runtime"'
         )
         return 1
