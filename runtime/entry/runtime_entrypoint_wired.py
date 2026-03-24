@@ -29,6 +29,7 @@ from ..state.runtime_bootstrap import ensure_runtime_dirs
 from ..router.host_router import HostRouter, CommandContext
 from ..resolution.profile_resolver import profile_resolver
 
+
 RUNTIME_ROOT = Path(__file__).resolve().parents[2]
 BOOTSTRAP_PATHS = ensure_runtime_dirs(RUNTIME_ROOT)
 STATE_ROOT = BOOTSTRAP_PATHS["runtime_state"]
@@ -544,7 +545,7 @@ def _run_verify(router: HostRouter) -> str:
         )
 
     try:
-        from verifier_agent import (
+        from ..agents.verifier_agent import (
             CandidateOutput,
             OutputContract,
             StatePacket,
@@ -611,10 +612,10 @@ def _run_verify(router: HostRouter) -> str:
 
     mixed_batch_probe = handle_user_turn(
         """/help
-wrapper: run /runtime
-/runtime
-invalid: /clent test-user
-"""
+            wrapper: run /runtime
+            /runtime
+            invalid: /clent test-user
+            """
     )
     if (
         "command: /help" not in mixed_batch_probe
@@ -1359,6 +1360,11 @@ def handle_user_turn(
     batch_mode = len(parts) > 1
 
     for part in parts:
+        is_command = part.lstrip().startswith("/")
+
+        if batch_mode and not is_command:
+            continue
+
         result = router.route(part)
         text = result.response_text or ""
 
