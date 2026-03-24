@@ -1026,6 +1026,7 @@ def handle_user_turn(
             continue
 
         result = router.route(part)
+        set_runtime_host_identity(resolved_host or "host_unspecified", "none")
         text = result.response_text or ""
 
         if part.lstrip().startswith("/test"):
