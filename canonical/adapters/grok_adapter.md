@@ -5,7 +5,7 @@
 model_host: grok
 adapter: generic+grok
 
-Purpose: Apply Grok-specific anti-drift behavior so Grok stays compliant with the shared InnerLight runtime contract without adding a second runtime layer.
+Purpose: Apply Grok-specific anti-drift behavior so Grok stays compliant with the shared InnerLight runtime contract while staying on the same shared wrapper baseline as the other hosts.
 
 This adapter does not define commands.
 It does not redefine schemas.
@@ -17,9 +17,9 @@ Authority order:
 2. innerlight_schemas.md
 3. host_wrapper_spec.md
 4. generic_adapter.md
-5. grok_host_wrapper.py
-6. response_guard.py
-7. grok_adapter.md
+5. grok_adapter.md
+
+Grok-specific nuance belongs in this adapter only. It must not rely on a separate Grok-only host wrapper or response guard layer.
 
 ---
 

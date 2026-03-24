@@ -35,18 +35,18 @@ This file defines how the host must orchestrate them.
 Authority split:
 
 - `command_registry.md` owns the valid command surface
-- `generic_adapter.md` owns shared execution rules after routing
 - `innerlight_schemas.md` owns output structure
-- `artifact_builder.md` owns post-schema artifact build execution for artifact-producing commands
 - `host_wrapper_spec.md` owns pre-model routing, validation, binding, dispatch, and completion enforcement
+- `generic_adapter.md` owns shared execution rules after wrapper routing
+- `artifact_builder.md` owns post-schema artifact build execution for artifact-producing commands
 
 If these files conflict, resolve precedence in this order:
 
 1. `command_registry.md` for command validity
 2. `innerlight_schemas.md` for command output structure
-3. `artifact_builder.md` for artifact-producing command execution after schema resolution
-4. `generic_adapter.md` for shared runtime behavior inside command execution
-5. `host_wrapper_spec.md` for host orchestration and enforcement
+3. `host_wrapper_spec.md` for host-side routing, validation, binding, dispatch, and completion enforcement
+4. `generic_adapter.md` for shared runtime behavior after wrapper routing
+5. `artifact_builder.md` for artifact-producing execution after schema resolution
 
 Interpretation note:
 
