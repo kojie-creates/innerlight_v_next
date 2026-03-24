@@ -32,10 +32,21 @@ import os
 import sys
 from pathlib import Path
 
-
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
+
+from distributions.runpacks.innerlight_v_next_gpt_runpack.runtime import router
+
+
+def _set_runtime_host_identity(model_host: str, model_variant: str = "none") -> None:
+    runtime_state = getattr(router, "runtime_health_state", None)
+
+    if runtime_state is None:
+        return
+
+    runtime_state["runtime_model_host"] = str(model_host or "host_unspecified").strip()
+    runtime_state["runtime_model_variant"] = str(model_variant or "none").strip()
 
 
 def _load_runtime_handler(host: str | None = None):
@@ -52,6 +63,10 @@ def _load_runtime_handler(host: str | None = None):
         try:
             from runtime.host_shims.grok.grok_host_wrapper import process_user_turn
 
+            _set_runtime_host_identity(
+                model_host="grok",
+                model_variant="none",
+            )
             return process_user_turn, "grok_host_wrapper.process_user_turn"
         except Exception as exc:
             raise RuntimeError(
@@ -62,6 +77,10 @@ def _load_runtime_handler(host: str | None = None):
         try:
             from runtime.host_shims.gpt.gpt_host_wrapper import process_user_turn
 
+            _set_runtime_host_identity(
+                model_host="gpt",
+                model_variant="none",
+            )
             return process_user_turn, "gpt_host_wrapper.process_user_turn"
         except Exception:
             pass
@@ -69,6 +88,10 @@ def _load_runtime_handler(host: str | None = None):
     try:
         from runtime.entry.runtime_entrypoint_wired import handle_user_turn
 
+        _set_runtime_host_identity(
+            model_host=resolved_host or "host_unspecified",
+            model_variant="none",
+        )
         return handle_user_turn, "runtime_entrypoint_wired.handle_user_turn"
     except Exception as exc:
         raise RuntimeError(
@@ -103,9 +126,9 @@ def main() -> int:
     raw_input = " ".join(args.user_input).strip()
     if not raw_input:
         print(
-            "Usage: python innerlight_bootstrap.py \"/help\"\n"
-            "Example: INNERLIGHT_HOST=grok python innerlight_bootstrap.py \"/runtime\"\n"
-            "Example: python innerlight_bootstrap.py --host grok \"/runtime\""
+            'Usage: python innerlight_bootstrap.py "/help"\n'
+            'Example: INNERLIGHT_HOST=grok python innerlight_bootstrap.py "/runtime"\n'
+            'Example: python innerlight_bootstrap.py --host grok "/runtime"'
         )
         return 1
 
@@ -117,7 +140,7 @@ def main() -> int:
         print(
             "command: system\n"
             "status: blocked\n"
-            f"reason: bootstrap_error\n"
+            "reason: bootstrap_error\n"
             f"detail: {exc}"
         )
         return 2
