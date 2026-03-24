@@ -854,6 +854,23 @@ TEST_SCENARIOS: dict[str, dict[str, object]] = {
             "only one open item may be processed",
         ],
     },
+    "artifact_handoff_mismatch": {
+        "mode": "synthetic_state",
+        "command_name": "/client",
+        "status": "blocked",
+        "blocked_stage": "artifact_handoff",
+        "reason": "artifact_handoff_unavailable",
+        "target_slug": "test-user",
+        "host_probe_results": {
+            "delivery_mode": "none",
+            "delivery_access_confirmed": False,
+            "supports_user_visible_paths": False,
+            "downloadable_artifact_handoff": False,
+        },
+        "notes": [
+            "forced mismatch test case",
+        ],
+    },
 }
 
 
@@ -1373,6 +1390,21 @@ def handle_user_turn(
                         blocked_stage=str(event_state.get("blocked_stage") or ""),
                         missing_inputs=list(event_state.get("missing") or []),
                     )
+
+                    if scenario_target == "artifact_handoff_mismatch":
+                        ownership_check = dict(
+                            (router.runtime_health_state or {}).get(
+                                "ownership_auto_check"
+                            )
+                            or {}
+                        )
+                        ownership_check["observed_owner"] = "Build Orchestrator"
+                        ownership_check["match"] = ownership_check.get(
+                            "expected_owner"
+                        ) == ownership_check.get("observed_owner")
+                        router.runtime_health_state["ownership_auto_check"] = (
+                            ownership_check
+                        )
 
                 if batch_mode and result.mode != "command":
                     continue
