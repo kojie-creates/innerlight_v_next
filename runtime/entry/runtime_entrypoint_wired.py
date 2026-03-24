@@ -16,6 +16,8 @@ import sys
 import re
 from typing import Callable
 
+from distributions.runpacks.innerlight_v_next_gpt_runpack.runtime import router
+
 from ..diagnostics.friction_mapper import map_friction
 from ..diagnostics.handoff_packet import summarize_handoff_packet
 from ..diagnostics.delta_handoff import build_delta_packet
@@ -391,6 +393,24 @@ def _render_debug() -> str:
         "\n".join(f"- {name}" for name in activation["active_agents"]) or "- none"
     )
 
+    ownership_auto_check = dict(
+        (router.runtime_health_state or {}).get("ownership_auto_check") or {}
+    )
+
+    ownership_lines = (
+        "\n".join(
+            [
+                f"- check_ran: {ownership_auto_check.get('check_ran', False)}",
+                f"- expected_owner: {ownership_auto_check.get('expected_owner', 'none') or 'none'}",
+                f"- observed_owner: {ownership_auto_check.get('observed_owner', 'none') or 'none'}",
+                f"- match: {ownership_auto_check.get('match', False)}",
+                f"- reason: {ownership_auto_check.get('reason', 'none') or 'none'}",
+            ]
+        )
+        if ownership_auto_check
+        else "- none"
+    )
+
     return (
         "command: /debug\n"
         "status: executed\n\n"
@@ -428,6 +448,8 @@ def _render_debug() -> str:
         f"- type: {friction['friction_type']}\n"
         f"- owner: {friction['friction_owner']}\n"
         f"- signal: {friction['friction_signal']}\n"
+        "Ownership auto-check\n"
+        f"{ownership_lines}\n\n"
     )
 
 
@@ -1203,6 +1225,95 @@ def _finalize_artifact_handoff(
     return "\n".join(rewritten).rstrip() + "\n"
 
 
+def _store_ownership_auto_check(
+    *,
+    command_name: str,
+    status: str,
+    blocked_stage: str = "",
+    missing_inputs: list[str] | None = None,
+) -> dict[str, object]:
+    event_state = router.last_event_state or {}
+    runtime_state = router.runtime_health_state or {}
+
+    delta_packet = build_delta_packet(
+        command_name=command_name,
+        status=status,
+        blocked_stage=blocked_stage,
+        missing_inputs=list(missing_inputs or []),
+        reason=str(event_state.get("reason") or ""),
+        target_slug=str(event_state.get("target_slug") or ""),
+    )
+
+    activation = derive_active_agents_from_delta(
+        delta_packet=delta_packet,
+        diagnostics_available=True,
+    )
+
+    observed_owner = str(activation.get("active_owner") or "none").strip() or "none"
+
+    result = _run_ownership_auto_check(
+        command_name=command_name,
+        status=status,
+        blocked_stage=blocked_stage,
+        missing_inputs=missing_inputs,
+        active_owner=observed_owner,
+    )
+
+    runtime_state["ownership_auto_check"] = dict(result)
+    return result
+
+
+def _run_ownership_auto_check(
+    *,
+    command_name: str,
+    status: str,
+    blocked_stage: str = "",
+    missing_inputs: list[str] | None = None,
+    active_owner: str = "",
+) -> dict[str, object]:
+    missing_inputs = list(missing_inputs or [])
+
+    # expected owner logic
+    if status == "incomplete":
+        expected_owner = "Profile Resolver"
+        reason = "incomplete requires profile resolution"
+
+    elif status == "blocked" and blocked_stage == "artifact_handoff":
+        expected_owner = "Capability / Handoff Agent"
+        reason = "artifact handoff failure"
+
+    elif status == "blocked" and blocked_stage == "pdf_theme_compliance":
+        expected_owner = "Renderer / Theme Guardian"
+        reason = "theme compliance failure"
+
+    elif status == "blocked" and blocked_stage in {
+        "execution_bridge",
+        "renderer_discovery",
+        "pdf_render_or_delivery",
+        "delivery_bundle_packaging",
+    }:
+        expected_owner = "Build Orchestrator"
+        reason = "execution-stage failure"
+
+    elif status == "blocked" and blocked_stage == "verifier_layer":
+        expected_owner = "Verifier"
+        reason = "verifier failure"
+
+    else:
+        expected_owner = "none"
+        reason = "no rule matched"
+
+    observed_owner = active_owner or "none"
+
+    return {
+        "check_ran": command_name == "/client",
+        "expected_owner": expected_owner,
+        "observed_owner": observed_owner,
+        "match": expected_owner == observed_owner,
+        "reason": reason,
+    }
+
+
 def handle_user_turn(
     raw_user_input: str,
     *,
@@ -1243,6 +1354,14 @@ def handle_user_turn(
                 text,
                 artifact_handoff_handler=artifact_handoff_handler,
             ).rstrip()
+
+            event_state = router.last_event_state or {}
+            _store_ownership_auto_check(
+                command_name=str(event_state.get("command_name") or "/client"),
+                status=str(event_state.get("execution_status") or ""),
+                blocked_stage=str(event_state.get("blocked_stage") or ""),
+                missing_inputs=list(event_state.get("missing") or []),
+            )
 
         if text:
             outputs.append(text)
