@@ -24,6 +24,7 @@ Define the exact source manifest for a flat single-directory runtime pack.
 - runtime/entry/runtime_entrypoint_wired.py
 - runtime/entry/innerlight_bootstrap.py
 - runtime/router/host_router.py
+- runtime/router/conversation_mediator.py
 - runtime/state/runtime_bootstrap.py
 - runtime/diagnostics/host_environment.py
 - runtime/build/render_client_package.py
@@ -37,6 +38,9 @@ Define the exact source manifest for a flat single-directory runtime pack.
 - runtime/agents/capability_handoff_agent.py
 - runtime/agents/verifier_agent.py
 - runtime/agents/renderer_theme_guardian_agent.py
+
+## Authority-only (not package-required)
+- canonical/router/conversation_mediation_contract.md
 
 ## Output layout
 Flat single-directory package.

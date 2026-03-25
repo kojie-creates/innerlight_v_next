@@ -17,8 +17,6 @@ import sys
 import re
 from typing import Callable
 
-from distributions.runpacks.innerlight_v_next_gpt_runpack.runtime import router
-
 from ..diagnostics.friction_mapper import map_friction
 from ..diagnostics.handoff_packet import summarize_handoff_packet
 from ..diagnostics.delta_handoff import build_delta_packet
@@ -288,9 +286,7 @@ def _runtime_adapter_for_host(model_host: str) -> str:
     return "generic+host"
 
 
-def set_runtime_host_identity(
-    model_host: str, model_variant: str = "none"
-) -> None:
+def set_runtime_host_identity(model_host: str, model_variant: str = "none") -> None:
     host_value = str(model_host or "host_unspecified").strip()
     variant_value = str(model_variant or "none").strip()
     adapter_value = _runtime_adapter_for_host(host_value)
@@ -304,7 +300,12 @@ def set_runtime_host_identity(
     runtime_state["runtime_model_variant"] = variant_value
     runtime_state["runtime_adapter"] = adapter_value
 
-    for attr_name in ("last_event_state", "last_route_state", "last_state_packet", "pending_state_packet"):
+    for attr_name in (
+        "last_event_state",
+        "last_route_state",
+        "last_state_packet",
+        "pending_state_packet",
+    ):
         state = getattr(router, attr_name, None)
         if isinstance(state, dict):
             state["runtime_model_host"] = host_value
@@ -327,7 +328,9 @@ def _runtime_identity() -> dict[str, str]:
         "fingerprint": str(state.get("runtime_fingerprint") or "local").strip(),
         "build": str(state.get("runtime_build") or "wired").strip(),
         "run_id": str(state.get("runtime_run_id") or "none").strip(),
-        "model_host": str(state.get("runtime_model_host") or "host_unspecified").strip(),
+        "model_host": str(
+            state.get("runtime_model_host") or "host_unspecified"
+        ).strip(),
         "adapter": str(state.get("runtime_adapter") or "generic+host").strip(),
         "model_variant": str(
             state.get("runtime_model_variant")
@@ -1011,9 +1014,11 @@ def handle_user_turn(
     artifact_handoff_handler: Callable[[Path], bool] | None = None,
     model_host: str | None = None,
 ) -> str:
-    resolved_host = str(
-        model_host or os.environ.get("INNERLIGHT_HOST") or "host_unspecified"
-    ).strip().lower()
+    resolved_host = (
+        str(model_host or os.environ.get("INNERLIGHT_HOST") or "host_unspecified")
+        .strip()
+        .lower()
+    )
     set_runtime_host_identity(resolved_host or "host_unspecified", "none")
 
     parts = _split_batch(raw_user_input)

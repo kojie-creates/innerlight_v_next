@@ -33,7 +33,7 @@ Sub-layers:
 |---|---|
 | `commands/` | Command registry — the only valid command surface |
 | `schemas/` | Output contracts for every registered command |
-| `router/` | Router design spec and implementation brief |
+| `router/` | Router design spec, implementation brief, and conversation mediation contract (non-command path authority) |
 | `adapters/` | Generic adapter (shared) and GPT adapter (host-specific) |
 | `host/` | Host wrapper enforcement specification |
 | `builder/` | Artifact builder contract for `/client` |
@@ -46,6 +46,7 @@ Sub-layers:
 3. `builder/artifact_builder.md` — artifact build execution
 4. `adapters/generic_adapter.md` — shared runtime behavior
 5. `host/host_wrapper_spec.md` — host orchestration and enforcement
+6. `router/conversation_mediation_contract.md` — non-command path mediation authority (governs the conversational branch only; the slash-first activation boundary defined in `command_router.md` is upstream and unaffected)
 
 ---
 

@@ -180,18 +180,34 @@ class HostRouter:
         return result
 
     def _route_conversation(self, raw_input: str) -> RouteResult:
+        from .conversation_mediator import ConversationMediator
+
+        mediator = ConversationMediator()
+        mediation_ctx = mediator.mediate(
+            raw_input,
+            runtime_health_state=self.runtime_health_state,
+            host_environment=dict(self.host_environment) if self.host_environment else {},
+        )
+
+        mediation_summary: JSONDict = {
+            "mediated": True,
+            "agent_activation_resolved": mediation_ctx.agent_activation_resolved,
+            "active_agent": mediation_ctx.active_agent,
+            "persona_constraints": mediation_ctx.persona_constraints,
+        }
+
         if self.conversation_handler is None:
             return RouteResult(
                 mode="conversation",
                 response_text=raw_input,
-                payload={"passthrough": True, "status": "conversation"},
+                payload={"status": "conversation", **mediation_summary},
             )
 
         response_text = self.conversation_handler(raw_input)
         return RouteResult(
             mode="conversation",
             response_text=response_text,
-            payload={"status": "conversation"},
+            payload={"status": "conversation", **mediation_summary},
         )
 
     def _resolve_host_environment(self) -> JSONDict:

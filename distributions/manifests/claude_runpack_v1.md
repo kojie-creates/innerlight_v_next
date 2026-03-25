@@ -1,9 +1,11 @@
 # InnerLight Runpack Manifest v1
 
 ## Purpose
+
 Define the exact source manifest for a flat single-directory runtime pack.
 
 ## Packaging rules
+
 - Use source paths only for verification and file collection.
 - Final packaged output must be a flat single-directory folder plus one matching zip.
 - Do not preserve canonical/ or runtime/ subfolders inside the final runpack.
@@ -13,6 +15,7 @@ Define the exact source manifest for a flat single-directory runtime pack.
 - Do not include workspace, archive, older runpack outputs, or unrelated experiments.
 
 ## Shared core — canonical
+
 - canonical/commands/command_registry.md
 - canonical/schemas/innerlight_schemas.md
 - canonical/adapters/generic_adapter.md
@@ -21,9 +24,11 @@ Define the exact source manifest for a flat single-directory runtime pack.
 - canonical/themes/pdf_theme_reference.md
 
 ## Shared core — runtime
+
 - runtime/entry/runtime_entrypoint_wired.py
 - runtime/entry/innerlight_bootstrap.py
 - runtime/router/host_router.py
+- runtime/router/conversation_mediator.py
 - runtime/state/runtime_bootstrap.py
 - runtime/diagnostics/host_environment.py
 - runtime/build/render_client_package.py
@@ -38,29 +43,39 @@ Define the exact source manifest for a flat single-directory runtime pack.
 - runtime/agents/verifier_agent.py
 - runtime/agents/renderer_theme_guardian_agent.py
 
+## Authority-only (package-required)
+
+- canonical/router/conversation_mediation_contract.md
+
 ## Output layout
+
 Flat single-directory package.
 
 ## Excluded by default
-- workspace/**
-- archive/**
-- distributions/**
+
+- workspace/\*\*
+- archive/\*\*
+- distributions/\*\*
 - deprecated shims
 - legacy response guards
 - unrelated experiments
 - docs unless explicitly requested
 
 ## Package
+
 - package_name: v1_claude_runpack
 - target_host: claude
 
 ## Host-specific overlay
+
 - canonical/adapters/claude_adapter.md
 
 ## Host purity rule
+
 Do not include GPT or Grok adapters or host-shim files.
 
 ## Final verdict values
+
 - packaged_successfully
 - blocked_missing_required_files
 - blocked_manifest_mismatch

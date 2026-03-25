@@ -4,6 +4,423 @@
 
 ---
 
+## 2026-03-24 — Enforce slash-command ingress through GPT host wrapper
+
+status: open
+
+goal:
+
+enforce that leading slash-command input enters through gpt_host_wrapper.process_user_turn() and reaches runtime_entrypoint_wired.handle_user_turn() before any normal conversation path
+
+success_criteria:
+
+leading slash input is routed through GPT host ingress before normal chat handling
+non-command input continues through the normal conversation path
+slash-command turns are not answered directly through conversational simulation
+command payload returned from the wired boundary is passed through without conversational bleed
+
+constraints:
+
+do not modify non-command conversation behavior beyond ingress classification
+do not change command registry contents
+do not change command schemas
+do not introduce new command activation patterns beyond leading slash input
+do not collapse shared runtime and host-layer handoff responsibilities
+
+stop_condition:
+
+slash-command ingress is host-enforced for GPT path and normal conversation path remains unchanged
+
+---
+
+### 2026-03-24 — Validate packet construction against lifecycle authority
+
+status: done
+closed_at: 2026-03-24
+closed_by: Product Steward (qa-tester compliance report produced — verdict: FAIL; two blocking findings: (1) non-canonical signal `boundary_definition` in 2026-03-22_host_router_theme_compliance_exclusion.md; (2) self-referential handoff_to: Engineering on implementation packet 2026-03-23_execute_live_multi_role_chain.md suppresses canonical Engineering → qa-tester transition; three non-blocking findings also reported; no fixes implemented; stop_condition met)
+
+goal:
+
+- determine whether role_handoff_schema packets are ever constructed in a way that conflicts with canonical lifecycle and role handoff rules
+
+success_criteria:
+
+- QA checks whether initial and downstream packets match:
+  - `core_execution_loop.md`
+  - `role_descriptions.md`
+- QA confirms whether packet fields are being used only to represent present routing state
+- QA identifies any case where a packet encodes:
+  - future stop logic
+  - downstream suppression
+  - lifecycle override
+- QA returns a clear PASS/FAIL on packet-lifecycle compliance
+- no fixes implemented
+
+constraints:
+
+- validation only
+- do not modify scheduler logic
+- do not modify packet builder logic
+- do not introduce new rules
+- analyze only current source-of-truth behavior
+- findings must be directly observable from docs and current behavior
+
+notes:
+
+- known failure case to review:
+  - implementation item produced file changes
+  - packet set `handoff_to: none`
+  - canonical lifecycle required `Engineering -> qa-tester`
+
+stop_condition:
+
+- QA produces a bounded compliance report with direct evidence
+- no downstream implementation triggered
+
+---
+
+2026-03-24 — Investigate QA handoff suppression in implementation flow
+
+status: done
+closed_at: 2026-03-24
+closed_by: Product Steward (truth_cleared_final_report — qa-tester validation + runtime-truth-keeper final report; lifecycle compliance verdict: FAIL; root cause: initial packet construction sets handoff_to: none based on stop_condition misapplication; scheduler chain continuation logic not defective; no fixes implemented)
+
+goal:
+
+Determine why QA is not triggered after Engineering in implementation tasks when lifecycle requires it
+
+success_criteria:
+
+Identify whether QA suppression is caused by:
+initial packet construction (handoff_to: none)
+stop_condition interpretation
+scheduler chain continuation logic
+Confirm whether current behavior violates documented implementation path (Engineering → qa-tester)
+Produce a clear PASS/FAIL on lifecycle compliance
+No fixes implemented — investigation only
+
+constraints:
+
+do not modify runtime or scheduler logic
+do not introduce new rules
+analyze only current source-of-truth behavior
+no speculative reasoning — findings must be directly observable
+
+notes:
+
+known case: implementation task completed with file changes but QA did not execute
+packet included: handoff_to: none (stop_condition specifies no downstream triggered)
+
+---
+
+## 2026-03-24 — Update runpack manifests for conversation mediation layer
+
+status: open
+
+goal:
+
+determine and apply the minimum manifest updates required so runpacks stay aligned with the conversation mediation layer now present in source
+
+success_criteria:
+
+manifest policy clearly decides whether canonical/router/conversation_mediation_contract.md is package-required or authority-only
+runtime/router/conversation_mediator.py is included in every runpack manifest where host_router.py is included
+host purity rules remain unchanged
+no unrelated files are added to any manifest
+repackaging after the manifest update includes all newly required files without collision
+
+constraints:
+
+manifest work only
+do not modify runtime implementation
+do not modify scheduler logic
+do not broaden scope beyond conversation mediation packaging alignment
+preserve flat single-directory packaging rules exactly as written in the manifests
+
+stop_condition:
+
+manifest updates are complete and accepted as source-of-truth
+no downstream implementation triggered
+
+---
+
+### 2026-03-24 — Generalize steward closure after terminal completion
+
+status: done
+closed_at: 2026-03-24
+closed_by: Product Steward (truth_cleared — Architect authority_alignment, Generalized Steward Closure Rule written to innerlight_team/workflows/core_execution_loop.md § Closure, covering all three terminal completion types, no downstream implementation triggered)
+
+goal:
+
+- define and integrate a rule that requires Product Steward to close the active work_queue item whenever a run reaches terminal completion and queue closure is required
+
+success_criteria:
+
+- a formal rule exists defining:
+  - eligibility: any terminal role result that completes the active item and requires queue closure
+  - behavior: Product Steward updates the active `work_queue.md` item to `done`
+  - coverage includes:
+    - already-satisfied resolution closure
+    - completed structural_design / authority_alignment closure
+    - post-truth implementation closure
+- rule is expressed as system behavior, not scheduler logic
+- no terminal item remains open after a completed run that requires closure
+
+constraints:
+
+- do not modify scheduler logic
+- do not trigger new implementation during this item
+- keep rule minimal, explicit, and enforceable
+- do not broaden scope beyond steward queue-closure behavior after terminal completion
+
+stop_condition:
+
+- rule is defined and accepted as source-of-truth
+- no downstream implementation or packaging triggered
+
+---
+
+### 2026-03-24 — Formalize post-truth steward closure rule
+
+status: done
+closed_at: 2026-03-24
+closed_by: Product Steward (truth_cleared — Architect authority_alignment, Post-Truth Steward Closure Rule written to innerlight_team/workflows/core_execution_loop.md § Closure, no downstream implementation triggered)
+
+goal:
+
+- define and integrate a rule that requires Product Steward to close the active work_queue item after a terminal implementation chain reaches runtime-truth-keeper final clearance
+
+success_criteria:
+
+- a formal rule exists defining:
+  - eligibility: implementation item + terminal runtime-truth-keeper result (`truth_cleared_final_report`)
+  - behavior: Product Steward updates the active `work_queue.md` item to `done`
+  - restriction: no RTK packaging/distribution step is implied when no packaging is required
+  - restriction: no new execution chain begins during closure
+- rule is expressed as system behavior, not scheduler logic
+- rule preserves ownership boundaries:
+  - Engineering builds
+  - qa-tester validates
+  - runtime-truth-keeper confirms reality
+  - Product Steward updates project truth
+- rule closes the gap between terminal truth and queue truth
+
+constraints:
+
+- do not modify scheduler logic
+- do not trigger new implementation during this item
+- do not broaden scope beyond post-truth queue closure behavior
+- keep rule minimal, explicit, and enforceable
+
+stop_condition:
+
+- rule is defined and accepted as source-of-truth
+- no downstream implementation or packaging triggered
+
+---
+
+### 2026-03-24 — Formalize conversation mediation layer in authority
+
+status: open
+
+goal:
+
+- formally recognize the conversation mediation layer as an authority-level part of InnerLight OS behavior
+
+success_criteria:
+
+- authoritative source-of-truth explicitly states that non-command input is mediated by InnerLight OS before model response
+- `canonical/router/conversation_mediation_contract.md` is accepted as the governing authority for the non-command path
+- authority statement preserves the slash-first command boundary unchanged
+- no new runtime behavior is introduced beyond what is already implemented and verified in source
+
+constraints:
+
+- authority work only
+- do not modify scheduler logic
+- do not modify agent workflows
+- do not trigger implementation, QA, or packaging during this item
+- do not broaden scope beyond authority recognition of the non-command path
+
+stop_condition:
+
+- conversation mediation is formally recognized in authority
+- source-of-truth updated only as needed to lock the behavior
+- no downstream execution triggered
+
+---
+
+### 2026-03-24 — Implement minimal conversation mediation layer v1
+
+status: open
+
+goal:
+
+- implement the smallest valid version of the conversation mediation contract so non-command input passes through an InnerLight OS mediation step before model response
+
+success_criteria:
+
+- non-command input no longer uses bare passthrough behavior
+- `HostRouter._route_conversation()` invokes a defined InnerLight mediation path before returning output
+- command behavior remains unchanged
+- slash-first activation boundary remains unchanged
+- mediation is minimal and contract-aligned
+- no agent expansion, no multi-stage orchestration, no artifact/build behavior introduced
+
+constraints:
+
+- implement only a v1 mediation layer
+- do not modify command routing logic
+- do not modify `/client`, `/runtime`, `/verify`, `/debug`, or slash-command behavior
+- do not introduce new roles, new commands, or new packaging rules
+- do not implement full agent activation, full memory/state orchestration, or multi-step conversation workflows
+- keep changes limited to the non-command path and any minimum supporting spec-aligned wiring only
+
+stop_condition:
+
+- non-command input is mediated by InnerLight OS before response
+- command path remains intact
+- bounded implementation is complete and ready for QA
+
+---
+
+### 2026-03-24 — Evaluate adding conversation mediation layer
+
+status: done
+closed_at: 2026-03-24
+closed_by: Product Steward (truth_cleared — Architect structural_design, verdict: feasible, one bounded recommendation produced, derived work item added to queue)
+
+goal:
+
+- determine whether a formal conversation mediation layer should be introduced so that non-command input flows through InnerLight OS instead of direct passthrough
+
+success_criteria:
+
+- clear verdict: feasible or not feasible
+- if feasible, exactly one bounded next step defined
+
+constraints:
+
+- evaluation only
+- no implementation
+- stop after verdict
+
+---
+
+### 2026-03-24 — Define canonical conversation mediation contract
+
+status: done
+closed_at: 2026-03-24
+closed_by: Product Steward (truth_cleared — Architect structural_design, spec document produced at canonical/router/conversation_mediation_contract.md, stop_condition met)
+
+goal:
+
+- create canonical/router/conversation_mediation_contract.md defining what InnerLight OS must do with non-command input before it is forwarded to the model or returned as a response
+
+success_criteria:
+
+- spec document exists at canonical/router/conversation_mediation_contract.md
+- document defines the mediation contract for non-command input (e.g. runtime state context, agent activation gating, OS persona constraints)
+- document is additive only — no existing source files modified
+- slash-first activation boundary is explicitly preserved in the spec
+
+constraints:
+
+- design artifact only — no implementation
+- do not modify runtime/, host_router.py, or any execution files
+- do not broaden scope beyond the non-command path contract
+- stop after spec document is produced
+
+source: Architect feasible verdict (structural_design, 2026-03-24)
+
+---
+
+### 2026-03-24 — Formalize feasible structural design escalation rule
+
+status: done
+closed_at: 2026-03-24
+closed_by: Product Steward (truth_cleared — Architect structural_design, rule written to innerlight_team/workflows/core_execution_loop.md, no downstream execution triggered)
+
+goal:
+
+- define and integrate a rule that converts a feasible structural design verdict into one bounded Product Steward-generated implementation ticket
+
+success_criteria:
+
+- a formal rule exists defining:
+  - eligibility: structural_design + feasible verdict + exactly one bounded recommendation
+  - behavior: Product Steward generates exactly one new work_queue item
+  - restriction: no direct Architect → Engineering handoff
+  - restriction: no ticket creation for non-feasible, uncertain, or multi-option outputs
+- rule is expressed as part of system behavior (not scheduler logic)
+- rule preserves phase discipline: design → stewardship → future execution
+- rule does not introduce multi-step expansion or automatic execution
+
+constraints:
+
+- do not modify scheduler logic
+- do not trigger Engineering during this item
+- do not create more than one derived work item
+- do not broaden scope beyond this rule definition
+- keep rule minimal, explicit, and enforceable
+
+stop_condition:
+
+- rule is defined and accepted as source-of-truth
+- no additional implementation or downstream execution triggered
+
+---
+
+### 2026-03-24 — Evaluate readiness for core vs full package split
+
+status: open
+
+goal:
+
+- determine how close the current runtime is to an explicit architectural split between core package and full package
+
+success_criteria:
+
+- identify the minimum files and responsibilities required for the core package
+- identify the additional files and responsibilities required for the full package
+- assess whether the split is feasible without redesign
+- if feasible, produce one bounded engineering recommendation for the next implementation step
+- if not feasible, return the blocking architectural reason without triggering implementation
+
+constraints:
+
+- evaluation only unless a bounded engineering step is explicitly justified by the findings
+- do not modify source files during the architectural evaluation phase
+- do not broaden scope beyond core package vs full package separation
+- stop after architectural verdict, or after one bounded downstream handoff if explicitly warranted
+
+---
+
+### 2026-03-24 — Add package markers for runtime imports
+
+status: done
+closed_at: 2026-03-24
+closed_by: Product Steward (already_satisfied — all **init**.py files present in runtime package tree, /runtime and /verify execute successfully)
+
+goal:
+
+- ensure the runtime package tree is importable in local execution and packaged execution contexts
+
+success_criteria:
+
+- required `__init__.py` files exist in the runtime package directories
+- `python innerlight_bootstrap.py --host gpt "/runtime"` executes successfully
+- `python innerlight_bootstrap.py --host gpt "/verify"` executes successfully
+- no unrelated files are modified
+
+constraints:
+
+- only add missing `__init__.py` files
+- do not modify command logic, schemas, adapters, or packaging behavior
+- stop after import readiness is restored
+
+---
+
 ### 2026-03-22 — Missing **init**.py files in runtime
 
 source: system_observation

@@ -10,16 +10,6 @@ Purpose:
 - complete GPT-local runtime append and native artifact handoff
 """
 
-"""
-Thin GPT host ingress wrapper for InnerLight.
-
-Purpose:
-- enforce the command boundary before normal GPT conversation flow
-- route slash-first input through runtime_entrypoint_wired.handle_user_turn(...)
-- return command payloads directly with no conversational bleed
-- complete GPT-local runtime append and native artifact handoff
-"""
-
 
 import re
 import sys
@@ -115,6 +105,16 @@ def process_user_turn(
     *,
     artifact_handoff_handler: Callable[[Path], bool] | None = None,
 ) -> str:
+    # Host-layer ingress enforcement.
+    # Leading slash input must enter through the wired entrypoint boundary
+    # (runtime_entrypoint_wired.handle_user_turn) before any normal conversation
+    # handling. Non-command input is routed through the conversation path only
+    # and is never answered through conversational simulation of commands.
+    if not user_input.lstrip().startswith("/"):
+        result = router.route(user_input)
+        return result.response_text or ""
+
+    # Slash-command path: enforce wired entrypoint boundary first.
     # Shared runtime stays strict and host-neutral.
     # Do not let the shared entrypoint finalize GPT-native handoff.
     output = handle_user_turn(
