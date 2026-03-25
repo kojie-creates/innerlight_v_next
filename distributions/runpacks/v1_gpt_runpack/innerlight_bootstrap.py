@@ -8,9 +8,13 @@ Purpose:
 - keep normal conversation input on the normal path
 
 Usage:
-1. Put this file in the same folder as:
-   - runtime_entrypoint_wired.py
-   - gpt_host_wrapper.py or grok_host_wrapper.py (optional but preferred)
+1. Place this file at the root of the runpack, alongside the runtime/ package tree.
+   Expected layout:
+     innerlight_bootstrap.py
+     runtime/
+       entry/runtime_entrypoint_wired.py
+       host_shims/gpt/gpt_host_wrapper.py
+       ...
 2. Set INNERLIGHT_HOST environment variable to select the host shim:
    - "gpt"  => runtime.host_shims.gpt.gpt_host_wrapper
    - "grok" => runtime.host_shims.grok.grok_host_wrapper
@@ -34,7 +38,8 @@ from pathlib import Path
 from typing import Callable
 
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+# Runpack root: the directory containing this file and the runtime/ package tree.
+PROJECT_ROOT = Path(__file__).resolve().parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 

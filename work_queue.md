@@ -4,9 +4,146 @@
 
 ---
 
-## 2026-03-24 — Enforce slash-command ingress through GPT host wrapper
+## 2026-03-25 — Add execution proof lane to /verify
+
+status: done
+closed_at: 2026-03-25
+closed_by: Product Steward (truth_cleared_final_report — Engineering implemented execution proof lane in runtime/entry/execution_proof.py and runtime/entry/runtime_entrypoint_wired.py; qa-tester verdict: PASS; runtime-truth-keeper verdict: truth_cleared_final_report; all ten success criteria confirmed on-disk; no packaging required)
+signal: implementation
+
+goal:
+Extend /verify so it can distinguish behavioral verification from real host execution proof, using a nonce-anchored file artifact that a simulator cannot honestly reproduce.
+
+problem:
+Current /verify confirms contract correctness (routing, schema binding, command handling) but produces no evidence that the runtime actually contacted the host environment. Because the output format is now spec-complete enough to be imitated convincingly, format signals alone cannot distinguish real execution from high-fidelity simulation.
+
+success_criteria:
+
+/verify still supports existing behavioral verification output unchanged
+/verify can emit an execution_proof block when host file access is available
+proof filename embeds both nonce and timestamp (nonce is recoverable from filename alone)
+file body contains the nonce
+sha256 is computed over the actual on-disk file body
+readback compares file body to expected nonce parsed from filename
+three distinct result states:
+  confirmed — write, hash, and readback all match expected nonce
+  mismatch — execution occurred but file contents do not match expected nonce (integrity-class failure)
+  failed — write/read/hash path could not complete (execution-class failure)
+absolute proof path is surfaced in output
+proof files persist for the session duration
+stale proof artifacts from prior sessions are cleaned on next boot
+no secondary nonce log or runtime state dependency required
+
+constraints:
+
+do not modify behavioral verification logic
+do not change existing /verify output structure
+do not introduce new commands or new command registry entries
+do not add dependencies beyond standard library (pathlib, hashlib, os)
+keep changes scoped to /verify execution path only
+proof block is additive — behavioral block must remain present and unchanged
+
+notes:
+
+nonce-in-filename pattern was chosen deliberately: it eliminates nonce recovery ambiguity without requiring a separate log. the filename is the record; the file body is the evidence; the hash ties them together
+mismatch is classified as an integrity-class failure (execution occurred, state diverged) distinct from failed (execution path broke) — this distinction must be preserved in implementation
+the same artifact serves three functions: execution proof, session continuity proof, environment drift detection
+
+---
+
+## 2026-03-24 — Align runpack shape with internal package structure contract for live execution
 
 status: open
+signal: implementation
+
+goal:
+Update the runpack shape so it conforms to the new internal package structure contract, enabling the InnerLight runtime to mount and execute as a real Python package instead of being interpreted/simulated.
+
+problem:
+Current runpack uses a flat/single-directory structure that does not resolve imports or package boundaries correctly in execution environments (e.g., GPT code interpreter). This prevents the runtime from being mounted as a true Python package, resulting in simulation/interpretation instead of actual execution through process_user_turn() → handle_user_turn().
+
+success_criteria:
+
+Runpack is structured as a valid Python package (or package tree) with:
+consistent module root
+resolvable imports (no broken relative paths)
+innerlight_bootstrap.py successfully initializes runtime when run from mounted package
+Slash command (e.g. /runtime) executes through:
+gpt_host_wrapper.process_user_turn()
+→ handle_user_turn(...)
+/runtime returns a verifiable live signal:
+Python-generated run_id, timestamp, or equivalent
+No simulation fallback is required to produce runtime output
+Structure is compatible with code interpreter environments (no manual path hacks required beyond bootstrap)
+
+constraints:
+
+Do not modify shared runtime logic (router, agents, schemas, etc.)
+Changes must focus on:
+runpack structure
+package layout
+import resolution
+Do not promote new structure to canonical (artifact_builder.md, schemas, router) yet
+Do not assume final packaging format (this is a test of internal structure only)
+Maintain compatibility with existing host shim (runtime/host_shims/gpt/)
+
+notes:
+
+This is a pre-canonical validation step
+Focus is on enabling true runtime boundary execution, not final delivery packaging
+May require:
+introducing proper package root (e.g. innerlight/ or equivalent)
+adjusting relative → absolute imports
+ensuring bootstrap path correctly sets execution context
+Artifact modules should be included if required for runtime completeness
+
+---
+
+## 2026-03-24 — Enable true runtime boundary execution within GPT environment
+
+status: open
+signal: structural_design
+
+goal:
+Ensure slash-command input from GPT chat can execute through the actual InnerLight runtime boundary (process_user_turn → handle_user_turn) instead of being interpreted/simulated externally.
+
+problem:
+Current interaction validates runtime behavior via interpretation, not execution. The GPT environment does not actually mount and run the InnerLight runtime as a live Python package, preventing real boundary contact.
+
+success_criteria:
+
+Slash command (e.g. /runtime) entered in GPT environment is routed through:
+gpt_host_wrapper.process_user_turn()
+→ handle_user_turn(...) (wired runtime entrypoint)
+Execution occurs inside the actual runtime (not simulated response layer)
+Output reflects real runtime state (live kernel state, not reconstructed)
+Clear distinction between:
+simulated/interpretive mode
+live runtime execution mode
+Minimal test case confirms boundary crossing (e.g. /runtime returns verifiable live signal like run_id/timestamp)
+
+constraints:
+
+Do not modify shared runtime truth rules
+Do not introduce conversational fallback paths for commands
+Maintain strict slash-ingress enforcement at host layer
+Keep host-specific logic isolated to GPT adapter/wrapper layer
+
+notes:
+
+Likely requires:
+proper package mounting / import resolution
+resolving relative imports (distributions.runpacks..., etc.)
+ensuring bootstrap path executes in GPT environment
+Artifact modules may need to be included for full boundary validation
+
+---
+
+## 2026-03-24 — Enforce slash-command ingress through GPT host wrapper
+
+status: done
+closed_at: 2026-03-24
+closed_by: Product Steward (already_satisfied — process_user_turn() in runtime/host_shims/gpt/gpt_host_wrapper.py enforces slash-first routing to handle_user_turn(); non-command input routes through router.route(); all four success criteria satisfied in current source-of-truth files; no implementation triggered)
 
 goal:
 
@@ -115,7 +252,9 @@ packet included: handoff_to: none (stop_condition specifies no downstream trigge
 
 ## 2026-03-24 — Update runpack manifests for conversation mediation layer
 
-status: open
+status: done
+closed_at: 2026-03-24
+closed_by: Product Steward (already_satisfied — all five success criteria satisfied in current source-of-truth files; conversation_mediator.py present in all three runpack manifests alongside host_router.py; conversation_mediation_contract.md classified under Authority-only section in all three manifests; host purity rules unchanged; both source files exist at declared paths; no implementation triggered)
 
 goal:
 

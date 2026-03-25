@@ -27,6 +27,7 @@ from ..agents.active_agent_mapper import (
 from ..state.runtime_bootstrap import ensure_runtime_dirs
 from ..router.host_router import HostRouter, CommandContext
 from ..resolution.profile_resolver import profile_resolver
+from .execution_proof import run_execution_proof
 
 RUNTIME_ROOT = Path(__file__).resolve().parents[2]
 BOOTSTRAP_PATHS = ensure_runtime_dirs(RUNTIME_ROOT)
@@ -741,6 +742,16 @@ invalid: /clent test-user
             correction="keep profile eligibility strict and artifact-backed",
         )
 
+    proof = run_execution_proof(STATE_ROOT)
+    proof_block = (
+        "\nexecution_proof:\n"
+        f"  state: {proof.state}\n"
+        f"  nonce: {proof.nonce}\n"
+        f"  proof_path: {proof.proof_path}\n"
+        f"  sha256: {proof.sha256}\n"
+        f"  detail: {proof.detail}\n"
+    )
+
     if failures:
         sections = [
             "command: /verify",
@@ -761,9 +772,10 @@ invalid: /clent test-user
                     "",
                 ]
             )
-        return "\n".join(sections).rstrip() + "\n"
+        behavioral_output = "\n".join(sections).rstrip() + "\n"
+        return behavioral_output + proof_block
 
-    return "command: /verify\nstatus: executed\n\nSYSTEM VERIFIED\n"
+    return "command: /verify\nstatus: executed\n\nSYSTEM VERIFIED\n" + proof_block
 
 
 def _render_test(ctx: CommandContext) -> str:
