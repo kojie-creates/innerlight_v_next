@@ -22,6 +22,7 @@ Define the exact source manifest for a flat single-directory runtime pack.
 
 ## Shared core — runtime
 - runtime/entry/runtime_entrypoint_wired.py
+- runtime/entry/execution_proof.py
 - runtime/entry/innerlight_bootstrap.py
 - runtime/router/host_router.py
 - runtime/router/conversation_mediator.py
