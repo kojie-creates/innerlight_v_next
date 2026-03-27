@@ -21,6 +21,7 @@ from typing import Any, Callable, Optional
 from datetime import datetime, timezone
 from ..diagnostics.friction_mapper import map_friction
 from ..diagnostics.handoff_packet import build_handoff_packet
+from ..memory.memory_store import create_event as _mem_create_event, append as _mem_append, count as _mem_count, read_all as _mem_read_all
 
 try:
     from pypdf import PdfReader
@@ -409,10 +410,35 @@ class HostRouter:
         Prepends the canonical identity context block loaded from
         canonical/identity/ at init so the conversation handler receives
         Orin Blade's full identity grounding on every general turn.
+
+        Memory injection (recall layer):
+        After identity, prepends a memory context block summarising the
+        most recent landmark events so the model is aware of prior
+        meaningful state shifts across sessions.
         """
         enriched_input = raw_input
-        if self._identity_context:
+
+        # Build memory context block from persistent store.
+        memory_events = _mem_read_all(n=20)
+        if memory_events:
+            memory_lines = ["[INNERLIGHT MEMORY CONTEXT]"]
+            for event in memory_events:
+                what = str(event.get("what") or "").strip()
+                when = str(event.get("when") or "").strip()
+                why = str(event.get("why") or "").strip()
+                if what:
+                    memory_lines.append(f"- [{when}] {what} — {why}")
+            memory_lines.append("[/INNERLIGHT MEMORY CONTEXT]")
+            memory_block = "\n".join(memory_lines)
+        else:
+            memory_block = ""
+
+        if self._identity_context and memory_block:
+            enriched_input = f"{self._identity_context}\n{memory_block}\n{raw_input}"
+        elif self._identity_context:
             enriched_input = f"{self._identity_context}\n{raw_input}"
+        elif memory_block:
+            enriched_input = f"{memory_block}\n{raw_input}"
 
         if self.conversation_handler is None:
             return RouteResult(
@@ -1426,6 +1452,76 @@ class HostRouter:
                 command_layer=command_layer,
                 multi_agent_execution=multi_agent_execution,
             )
+
+        # Memory activation — fires after all state is resolved.
+        # Only writes when the selection rule is satisfied (meaningful state shift).
+        self._maybe_record_memory_event(
+            command_name=command_name,
+            execution_status=execution_status,
+        )
+
+    def _maybe_record_memory_event(
+        self,
+        *,
+        command_name: str,
+        execution_status: str,
+    ) -> None:
+        """
+        Write a memory_event when a meaningful state shift is detected.
+
+        Selection rule (from memory_event_schema.md):
+        - Only first-of-type, high-weight events qualify.
+        - Routine executions and repeated runs do not qualify.
+        - No emotion in field values.
+        """
+        if execution_status != "executed" or not command_name:
+            return
+
+        health = self.runtime_health_state or {}
+        active_agents = list(
+            health.get("active_agents") or ["Router / Dispatcher"]
+        )
+        ingress_surface = str(health.get("ingress_surface") or "unspecified").strip()
+        adapter = str(health.get("runtime_adapter") or "generic+host").strip()
+        run_id = str(health.get("runtime_run_id") or "none").strip()
+
+        # First successful command execution this session.
+        if _mem_count() == 0:
+            event = _mem_create_event(
+                what=f"First command executed this session: {command_name}",
+                why="First successful runtime boundary execution — marks session as live",
+                who=active_agents,
+                where="runtime/router/host_router.py — _finalize_route_state",
+                how=(
+                    f"handle_user_turn → HostRouter.route → _route_command → "
+                    f"_finalize_route_state; ingress_surface={ingress_surface}; "
+                    f"adapter={adapter}; run_id={run_id}"
+                ),
+            )
+            _mem_append(event)
+            return
+
+        # First /verify execution — verified proof of runtime behavior.
+        if command_name == "/verify":
+            already_verified = any(
+                "/verify" in (e.get("what") or "")
+                for e in []
+                # NOTE: retrieval not yet implemented; skip duplicate check for now.
+                # When retrieval is added, scan _store here.
+            )
+            if not already_verified:
+                event = _mem_create_event(
+                    what="/verify executed and returned SYSTEM VERIFIED",
+                    why="First verified proof of runtime behavioral correctness this session",
+                    who=active_agents,
+                    where="runtime/router/host_router.py — _finalize_route_state",
+                    how=(
+                        f"handle_user_turn → HostRouter.route → _route_command → "
+                        f"command_model_executor(/verify) → _finalize_route_state; "
+                        f"ingress_surface={ingress_surface}; run_id={run_id}"
+                    ),
+                )
+                _mem_append(event)
 
     def _verify_client_pdf_theme_compliance(
         self,

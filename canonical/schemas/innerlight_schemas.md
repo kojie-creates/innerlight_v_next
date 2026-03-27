@@ -238,6 +238,30 @@ Rules:
 - sandboxed behavior only
 - must not mutate runtime rules
 
+### /memory
+
+Fields:
+
+- total_events
+- events (list, most recent first, capped at 20)
+
+Per-event fields:
+
+- what
+- when
+- why
+- who
+- where
+- how
+
+Rules:
+
+- read-only — never modifies the memory store
+- most recent events first
+- cap at 20 events maximum
+- if no events recorded, return clean empty state
+- developer command only — not surfaced in public /help output
+
 ## Developer Command Output Format
 
 Developer commands render using console-style key:value pairs for compact diagnostics.

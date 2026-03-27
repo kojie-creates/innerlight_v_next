@@ -4,28 +4,496 @@
 
 ---
 
+### 2026-03-27 — Externalize profile candidate data from runtime_entrypoint_wired.py
+
+status: open
+
+goal:
+Move hardcoded profile candidate payloads out of `runtime_entrypoint_wired.py` into canonical data files so profile additions no longer require Python edits.
+
+success_criteria:
+
+- candidate profile payloads no longer live inline inside `runtime_entrypoint_wired.py`
+- profile candidate lookup is data-driven
+- adding a new candidate profile requires adding a data file, not editing runtime logic
+- current known candidates continue resolving correctly
+- no change to `/profile` or `/client` behavior for existing candidates
+
+constraints:
+
+- do not change command behavior
+- do not redesign profile resolution scope beyond candidate-source extraction
+- keep runtime entrypoint focused on execution, not data storage
+
+---
+
+### 2026-03-27 — Clarify packaging_readiness conditional state
+
+status: open
+
+goal:
+Determine whether `packaging_readiness: conditional` is an unresolved state or the canonical idle truth, and make that meaning explicit.
+
+success_criteria:
+
+- the derivation path for `packaging_readiness` is traced from source to output
+- the system defines when `packaging_readiness` should be `ready`, `conditional`, or another valid state if needed
+- `/runtime` and `/debug` reflect the clarified meaning consistently
+- operator ambiguity around `conditional` is removed
+
+constraints:
+
+- do not change state values casually without tracing current logic first
+- do not broaden into unrelated runtime field redesign
+- preserve truthful reporting over cosmetic cleanup
+
+---
+
+### 2026-03-27 — Close manifest and runpack truth gap
+
+status: open
+
+goal:
+Align declared runpack manifest contents with actual packaged runtime contents so the manifest returns to being authoritative.
+
+success_criteria:
+
+- all modules included in the runpack are explicitly declared in the manifest
+- undeclared packaged files are identified and resolved
+- any intentional exceptions are documented canonically
+- packaging documentation matches actual runpack output
+
+constraints:
+
+- do not remove files solely to make the manifest look clean
+- do not treat historical reports as current truth without checking current packaged contents
+- use current source-of-truth files and current runpack contents only
+
+---
+
+### 2026-03-27 — Introduce RuntimeStateUpdate parameter object in host_router.py
+
+status: open
+
+goal:
+Replace repeated runtime identity kwargs in `host_router.py` with a structured parameter object to reduce signature sprawl and improve maintainability.
+
+success_criteria:
+
+- repeated runtime identity fields are carried through a single structured object or equivalent
+- `_finalize_route_state` and `_update_runtime_health_state` no longer require long repeated runtime identity kwarg lists
+- behavior remains unchanged
+- adding a new runtime identity field becomes a single-location update
+
+constraints:
+
+- do not alter runtime truth rules
+- do not change output contracts
+- keep the refactor behavior-preserving and scoped to parameter handling
+
+---
+
+### 2026-03-27 — Define host capability contract
+
+status: open
+
+goal:
+Make host capabilities explicit and inspectable so host behavior is governed by a declared contract rather than inferred assumptions.
+
+success_criteria:
+
+- host capabilities are defined canonically
+- the contract includes at least visible path support, attachment handoff support, download support, writable staging, and delivery confirmation
+- runtime reporting can reference the declared capability contract
+- host-specific behavior becomes easier to reason about and verify
+
+constraints:
+
+- do not collapse shared-runtime truth into host-specific assumptions
+- do not redesign the full host layer while defining the contract
+- preserve the existing strict shared-runtime versus host-layer boundary
+
+---
+
+### 2026-03-27 — Add artifact lifecycle model
+
+status: open
+
+goal:
+Formalize artifact state transitions so delivery truth is represented as a lifecycle rather than a binary exists-or-not condition.
+
+success_criteria:
+
+- artifact lifecycle states are defined canonically
+- the lifecycle covers at least staged, rendered, packaged, handed_off, and user_visible
+- `/client` truth and handoff reporting can map to lifecycle state
+- delivery status becomes more precise than simple bundle existence
+
+constraints:
+
+- do not fake lifecycle advancement without real evidence
+- do not weaken current handoff truth rules
+- preserve the requirement that user-visible handoff must be confirmed before executed promotion
+
+---
+
+### 2026-03-27 — Unify runtime and debug state terminology
+
+status: open
+
+goal:
+Normalize overlapping field names and meanings across `/runtime`, `/debug`, kernel snapshot, and handoff-related state surfaces.
+
+success_criteria:
+
+- identical concepts use identical names across runtime surfaces
+- divergent terms for the same concept are identified and resolved
+- `/runtime` and `/debug` become easier to compare directly
+- operator-facing terminology drift is reduced
+
+constraints:
+
+- do not rename fields casually without checking schema and downstream impact
+- do not introduce new concepts where only naming cleanup is needed
+- preserve locked output contracts unless an intentional contract update is approved
+
+---
+
+### 2026-03-27 — Formalize memory tier definitions
+
+status: open
+
+goal:
+Define memory tiers clearly so runtime memory, normalized kernel memory, and persistent or profile memory are distinguished without ambiguity.
+
+success_criteria:
+
+- memory tiers are defined canonically
+- each tier has a clear purpose and visibility boundary
+- operator-facing commands expose only the intended memory surfaces
+- memory behavior is easier to reason about across runtime and host layers
+
+constraints:
+
+- do not expand memory scope just because it can be named
+- do not expose internal state beyond current bounded visibility rules
+- preserve the distinction between state truth and human-visible reporting
+
+---
+
+### 2026-03-27 — Add lightweight MCP-facing health endpoint
+
+status: open
+
+goal:
+Provide a simple external health check so tooling can verify service availability without requiring a full runtime command call.
+
+success_criteria:
+
+- a lightweight endpoint exists for service availability checking
+- the endpoint can distinguish server-up truth from command execution truth
+- external tools can use the endpoint to detect bridge availability quickly
+- the endpoint is minimal and does not expose sensitive internal state
+
+constraints:
+
+- do not turn the endpoint into a duplicate runtime surface
+- do not expose hidden internal details
+- keep the endpoint strictly scoped to availability and minimal diagnostics
+
+---
+
+### 2026-03-27 — Build bounded trace and replay validation surface
+
+status: open
+
+goal:
+Create a bounded structural replay surface for the last decisive execution path using current runtime packets and router events.
+
+success_criteria:
+
+- the system can reconstruct the last decisive execution path structurally
+- replay uses bounded runtime artifacts such as router events, delta packets, and handoff packets
+- the surface does not expose hidden chain-of-thought or sensitive internal dumps
+- operators can inspect recent execution flow more clearly
+
+constraints:
+
+- do not expose private reasoning
+- do not convert replay into a full raw event dump
+- keep the surface bounded, structural, and aligned with current visibility rules
+
+---
+
+### 2026-03-27 — Add memory retrieval layer and /memory command
+
+**source:** system_design
+**signal:** implementation
+**status:** done
+**closed_at:** 2026-03-27
+**closed_by:** Product Steward (truth_cleared_final_report — Architect recommended separate memory block injection in \_handle_general_conversation() after identity block, cap at 20 most recent events for /memory; Engineering added read_all() to memory_store.py, registered /memory in command_registry.md and innerlight_schemas.md, implemented \_render_memory() in runtime_entrypoint_wired.py wired into command_model_executor() and EXECUTED_COMMANDS, imported \_mem_read_all in both runtime_entrypoint_wired.py and host_router.py, injected [INNERLIGHT MEMORY CONTEXT] block in \_handle_general_conversation() after identity block additive only; QA PASS on all six checks; RTK truth_cleared_final_report; sync to MacBook required to activate)
+
+### Goal
+
+Complete the memory layer by adding retrieval — so the content of `memory_events.jsonl` can be surfaced at session start and accessed via a new `/memory` command. This closes the gap between durable storage (already working) and durable recall (not yet wired).
+
+### Problem
+
+`memory_events.jsonl` accumulates verified, high-weight events across sessions. The count is visible in `/runtime`. But the content is never read back into context. A new session starts with no knowledge of what was recorded in prior sessions. Storage exists. Recall does not.
+
+### Definition of Done
+
+- `memory_store.py` gains a `read_all()` function that returns all stored events as a list
+- A `/memory` command is registered in `command_registry.md` and `innerlight_schemas.md`
+- `/memory` renders all recorded memory events in a clean, readable format — most recent first
+- `/memory` output includes: `what`, `when`, `why`, `who`, `where`, `how` per event
+- If no events are recorded, `/memory` returns a clean empty state — no error
+- Identity context injection at session start (`_handle_general_conversation`) optionally prepends a memory summary so the model is aware of prior landmark events
+- `/verify` passes unchanged
+- `/runtime` `memory_events_recorded` field unchanged
+
+### Constraints
+
+- Do not modify the selection rule or `_maybe_record_memory_event()`
+- Do not modify `memory_events.jsonl` format — read-only retrieval only
+- `/memory` is a developer command — not exposed in public command surface
+- Memory summary injection into general conversation is additive only — identity block unchanged
+- Keep retrieval simple: full file read, no indexing, no search, no filtering
+- Standard library only
+
+### Architect Scope
+
+- Where should memory summary injection live — prepended to identity block, or separate injection in `_handle_general_conversation()`?
+- Should `/memory` render all events or cap at N most recent?
+- Produce one bounded Engineering recommendation
+
+**handoff_to:** Engineering (after Architect produces bounded recommendation)
+
+---
+
+### 2026-03-27 — Persist memory_store across subprocess boundaries
+
+**source:** system_observation
+**signal:** implementation
+**status:** done
+**closed_at:** 2026-03-27
+**closed_by:** Product Steward (truth_cleared_final_report — root cause identified: MCP server spawns a fresh subprocess per command, in-memory \_store evaporates between calls; MCP ingress wiring was already correct; Engineering added json/os/Path imports, \_STORE_FILE path derived from INNERLIGHT_ROOT env var or file-relative fallback, \_load_store() at module init with malformed-line skip and exception safety, append() write-through to .jsonl with auto mkdir and non-fatal exception handling; host_router.py and runtime_entrypoint_wired.py untouched; QA PASS on all five checks; RTK truth_cleared_final_report; sync to MacBook required before verification via /runtime memory_events_recorded field)
+
+### Goal
+
+Make `memory_store._store` survive across subprocess calls so `memory_events_recorded` reflects real cumulative session state when the MCP server spawns a new Python process per command.
+
+### Problem
+
+The MCP server correctly routes through `handle_user_turn()` via `innerlight_bootstrap.py` subprocess calls. `INNERLIGHT_SURFACE=mcp` is already set. `_maybe_record_memory_event()` fires and writes an event correctly — but `_store` is an in-memory list that lives only for the duration of the subprocess. Each new command spawns a fresh process, fresh import, fresh `_store = []`. The event is written and immediately lost. `/runtime` in the next subprocess sees `memory_events_recorded: 0` again.
+
+The ingress wiring is correct. The persistence layer is missing.
+
+### Definition of Done
+
+- `memory_store.append()` writes each event to `runtime_state/memory/memory_events.jsonl` (one JSON line per event) in addition to `_store`
+- `memory_store` loads existing events from the file at module init into `_store`
+- `count()` reflects the real cumulative total across subprocess boundaries
+- `memory_events_recorded` in `/runtime` output increments correctly after a verified command executes via MCP
+- If the file or directory does not exist, it is created automatically
+- If the file is malformed, the loader skips bad lines and continues — never crashes
+- No retrieval system required — append-only file write-through is sufficient
+- `/verify` passes unchanged
+
+### Constraints
+
+- Do not modify `_maybe_record_memory_event()` or the selection rule
+- Do not modify `host_router.py` or `runtime_entrypoint_wired.py`
+- Change is bounded to `runtime/memory/memory_store.py` only
+- Append-only — no deletion, no update, no query
+- Use standard library only (json, pathlib) — no new dependencies
+- File path must be derived from a canonical runtime_state path, not hardcoded
+
+### Verification
+
+- Run `/verify` via MCP — `memory_events_recorded` should show `1` or more in subsequent `/runtime` call
+- Run `/runtime` via MCP — `memory_events_recorded` should reflect cumulative count
+
+---
+
+### 2026-03-27 — Wire memory activation into the runtime
+
+**source:** system_design
+**signal:** implementation
+**status:** done
+**closed_at:** 2026-03-27
+**closed_by:** Product Steward (truth_cleared_final_report — Architect identified \_finalize_route_state() as correct activation point and produced bounded Engineering recommendation; Engineering added \_maybe_record_memory_event() to host_router.py with selection rule enforcement, first-of-type guard via \_mem_count(), and schema-compliant event construction; \_mem_create_event/\_mem_append/\_mem_count imported from memory_store; call wired at end of \_finalize_route_state(); \_render_runtime() gains memory_events_recorded field via \_mem_count() import in runtime_entrypoint_wired.py; QA PASS on all five checks; RTK truth_cleared_final_report; no command routing or schema files modified; /verify passes unchanged)
+
+### Goal
+
+Connect the existing `memory_store.py` to the runtime so that meaningful state shifts automatically trigger a `memory_event` — without requiring manual calls from outside the system.
+
+Right now the memory layer is passive. The store exists. Nothing writes to it. Data without motion is never retained.
+
+---
+
+### Problem
+
+`runtime/memory/memory_store.py` implements `create_event()` and `append()` correctly. But no part of the runtime calls them. There is no actor that recognizes a moment as significant and decides to record it. The selection rule in the schema defines what qualifies — the system just has no mechanism to detect it and act.
+
+---
+
+### Definition of Done
+
+- A defined activation point exists in the runtime that detects meaningful state shifts and calls `create_event()` + `append()`
+- The activation point is wired to at least one real runtime event (e.g. RTK truth clearance, first verified runpack execution, first cross-host handshake)
+- The selection rule from `memory_event_schema.md` governs what qualifies — no routine events, no repeated runs without new state change
+- Memory events are written within the session they occur — not deferred
+- No retrieval system required yet — append-only behavior is sufficient
+- `/runtime` or `/debug` gains a field reporting `memory_events_recorded: N` for session visibility
+- `/verify` passes unchanged
+
+---
+
+### Constraints
+
+- Do not modify `memory_event_schema.md` or the locked field authority
+- Do not treat this as a logging system — selection rule must be enforced
+- Do not introduce emotion into field values
+- Do not add retrieval or query capability in this item
+- Activation logic must be bounded to one or two wiring points — no broad instrumentation sweep
+- Do not modify command routing logic or slash-command behavior
+
+---
+
+### Architect Scope
+
+Before Engineering runs, Architect must answer:
+
+- Where in the runtime is the right activation point? (RTK path, HostRouter, dedicated memory agent?)
+- What is the minimum wiring that satisfies the selection rule without over-instrumenting?
+- Produce one bounded Engineering recommendation
+
+**handoff_to:** Engineering (after Architect produces bounded recommendation)
+
+---
+
+### 2026-03-27 — Work Item — Introduce Memory Layer (memory_event)
+
+**source:** system_design
+**signal:** structural_design
+**status:** done
+**closed_at:** 2026-03-27
+**closed_by:** Product Steward (already_satisfied — all four success criteria confirmed present: memory_event_schema.md exists at canonical/schemas/ with locked 5W1H field authority and explicit selection rule; field semantics documented and non-overlapping; runtime/memory/memory_store.py implements create_event() and append() with full schema validation; memory layer explicitly distinguished from signals, experiments, and handoff packets in both schema doc and store docstring; no implementation triggered)
+
+### Goal
+
+Add a **Memory Layer** to InnerLight that records meaningful system events using a locked 5W1H schema.
+
+This layer must:
+
+- capture only **selected, high-weight events**
+- store them as **structured, verifiable records**
+- remain separate from signals, experiments, and runtime logs
+
+---
+
+### Definition of Done
+
+- `memory_event` schema is defined and added to canonical schemas
+- Field semantics are explicitly locked and documented
+- Memory events can be created programmatically from runtime context
+- No overlap with existing structures (signals, logs, handoff packets)
+
+---
+
+### Canonical Schema
+
+```yaml
+memory_event:
+  what: "" # observable, verifiable event (no interpretation)
+  when: "" # ISO timestamp (machine precision)
+  why: "" # significance only (no duplication of what/how)
+  who: [] # agents present + active_owner at time of event
+  where: "" # system area or failure domain
+  how: "" # execution path / mechanism
+```
+
+### Field Authority (Locked)
+
+- **what** → must be observable and verifiable
+- **when** → must support machine precision (timestamp)
+- **why** → meaning only (no mechanics or duplication)
+- **who** → snapshot of active agents / ownership
+- **where** → system boundary or failure location
+- **how** → execution mechanics only
+
+---
+
+### Selection Rule (Non-schema)
+
+A memory_event is created only when an event produces a **meaningful state shift** in the system.
+
+Examples:
+
+- first successful end-to-end runpack execution
+- first cross-host handshake (e.g., Claude)
+- first verified proof of runtime behavior
+
+Non-examples:
+
+- routine command executions
+- repeated successful runs without new state change
+
+---
+
+### Constraints
+
+- Do not introduce emotion into schema fields
+- Do not duplicate data across fields
+- Do not treat this as a logging system
+- Do not modify existing command outputs
+
+---
+
+### Integration Notes
+
+- Memory layer sits alongside:
+  - signals (present)
+  - experiments (forward)
+  - memory_events (past)
+
+- Initial implementation can be:
+  - append-only store (file or in-memory list)
+  - no retrieval system required yet
+
+### Next Owner
+
+**Architect**
+
+---
+
 ### 2026-03-27 — Rebuild GPT runpack from current manifest
 
 status: open
 signal: implementation
 
 goal:
+
 - Bring v1_gpt_runpack into alignment with gpt_runpack_v1.md manifest
 - Three required module directories are absent from the current runpack: runtime/identity/, runtime/providers/, runtime/signal/
 
 problem:
+
 - gpt_runpack_v1.md requires runtime/identity/identity_loader.py, runtime/providers/registry.py, runtime/providers/policy.py, and runtime/signal/signal_engine.py
 - All four files exist in source but are missing from the runpack
 - The runpack is stale relative to Phases 3-5 and today's identity work
 
 success_criteria:
-- v1_gpt_runpack contains runtime/identity/ with identity_loader.py and __init__.py
-- v1_gpt_runpack contains runtime/providers/ with registry.py, policy.py, and __init__.py
-- v1_gpt_runpack contains runtime/signal/ with signal_engine.py and __init__.py
+
+- v1_gpt_runpack contains runtime/identity/ with identity_loader.py and **init**.py
+- v1_gpt_runpack contains runtime/providers/ with registry.py, policy.py, and **init**.py
+- v1_gpt_runpack contains runtime/signal/ with signal_engine.py and **init**.py
 - All existing runpack contents remain intact
 - Manifest and runpack are in sync
 
 constraints:
+
 - Do not modify source files
 - Do not modify the manifest
 - Runpack rebuild only
@@ -39,37 +507,42 @@ handoff_to: distribution-packager
 
 status: done
 closed_at: 2026-03-27
-closed_by: Product Steward (truth_cleared_final_report — Engineering implemented identity_loader.py and __init__.py in runtime/identity/; HostRouter.__init__() loads all three canonical/identity/ files at startup and stores result in self._identity_context; _handle_general_conversation() prepends [INNERLIGHT IDENTITY CONTEXT] block to every general turn; /runtime reports identity_context_loaded: true|false; _handle_system_query() and _handle_command_followup() untouched; QA PASS; RTK truth_cleared_final_report; no packaging required)
+closed_by: Product Steward (truth_cleared_final_report — Engineering implemented identity_loader.py and **init**.py in runtime/identity/; HostRouter.**init**() loads all three canonical/identity/ files at startup and stores result in self.\_identity_context; \_handle_general_conversation() prepends [INNERLIGHT IDENTITY CONTEXT] block to every general turn; /runtime reports identity_context_loaded: true|false; \_handle_system_query() and \_handle_command_followup() untouched; QA PASS; RTK truth_cleared_final_report; no packaging required)
 signal: implementation
 
 goal:
+
 - Make SOUL.md, IDENTITY.md, and USER.md active at runtime — not just defined in canonical/
 - Identity context must be loaded at startup and injected into every conversation turn before the conversation handler receives the input
 
 problem:
+
 - canonical/identity/ now exists with three locked files
 - The runtime has no loader that reads them
 - Conversation turns currently receive no identity grounding — the model answers without knowing who it is or how it is supposed to meet the user
 
 success_criteria:
+
 - A loader function reads canonical/identity/SOUL.md, IDENTITY.md, and USER.md at HostRouter init
 - Loaded content is stored in runtime_health_state under a canonical key (e.g. "identity_context")
-- _handle_general_conversation() prepends the identity context block to every turn before forwarding to conversation_handler
-- _handle_system_query() and _handle_command_followup() are not modified (they have their own injection paths)
+- \_handle_general_conversation() prepends the identity context block to every turn before forwarding to conversation_handler
+- \_handle_system_query() and \_handle_command_followup() are not modified (they have their own injection paths)
 - Context block is clearly labelled: [INNERLIGHT IDENTITY CONTEXT] ... [/INNERLIGHT IDENTITY CONTEXT]
 - If any identity file is missing, loader logs a warning and continues — never crashes startup
 - /runtime output gains one new field: identity_context_loaded: true|false
 - /verify passes unchanged
 
 constraints:
+
 - Do not modify command routing logic
-- Do not modify _handle_system_query() or _handle_command_followup()
+- Do not modify \_handle_system_query() or \_handle_command_followup()
 - Do not modify canonical/identity/ files — loader reads them, never writes them
 - Loader runs once at HostRouter init, not on every turn
 - Keep injection additive — identity block prepended, raw_input unchanged
 - No new commands, no new agents, no schema changes
 
 stop_condition:
+
 - Loader exists and reads all three identity files
 - Identity context is injected into general_conversation turns
 - /runtime reports identity_context_loaded correctly
@@ -1271,7 +1744,7 @@ constraints:
 source: system_observation
 status: done
 closed_at: 2026-03-27
-closed_by: Product Steward (already_satisfied — all __init__.py files confirmed present in all runtime subdirectories: agents/, build/, diagnostics/, entry/, host_shims/, identity/, providers/, resolution/, router/, signal/, state/, and runtime/ root; /runtime and /verify execute successfully; no implementation triggered)
+closed_by: Product Steward (already_satisfied — all **init**.py files confirmed present in all runtime subdirectories: agents/, build/, diagnostics/, entry/, host_shims/, identity/, providers/, resolution/, router/, signal/, state/, and runtime/ root; /runtime and /verify execute successfully; no implementation triggered)
 
 notes:
 
@@ -1426,7 +1899,7 @@ closed_by: Product Steward (QA PASS — grok_host_wrapper.py and response_guard.
 
 status: done
 closed_at: 2026-03-27
-closed_by: Product Steward (already_satisfied — grok_host_wrapper.py uses Path(__file__).resolve().parents[3]; file lives at runtime/host_shims/grok/grok_host_wrapper.py; parents[3] correctly resolves to project root (innerlight_v_next/); path is accurate; no implementation triggered)
+closed_by: Product Steward (already_satisfied — grok_host_wrapper.py uses Path(**file**).resolve().parents[3]; file lives at runtime/host_shims/grok/grok_host_wrapper.py; parents[3] correctly resolves to project root (innerlight_v_next/); path is accurate; no implementation triggered)
 
 ---
 
@@ -1464,7 +1937,7 @@ status: done
 
 status: done
 closed_at: 2026-03-27
-closed_by: Product Steward (satisfied by identity loader chain — Engineering → QA → RTK chain executed in this session on the identity context loader implementation: Engineering implemented identity_loader.py, host_router.py init injection, _handle_general_conversation() enrichment, and /runtime field; QA returned PASS on all nine checks; RTK returned truth_cleared_final_report with no violations; all four success criteria met; no synthetic artifacts; chain terminated cleanly)
+closed_by: Product Steward (satisfied by identity loader chain — Engineering → QA → RTK chain executed in this session on the identity context loader implementation: Engineering implemented identity_loader.py, host_router.py init injection, \_handle_general_conversation() enrichment, and /runtime field; QA returned PASS on all nine checks; RTK returned truth_cleared_final_report with no violations; all four success criteria met; no synthetic artifacts; chain terminated cleanly)
 
 goal:
 

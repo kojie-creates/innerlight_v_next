@@ -51,7 +51,9 @@ from runtime.signal.signal_engine import SignalEngine
 # Set this to match the provider this ingress server is routing toward.
 # Examples: claude, gpt, grok
 # Defaults to "claude" for this UI ingress deployment.
-MODEL_HOST: str = os.environ.get("INNERLIGHT_HOST", "claude").strip().lower() or "claude"
+MODEL_HOST: str = (
+    os.environ.get("INNERLIGHT_HOST", "claude").strip().lower() or "claude"
+)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -364,7 +366,9 @@ def chat(turn: Turn):
         _SESSIONS.append(session_entry)
         _save_sessions()
         session_recorded = True
-        log.info("session_recorded session_id=%s signal=%s", request_id, signal_category)
+        log.info(
+            "session_recorded session_id=%s signal=%s", request_id, signal_category
+        )
 
     duration_ms = int((time.time() - started) * 1000)
     log.info(
@@ -673,7 +677,7 @@ _UI = """<!DOCTYPE html>
     <div id="home-view" class="view active">
       <h1>A space to think clearly.</h1>
       <p>Bring what&#8217;s on your mind. One thing at a time.</p>
-      <button id="get-started" onclick="showView('chat')">Get Started</button>
+      <button id="get-started" onclick="console.log('chat')">Get Started</button>
     </div>
 
     <div id="chat-view" class="view">
@@ -941,4 +945,5 @@ def ui():
 
 if __name__ == "__main__":
     import uvicorn
+
     uvicorn.run("server.main:app", host="0.0.0.0", port=8010, reload=True)

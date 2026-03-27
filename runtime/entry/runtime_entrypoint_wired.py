@@ -28,6 +28,7 @@ from ..state.runtime_bootstrap import ensure_runtime_dirs
 from ..router.host_router import HostRouter, CommandContext
 from ..resolution.profile_resolver import profile_resolver
 from .execution_proof import run_execution_proof
+from ..memory.memory_store import count as _mem_count, read_all as _mem_read_all
 
 RUNTIME_ROOT = Path(__file__).resolve().parents[2]
 BOOTSTRAP_PATHS = ensure_runtime_dirs(RUNTIME_ROOT)
@@ -40,6 +41,7 @@ EXECUTED_COMMANDS = {
     "/verify",
     "/debug",
     "/test",
+    "/memory",
     "/profile",
     "/advice",
     "/reveal",
@@ -533,6 +535,7 @@ def _render_runtime() -> str:
         f"packaging_readiness: {packaging_readiness}\n"
         f"execution_readiness: {execution_readiness}\n"
         f"identity_context_loaded: {str(health_state.get('identity_context_loaded', False)).lower()}\n"
+        f"memory_events_recorded: {_mem_count()}\n"
     )
 
 
@@ -781,6 +784,46 @@ invalid: /clent test-user
     return "command: /verify\nstatus: executed\n\nSYSTEM VERIFIED\n" + proof_block
 
 
+def _render_memory() -> str:
+    events = _mem_read_all(n=20)
+    total = _mem_count()
+
+    if not events:
+        return (
+            "command: /memory\n"
+            "status: executed\n\n"
+            "MEMORY — /memory · executed\n\n"
+            "total_events: 0\n"
+            "events: none\n"
+        )
+
+    lines = [
+        "command: /memory",
+        "status: executed",
+        "",
+        "MEMORY — /memory · executed",
+        "",
+        f"total_events: {total}",
+        "",
+    ]
+
+    for i, event in enumerate(events, 1):
+        who = event.get("who", [])
+        who_str = ", ".join(who) if isinstance(who, list) else str(who)
+        lines.extend([
+            f"[{i}]",
+            f"  what:  {event.get('what', '')}",
+            f"  when:  {event.get('when', '')}",
+            f"  why:   {event.get('why', '')}",
+            f"  who:   {who_str}",
+            f"  where: {event.get('where', '')}",
+            f"  how:   {event.get('how', '')}",
+            "",
+        ])
+
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def _render_test(ctx: CommandContext) -> str:
     target = (ctx.args_text or "sandbox").strip().lower() or "sandbox"
     execution_result, outcome = _run_test_scenario(target)
@@ -809,6 +852,8 @@ def command_model_executor(ctx: CommandContext) -> str:
         return _render_debug()
     if ctx.command_name == "/test":
         return _render_test(ctx)
+    if ctx.command_name == "/memory":
+        return _render_memory()
     if ctx.command_name == "/reveal":
         return _render_reveal()
     if ctx.command_name == "/advice":

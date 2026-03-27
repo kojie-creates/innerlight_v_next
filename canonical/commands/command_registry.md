@@ -33,6 +33,7 @@ Display available commands and usage guidance.
 /verify
 /debug
 /test
+/memory
 
 ### /runtime
 Display runtime health and execution fingerprint.
@@ -45,6 +46,9 @@ Expose bounded structural diagnostics.
 
 ### /test
 Execute bounded system tests.
+
+### /memory
+Display recorded memory events from the persistent memory store.
 
 ## Legacy Compatibility Commands
 
