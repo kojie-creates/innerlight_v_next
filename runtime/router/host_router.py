@@ -105,6 +105,12 @@ class HostRouter:
         self.route_log: list[JSONDict] = []
         self.last_handoff_packet: JSONDict = {}
 
+        # Load canonical identity context once at init.
+        # Stored here so _handle_general_conversation() can prepend it each turn.
+        from ..identity.identity_loader import load_identity_context
+        self._identity_context: str = load_identity_context(self.runtime_root)
+        self.runtime_health_state["identity_context_loaded"] = bool(self._identity_context)
+
     def route(self, raw_input: str) -> RouteResult:
         started = time.time()
         stripped, observed_first_token, command_token, args_text, boundary_mode = (
@@ -398,14 +404,23 @@ class HostRouter:
         """
         Handle a general conversation turn.
         No OS-state trigger matched. Standard forwarding path.
+
+        Identity injection (core behavior):
+        Prepends the canonical identity context block loaded from
+        canonical/identity/ at init so the conversation handler receives
+        Orin Blade's full identity grounding on every general turn.
         """
+        enriched_input = raw_input
+        if self._identity_context:
+            enriched_input = f"{self._identity_context}\n{raw_input}"
+
         if self.conversation_handler is None:
             return RouteResult(
                 mode="conversation",
-                response_text=raw_input,
+                response_text=enriched_input,
                 payload={"status": "conversation", **mediation_summary},
             )
-        response_text = self.conversation_handler(raw_input)
+        response_text = self.conversation_handler(enriched_input)
         return RouteResult(
             mode="conversation",
             response_text=response_text,

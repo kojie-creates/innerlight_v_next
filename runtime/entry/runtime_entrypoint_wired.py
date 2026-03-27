@@ -532,6 +532,7 @@ def _render_runtime() -> str:
         f"last_status: {event_state.get('execution_status', '') or 'none'}\n"
         f"packaging_readiness: {packaging_readiness}\n"
         f"execution_readiness: {execution_readiness}\n"
+        f"identity_context_loaded: {str(health_state.get('identity_context_loaded', False)).lower()}\n"
     )
 
 

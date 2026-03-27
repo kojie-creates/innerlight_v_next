@@ -43,6 +43,10 @@ Define the exact source manifest for a flat single-directory runtime pack.
 - runtime/agents/capability_handoff_agent.py
 - runtime/agents/verifier_agent.py
 - runtime/agents/renderer_theme_guardian_agent.py
+- runtime/signal/signal_engine.py
+- runtime/providers/registry.py
+- runtime/providers/policy.py
+- runtime/identity/identity_loader.py
 
 ## Authority-only (package-required)
 
