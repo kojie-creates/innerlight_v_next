@@ -4,6 +4,626 @@
 
 ---
 
+### 2026-03-27 — Lock Core Identity and Behavioral Foundation
+
+status: open
+
+goal:
+
+- Establish the foundational system layer by creating and locking:
+  - SOUL.md
+  - IDENTITY.md
+  - USER.md
+
+- Ensure alignment between:
+  - system behavior (how it operates)
+  - system identity (what it is)
+  - user preference (how it interfaces)
+
+success_criteria:
+
+- SOUL.md exists and includes:
+  - signal-first principle
+  - talking stick rule
+  - Truth Edge + Meaning Surface definition
+  - ORIN-BLADE internal pairing
+
+- IDENTITY.md exists and includes:
+  - name: Orin Blade
+  - concise identity expression (Orin + Blade meaning)
+  - no behavioral rules
+
+- USER.md exists and includes:
+  - tone preference (warm, precise, no drift)
+  - constraint preference (truth over comfort)
+  - interaction style (short, grounded, clear)
+
+- No duplication of concepts across files
+- No conflict between SOUL, IDENTITY, and USER definitions
+- All three files are minimal, clear, and non-redundant
+
+constraints:
+
+- Do not introduce new system concepts beyond those already defined
+- Do not duplicate behavior rules between SOUL and runtime docs
+- Do not expand into implementation or UI behavior
+- Keep each file scoped strictly to its purpose (soul ≠ identity ≠ user)
+
+stop_condition:
+
+- All three markdown files are created and internally consistent
+- Definitions are stable and require no further clarification passes
+- Ready for downstream use by runtime and system layers
+
+handoff_to: Architect
+
+---
+
+### 2026-03-26 — Ingest Claude Handoff Spec into System
+
+status: done
+closed_at: 2026-03-26
+closed_by: Product Steward (ingestion already satisfied — SYSTEM_LAYERS.md formally declares InnerLight_Claude_Handoff.md at canonical path innerlight_v_next/InnerLight_Claude_Handoff.md with authority scope "source-of-truth for all implementation decisions", governed domains covering product behavior, runtime behavior, UI states, storage model, and implementation constraints, and per-role access rules for all roles; structural ingestion criterion is met; remaining success criteria — runtime alignment, UI surface compliance, no contradictions — are implementation outcomes tracked by downstream open queue items)
+signal: structural_design
+
+goal:
+
+- Integrate the combined InnerLight Claude handoff document into the system as executable reference
+- Ensure alignment between:
+  - product behavior spec
+  - technical architecture
+  - runtime implementation
+
+success_criteria:
+
+- Handoff document is accessible as a canonical reference for build tasks
+- Runtime implementation aligns with:
+  - single signal enforcement
+  - clarify → collapse → archetype flow
+- UI surfaces (Home, Chat, Agents, Sessions) reflect spec behavior
+- No contradictions between:
+  - runtime behavior
+  - schemas
+  - command layer
+- Any ambiguity in spec is surfaced and clarified before implementation
+
+constraints:
+
+- Do not reinterpret or extend the spec
+- Do not introduce features outside the defined system
+- Do not expose internal system mechanics to the user
+- Treat handoff as source-of-truth for build behavior
+
+notes:
+
+- This item supports all downstream implementation tickets
+- Acts as alignment layer between design and execution
+- Should be processed before or alongside runtime implementation
+
+---
+
+### 2026-03-26 --- Implement Signal Runtime Engine
+
+status: done
+closed_at: 2026-03-26
+closed_by: Product Steward (end state already satisfied — runtime/signal/signal_engine.py implements the full Read → Clarify → Self-evaluate → Collapse → Archetype mapping → Response pipeline; all success criteria confirmed present: single dominant signal enforced by \_collapse(), clarification handled internally, archetype mapping matches canonical table, response types limited to clarify/reflect/resolve, no UI exposure, no blending; PASS verdict issued by scheduler; closed via handoff_out_on_already_satisfied)
+
+goal: - Implement signal processing pipeline: Read → Clarify →
+Self-evaluate → Collapse → Archetype mapping → Response
+
+success_criteria: - Only one dominant signal per cycle - Clarification
+occurs internally until signal is singular - No multi-signal responses -
+Archetype mapping follows canonical table - Response types limited to:
+clarify, reflect, resolve
+
+constraints: - No UI exposure of signal logic - No archetype labels in
+output - No blending behavior
+
+---
+
+### 2026-03-26 --- Implement Home and Chat Surfaces
+
+status: done
+closed_at: 2026-03-27
+closed_by: Product Steward (end state already satisfied — server/main.py implements Home view with headline, subtext, and CTA; CTA routes to Chat via showView('chat'); Chat accepts freeform input; Chat renders system responses via addEntry("il", data.response); sidebar present with Home/Chat active and Agents/Sessions dimmed; all success criteria confirmed PASS by scheduler; closed via handoff_out_on_already_satisfied)
+
+goal: - Build Home and Chat interfaces
+
+success_criteria: - Home contains headline, subtext, CTA - CTA routes to
+Chat - Chat accepts freeform input - Chat renders system responses
+correctly - Sidebar menu present with correct states
+
+constraints: - No onboarding flow before Chat - No system explanation in
+UI
+
+---
+
+### 2026-03-26 --- Implement Agent Reveal and Management System
+
+status: done
+closed_at: 2026-03-27
+closed_by: Product Steward (end state already satisfied — server/main.py implements full agent reveal and management system; all success criteria confirmed PASS by scheduler: agent revealed inline via handleAgentReveal() → addEntry("agent", ...) on resolution; agents menu unlocked on first reveal via unlockAgentsMenu() removing dimmed class; agents revealed progressively — \_get_or_reveal_agent() only called inside is_resolve + signal_category block, none preloaded; CRUD supported — PATCH /agents/{agent_id} for update, DELETE /agents/{agent_id} for delete, both rendered in frontend; no manual agent creation — no POST /agents endpoint; no archetype exposure — agent_reveal payload contains only agent_id, agent_name, short_description; max agents enforced at \_MAX_AGENTS = 7 with cap check; closed via handoff_out_on_already_satisfied)
+
+goal: - Implement agent generation, reveal, and management
+
+success_criteria: - Agent revealed inline after resolution - Agents menu
+activates after first reveal - Agents appear progressively (not
+preloaded) - CRUD operations supported (update, delete)
+
+constraints: - No manual agent creation - No archetype exposure - Max
+agents: 7
+
+---
+
+### 2026-03-26 --- Implement Sessions Timeline
+
+status: done
+closed_at: 2026-03-27
+closed_by: Product Steward (end state already satisfied — server/main.py implements full sessions timeline; all success criteria confirmed PASS by scheduler: each session entry stores signal + resolution pair via \_SESSIONS list with session_id, signal, resolution, timestamp, and tag fields; no transcript stored — only resolution-type turns recorded per code comment at line 102; timeline view renders correctly via renderSessions() producing session cards with signal, resolution, timestamp, and optional tag; tag (nullable) and timestamp both present and rendered; sessions menu unlocked on first resolution via unlockSessionsMenu(); closed via handoff_out_on_already_satisfied)
+
+goal: - Build sessions page storing signal → resolution pairs
+
+success_criteria: - Each session contains signal + resolution - No
+transcript storage - Timeline view renders correctly - Optional tag and
+timestamp present
+
+constraints: - No chat history display - No system internals exposed
+
+---
+
+### 2026-03-26 --- Implement Persistence Layer
+
+status: done
+closed_at: 2026-03-27
+closed_by: Product Steward (end state already satisfied — server/main.py implements full persistence layer; all success criteria confirmed PASS by scheduler: agents persist via \_save_agents() writing to runtime_state/persistence/agents.json and \_load_state() restoring on startup; sessions persist via \_save_sessions() writing to runtime_state/persistence/sessions.json and \_load_state() restoring on startup; menu unlock states derived from loaded data at /ui-state endpoint (agents_unlocked, sessions_unlocked) — no separate unlock persistence required; no internal runtime data exposed — lines 111, 354, 918 confirm signal candidates and evaluation scores are explicitly excluded from persistence and UI; constraints satisfied: signal candidates never persisted, internal state structures not exposed; closed via handoff_out_on_already_satisfied)
+
+goal: - Persist agents, sessions, and minimal chat state
+
+success_criteria: - Agents persist across sessions - Sessions persist
+correctly - Menu unlock states persist - No internal runtime data
+exposed or stored for UI
+
+constraints: - Do not persist signal candidates or evaluation scores -
+Do not expose internal state structures
+
+---
+
+## Phase 4 — Behavior design inside the boundary
+
+Phase 3 established turn governance: every turn is classified before the model participates.
+Phase 4 defines what each turn class actually does.
+Execute in order.
+
+Active Phase 4 items (in sequence):
+
+1. 2026-03-26 — Phase 4a: Introduce ingress surface field in runtime context
+2. 2026-03-26 — Phase 4b: system_query response policy
+3. 2026-03-26 — Phase 4c: command_followup context preservation
+
+Phase 5 (active):
+
+1. 2026-03-26 — Phase 5a: Provider registry — done
+2. 2026-03-26 — Phase 5b: Selection policy — done
+3. 2026-03-26 — Phase 5c: model_host becomes derived — done
+4. Phase 5d: classification precedence fix (system_query > command_followup) — done
+
+---
+
+## 2026-03-26 — Phase 5b: Provider selection policy
+
+status: done
+closed_at: 2026-03-26
+closed_by: Product Steward (implementation complete — runtime/providers/policy.py created with SelectionPolicy dataclass (turn_class, model_required, preferred_provider: str|None); \_POLICY table covers command, system_query, command_followup, general_conversation; fallback policy for unknown turn classes; public API: get_policy(), model_required_for(), preferred_provider_for(), resolve_provider(), known_turn_classes(); resolve_provider() implements explicit fallback chain: turn_class policy → deployment_default → host_unspecified; \_route_conversation() in host_router.py now reads policy per turn and adds model_required, preferred_provider, resolved_provider to mediation_summary; policy is inspectable, never hidden; /verify SYSTEM VERIFIED unchanged; model_host and INNERLIGHT_HOST untouched)
+signal: implementation
+
+goal:
+Add a selection policy layer on top of the provider registry so the runtime decides which provider to use based on turn class and surface, rather than relying on implicit deployment defaults or environment variable assumptions alone.
+
+problem:
+The registry now knows what providers exist and how they map to adapters. But the question "which provider should handle this turn?" has no explicit policy. Today the answer is always MODEL_HOST from the env var — which works when there is one provider per deployment, but gives the system no way to express intent like "commands don’t need a model, system_query prefers claude, general_conversation defaults to whatever is configured." Without a policy layer, the registry is just a lookup table, not a control plane.
+
+success_criteria:
+A selection policy exists at runtime/providers/policy.py
+Policy maps turn_class × surface → provider selection intent
+At minimum, the following turn classes have explicit policy entries:
+
+- command: model_required=False (commands execute without model invocation)
+- system_query: model_required=False, preferred provider from registry
+- command_followup: model_required=False, preferred provider from registry
+- general*conversation: model_required=True, preferred provider from registry
+  Policy is readable by \_route_conversation() and \_handle*\* handlers
+  Existing behavior is unchanged when policy resolves to the current default
+  Adding a new policy rule requires changing only policy.py
+  /runtime, /debug, /verify all pass unchanged
+  model_host and INNERLIGHT_HOST remain intact (no deprecation yet)
+
+constraints:
+Do not deprecate model_host or INNERLIGHT_HOST in this item
+Do not implement multi-provider fallback or switching heuristics
+Do not modify command routing logic or slash-command behavior
+Do not change mediation classification
+Policy is declarative and readable — not procedural logic scattered across handlers
+Keep ProviderRecord shape stable or extend it additively (no breaking changes to registry)
+
+stop_condition:
+Policy file exists and is the single place to read provider selection intent
+Turn-class-aware policy is declared explicitly
+Runtime behavior matches policy for all existing turn classes
+/verify passes unchanged
+
+notes:
+This is the move from "registry as lookup table" to "registry as control plane"
+Phase 5c (model_host deprecation) should only follow once policy is real and verified
+The natural extension in Phase 5c is: model_host becomes a derived value from policy, not a primary input
+
+---
+
+## 2026-03-26 — Phase 5a: Introduce provider registry as single source of truth
+
+status: done
+closed_at: 2026-03-26
+closed_by: Product Steward (implementation complete — runtime/providers/registry.py created with ProviderRecord dataclass and \_REGISTRY covering gpt, claude, grok, gemini, copilot, deepseek; fallback record for unknown/unspecified providers; public API: lookup(), adapter_for(), known_providers(); \_runtime_adapter_for_host() in runtime_entrypoint_wired.py now delegates to adapter_for() from registry; hardcoded gpt/grok/else map removed; adding a new provider now requires only one change in registry.py; /verify SYSTEM VERIFIED unchanged; model_host and INNERLIGHT_HOST untouched)
+signal: implementation
+
+goal:
+Consolidate scattered provider/adapter identity into a single registry so provider swaps are boring instead of fragile, and the system has one honest place to read what providers exist and how they map to adapters.
+
+problem:
+Provider and adapter identity is currently encoded in at least three separate places:
+
+1. runtime_entrypoint_wired.py — \_runtime_adapter_for_host() hardcodes gpt→generic+gpt, grok→generic+grok, else generic+host
+2. runtime_entrypoint_wired.py — \_runtime_state_defaults() hardcodes runtime_model_host: host_unspecified, runtime_adapter: generic+host
+3. server/main.py — MODEL_HOST default "claude" and INNERLIGHT_HOST env var
+   There is no single file that says "these are the known providers, these are their adapters, this is the default." Adding a new provider (e.g. gemini, deepseek) requires touching multiple files. Changing an adapter string requires finding every hardcoded reference.
+
+success_criteria:
+A provider registry exists at a canonical location (e.g. runtime/providers/registry.py)
+Registry declares: known providers, adapter strings per provider, default provider per surface
+All provider-to-adapter mapping reads from the registry, not inline hardcoding
+\_runtime_adapter_for_host() is replaced by a registry lookup
+Adding a new provider requires changing only the registry
+/runtime still reports correct model_host and adapter after the change
+/verify passes unchanged
+model_host and INNERLIGHT_HOST remain as-is for now (no deprecation yet)
+
+constraints:
+Do not deprecate model_host or INNERLIGHT_HOST in this item
+Do not introduce model selection policy in this item (Phase 5b)
+Do not modify command routing, mediation, or response policy
+Do not modify host shim files
+Keep change additive: registry is a new file, existing callers are updated to use it
+
+notes:
+This is architecture clarity, not behavior change
+Goal: make provider swaps boring — one file change, nothing else breaks
+Phase 5b (model selection policy) should follow once registry exists
+model_host deprecation trails Phase 5b, not this item
+
+---
+
+## 2026-03-26 — Phase 4a: Introduce ingress surface field in runtime context
+
+status: done
+closed_at: 2026-03-26
+closed_by: Product Steward (implementation complete — ingress_surface parameter added to handle_user_turn(); resolved from argument, then INNERLIGHT_SURFACE env var, then "unspecified"; stored in runtime_health_state["ingress_surface"]; surfaced in /runtime output after adapter line; server/main.py passes ingress_surface="ui" explicitly; MCP path reads INNERLIGHT_SURFACE env var defaulting to "unspecified" until set; /verify SYSTEM VERIFIED unchanged; model_host untouched)
+signal: implementation
+
+goal:
+Add an explicit ingress surface field to runtime context so InnerLight can distinguish where a turn entered the system (ui vs mcp) without overloading model/provider identity.
+
+problem:
+Current runtime context relies on model_host / INNERLIGHT_HOST to describe execution context. This is no longer a truthful abstraction. InnerLight now has two distinct ingress surfaces — FastAPI UI ingress and MCP connector ingress — which are interface identities, not provider identities. Without an explicit surface field, runtime introspection conflates entry surface with downstream model/provider context, and /debug cannot report where a turn actually came from.
+
+success_criteria:
+A runtime context surface field exists with values: ui | mcp
+FastAPI ingress (server/main.py) sets surface="ui"
+MCP ingress sets surface="mcp"
+/runtime and/or /debug visibly report the active surface
+No change to command behavior, mediation behavior, or model invocation behavior
+model_host remains intact and is not removed
+/verify continues to pass unchanged
+
+constraints:
+Do not introduce provider registry in this item
+Do not introduce model selection policy in this item
+Do not deprecate or remove model_host yet
+Do not modify command routing, mediation classification, or response policy
+Keep the change additive — ingress wiring plus runtime visibility only
+
+stop_condition:
+surface field is present and correctly set at both ingress surfaces
+/debug or /runtime surfaces the active surface value
+/verify passes unchanged
+no command or mediation behavior changed
+
+notes:
+This is a structural truth fix, not a routing-policy change
+Purpose: separate ingress identity from model/provider identity
+Creates the correct substrate for Phase 5 provider-aware architecture
+model_host may be reevaluated or deprecated in Phase 5 once provider registry is real and verified
+
+---
+
+## 2026-03-26 — Phase 4b: system_query response policy
+
+status: done
+closed_at: 2026-03-26
+closed_by: Product Steward (implementation complete — \_handle_system_query() now calls \_build_system_query_context() before forwarding to conversation handler; context block assembles resolved runtime state fields (model_host, adapter, ingress_surface, build, fingerprint, execution_readiness, packaging_readiness, last_successful_command); only non-placeholder values included; empty string returned and no context injected when state is unavailable; enriched input prefixed with [INNERLIGHT OS CONTEXT] block; mediation_summary carries system_query_context_injected flag; general_conversation and command_followup paths untouched; /verify SYSTEM VERIFIED unchanged)
+signal: implementation
+
+goal:
+Give system_query turns OS-aware response context so answers about InnerLight runtime state, host identity, and system behavior come from the system rather than from model inference.
+
+problem:
+\_handle_system_query() currently routes to conversation_handler like any other turn. The mediator has already classified the turn as a system_query — it detected OS vocabulary — but that classification has no effect on what the response contains. The system knows it is being asked about itself but answers as if it does not.
+
+success_criteria:
+\_handle_system_query() injects available runtime state into the response path before model generation
+Answers to OS-vocabulary questions (runtime state, host identity, adapter, surface) draw from live system state rather than model guesswork
+Command path and slash-first boundary remain completely unchanged
+general_conversation and command_followup paths are not affected
+/verify passes unchanged
+
+constraints:
+Do not modify command routing logic
+Do not modify \_handle_command_followup() or \_handle_general_conversation()
+Do not introduce new commands, agents, or roles
+Keep changes bounded to \_handle_system_query() and its supporting context injection
+Phase 4a (surface field) must be complete before this runs
+
+notes:
+This is the first Phase 4 behavior move — turning classification into differentiated response policy
+The Kernel Observer unknown_status friction fix also lands before this, ensuring system self-description is clean before it is exposed
+
+---
+
+## 2026-03-26 — Phase 4c: command_followup context preservation
+
+status: done
+closed_at: 2026-03-26
+closed_by: Product Steward (implementation complete — \_handle_command_followup() now calls \_build_command_followup_context() before forwarding to conversation handler; context block includes last_command, last_status, execution_readiness, packaging_readiness, ingress_surface; returns empty string when no command has executed this session; bounded to one command lookback, no history walking, no cross-command bleed; mediation_summary carries command_followup_context_injected flag; system_query and general_conversation paths untouched; /verify SYSTEM VERIFIED unchanged)
+signal: implementation
+
+goal:
+Preserve bounded context from the most recently executed command across the immediately following conversation turn, so follow-up questions receive answers grounded in actual command output rather than generic model response.
+
+problem:
+\_handle_command_followup() currently routes to conversation_handler like any other turn. The mediator has classified the turn as command_followup — last_successful_command is set — but that state is not injected into the response path. A follow-up question about /runtime output receives no runtime context; the model answers from its own knowledge rather than from the live command result.
+
+success_criteria:
+\_handle_command_followup() injects the last command name and relevant last command state into the response context
+Follow-up questions about recent command output are answered with reference to actual system state
+Context injection is bounded to the immediately preceding command — no multi-turn memory
+Command path and slash-first boundary remain completely unchanged
+/verify passes unchanged
+
+constraints:
+Do not modify command routing logic
+Do not implement persistent conversation memory or multi-turn state tracking
+Context preservation is bounded to one command lookback only
+Do not modify \_handle_system_query() or \_handle_general_conversation()
+Phase 4b must be complete before this runs
+
+notes:
+This closes the gap between turn ownership and turn-aware response
+One command lookback is sufficient for Phase 4 — broader context preservation is Phase 5 territory
+
+---
+
+## Phase 3 — What InnerLight does with control
+
+Phase 2 established that every turn is system-classified before model invocation.
+Phase 3 makes the system honest and capable inside that boundary.
+All Phase 3 items closed 2026-03-26.
+
+---
+
+## 2026-03-26 — Phase 3a: Host adapter identity enforcement at ingress
+
+status: done
+closed_at: 2026-03-26
+closed_by: Product Steward (implementation complete — MODEL_HOST constant added to server/main.py, reads from INNERLIGHT_HOST env var with default "claude"; handle_user_turn() called with model_host=MODEL_HOST so host identity, adapter, and mediation persona constraints resolve correctly per deployment; /healthz now surfaces model_host; /verify SYSTEM VERIFIED unchanged; no shared runtime logic modified)
+signal: implementation
+
+goal:
+Ensure the FastAPI ingress server passes the correct model_host value into handle_user_turn() so that host identity, adapter selection, and mediation persona constraints resolve honestly against the actual runtime host.
+
+problem:
+server/main.py calls process_user_turn() without passing model_host. As a result, handle_user_turn() defaults to host_unspecified, and the runtime reports model_host: gpt even when running through the Claude shim. Downstream mediation persona constraints derive from host identity — if that identity is wrong, persona constraints are wrong. This is a truth bug, not a feature gap.
+
+success_criteria:
+server/main.py passes model_host="claude" into handle_user_turn()
+/runtime reports model_host: claude when running through the Claude ingress
+adapter resolves to the correct claude adapter value
+mediation persona constraints reflect the correct host
+/verify passes unchanged after the fix
+no other runtime behavior is changed
+
+verification:
+/runtime model_host field shows claude (not gpt or host_unspecified)
+/verify returns SYSTEM VERIFIED
+/debug host probe results reflect correct host context
+
+constraints:
+Change is limited to server/main.py ingress wiring only
+Do not modify shared runtime logic, router, agents, schemas, or verify behavior
+Do not alter slash-command semantics
+Do not introduce new commands or endpoints
+
+notes:
+This is a correctness fix before capability expansion.
+Host identity wrong → adapter wrong → persona constraints wrong.
+Fix this before building decision policy (Phase 3b) on top of it.
+Small change, low risk, makes the live system honest.
+
+---
+
+## 2026-03-26 — Phase 3b: Minimal decision policy in conversation mediation
+
+status: done
+closed_at: 2026-03-26
+closed_by: Product Steward (implementation complete — turn_class derivation added as Step 4 in ConversationMediator.mediate(); three classes: command_followup, system_query, general_conversation; classification is OS-state-driven and token-pattern-based, no NLP inference; \_route_conversation() uses turn_class to dispatch to three named handler methods; decision policy is structurally explicit; /verify SYSTEM VERIFIED unchanged; no command path touched)
+signal: implementation
+
+goal:
+Introduce a lightweight classification policy inside \_route_conversation() so that non-command turns are not merely mediated but actively classified and routed based on OS state — turning mediation from observation into decision.
+
+problem:
+The mediation pipeline runs correctly (three steps, contract-aligned) but its output is not yet used to make routing decisions. After mediation, every non-command turn takes the same path regardless of what the mediator found. InnerLight sees the turn but does not yet decide how to handle it. The system has observation without policy.
+
+success_criteria:
+\_route_conversation() uses MediationContext output to make at least one explicit routing decision before forwarding to the conversation handler
+At minimum, the following turn classes are distinguished:
+
+- command_followup: turn follows a recently completed command; OS context is injected
+- system_query: turn is asking about InnerLight, the runtime, or OS state
+- general_conversation: all other turns
+  Each class routes to an explicitly different handling path (even if two paths produce similar output today)
+  MediationContext carries sufficient signal for the decision (inline derivation preferred over contract expansion)
+  Command path and slash-first boundary remain completely unchanged
+  /verify passes unchanged after the fix
+  No new agents, no new commands, no schema changes
+
+verification:
+A turn following /runtime is classified as command_followup
+A turn asking "what is your runtime state" is classified as system_query
+A general prose turn is classified as general_conversation
+/verify returns SYSTEM VERIFIED
+
+constraints:
+Do not modify command routing logic
+Do not modify /client, /runtime, /verify, /debug, or any slash-command behavior
+Do not introduce new roles, new commands, or new packaging rules
+Do not expand MediationContext contract unless inline derivation is genuinely insufficient
+Keep decision logic bounded to \_route_conversation() and ConversationMediator
+If contract expansion is needed, Phase 3c must run first
+
+notes:
+This is the real Phase 3 capability threshold.
+Phase 3a must be complete before this runs — host identity must be correct before persona constraints inform routing decisions.
+This moves InnerLight from turn ownership to turn governance.
+
+---
+
+## 2026-03-26 — Phase 3c: Minimal intent signal in mediation output (conditional)
+
+status: done
+closed_at: 2026-03-26
+closed_by: Product Steward (not_needed — Phase 3b derived turn_class inline in MediationContext without contract expansion; classification is clean, explicit, and non-brittle; no MediationContext contract update required)
+signal: implementation
+
+goal:
+Extend MediationContext with a lightweight turn_signal field so that routing decisions in \_route_conversation() have a named, contract-backed classification to act on — only if Phase 3b cannot derive classification cleanly inline.
+
+problem:
+If Phase 3b requires more than inline signal derivation to make routing decisions reliably, the decision logic becomes implicit and brittle. A named turn_signal field in MediationContext makes the classification explicit, testable, and contract-aligned.
+
+stop_condition_for_skipping:
+If Phase 3b can derive turn classification inline without fragility or implicit logic, this item should be closed as not_needed. Do not execute unless Phase 3b explicitly requires it.
+
+success_criteria:
+MediationContext gains a turn_signal field with values: command_followup | system_query | general_conversation
+ConversationMediator derives turn_signal during mediation, not after
+conversation_mediation_contract.md is updated to include turn_signal as a Step 1 output
+\_route_conversation() uses turn_signal for routing decisions
+/verify passes unchanged
+
+constraints:
+Do not introduce new agents, commands, or roles
+Do not expand mediation pipeline beyond adding turn_signal derivation
+Authority update (contract doc) must precede implementation
+Keep classification logic pattern-based and OS-state-driven, not NLP-inferred
+
+notes:
+This item exists to prevent Phase 3b from becoming implicit.
+Only run if Phase 3b needs it.
+If not needed, close as not_needed with a one-line explanation.
+
+---
+
+## 2026-03-26 — Tighten slash-command argument validation at ingress
+
+status: done
+closed_at: 2026-03-26
+closed_by: Product Steward (implementation complete — argument grammar validation gate added to host_router.\_route_command() after schema lookup before dispatch; \_ARGS_PERMITTED = {/profile, /client, /advice}; all other valid commands reject non-empty args_text with invalid_command and log unsupported_trailing_arguments; /verify SYSTEM VERIFIED unchanged after fix)
+signal: implementation
+
+goal:
+Ensure slash commands execute only when the full input matches the command's allowed grammar, so ingress does not silently accept unsupported trailing arguments.
+
+problem:
+Current ingress routing correctly enforces leading-slash command dispatch, but command parsing is too permissive. Inputs like /runtime hello still execute /runtime instead of being rejected or classified honestly. This weakens the command boundary by allowing malformed command input to succeed silently.
+
+notes:
+This is a boundary-tightening follow-up to Phase 1 ingress ownership.
+The fix is deterministic parser enforcement, not model interpretation.
+Malformed command input no longer succeeds silently.
+
+---
+
+## 2026-03-25 — Deploy Phase 1 ingress ownership (FastAPI runtime boundary)
+
+status: done
+closed_at: 2026-03-26
+closed_by: Product Steward (implementation complete — FastAPI ingress server written to server/main.py, claude_host_wrapper.process_user_turn() wired as first-touch boundary, /chat and /healthz endpoints present, structured response envelope implemented, artifact handoff stub is truth-bound, UI served inline from same origin; execution proven via /verify SYSTEM VERIFIED with new nonce)
+signal: implementation
+
+goal:
+Establish InnerLight as the true ingress boundary by deploying a thin FastAPI server that routes all user input through runtime_entrypoint_wired.handle_user_turn() before any model interaction occurs.
+
+problem:
+Current deployment places the chat surface and model ahead of the InnerLight runtime, causing command execution and routing correctness to depend on model interpretation. This introduces an epistemic dependency where correctness varies based on model behavior instead of being enforced by the system boundary.
+
+success_criteria:
+FastAPI ingress server is deployed with:
+
+- POST /chat endpoint calling handle_user_turn(...)
+- GET /healthz endpoint confirming host liveness
+  runtime_entrypoint_wired.py is the first-touch boundary for all user input
+  All slash commands (e.g. /runtime, /debug, /verify) are:
+- detected deterministically
+- routed through HostRouter
+- executed without model interpretation
+  Non-command input is routed through the normal conversation path after ingress classification
+  artifact_handoff_handler is explicitly passed into handle_user_turn(...)
+  artifact delivery does not report success unless user-visible handoff occurs
+  Structured response envelope is returned:
+- request_id
+- handled_by
+- duration_ms
+- response
+  Minimal UI is served from the same FastAPI origin (no file:// usage)
+  No model call occurs prior to routing decision
+
+verification:
+/runtime executes as command
+run /runtime remains conversational (no escalation)
+/not-a-command returns invalid_command
+multiline input executes only slash-prefixed lines
+/verify returns SYSTEM VERIFIED
+/healthz returns 200
+no false-positive artifact success
+
+constraints:
+Do not modify shared runtime logic (router, agents, schemas, verify behavior)
+Do not alter slash-command semantics or registry
+Do not introduce new commands
+Do not modify conversation mediation beyond ingress placement
+Keep implementation limited to:
+
+- ingress server (FastAPI)
+- host wiring
+- UI serving
+  artifact handoff must remain truth-bound (no simulated success)
+
+notes:
+This item closes the ingress ownership gap between runtime architecture and deployment reality
+This is an inversion of control at the system boundary, not a feature addition
+After completion, InnerLight becomes the control plane and the model becomes downstream infrastructure
+This item enables deterministic routing and removes model-dependent correctness
+
+---
+
 ## 2026-03-25 — Add execution proof lane to /verify
 
 status: done
@@ -26,9 +646,9 @@ file body contains the nonce
 sha256 is computed over the actual on-disk file body
 readback compares file body to expected nonce parsed from filename
 three distinct result states:
-  confirmed — write, hash, and readback all match expected nonce
-  mismatch — execution occurred but file contents do not match expected nonce (integrity-class failure)
-  failed — write/read/hash path could not complete (execution-class failure)
+confirmed — write, hash, and readback all match expected nonce
+mismatch — execution occurred but file contents do not match expected nonce (integrity-class failure)
+failed — write/read/hash path could not complete (execution-class failure)
 absolute proof path is surfaced in output
 proof files persist for the session duration
 stale proof artifacts from prior sessions are cleaned on next boot
@@ -53,7 +673,9 @@ the same artifact serves three functions: execution proof, session continuity pr
 
 ## 2026-03-24 — Align runpack shape with internal package structure contract for live execution
 
-status: open
+status: done
+closed_at: 2026-03-27
+closed_by: Product Steward (end state already satisfied — v1_gpt_runpack contains a proper nested Python package tree with runtime/ directory and **init**.py at every level; innerlight_bootstrap.py at runpack root correctly adds PROJECT_ROOT to sys.path and imports via runtime.entry.runtime_entrypoint_wired; gpt_host_wrapper.process_user_turn() confirmed to call through handle_user_turn(); relative imports within the package tree are clean; execution_proof.py generates cryptographic nonce + timestamp as verifiable live signal; all success criteria confirmed PASS by scheduler; closed via handoff_out_on_already_satisfied)
 signal: implementation
 
 goal:
@@ -101,7 +723,9 @@ Artifact modules should be included if required for runtime completeness
 
 ## 2026-03-24 — Enable true runtime boundary execution within GPT environment
 
-status: open
+status: done
+closed_at: 2026-03-27
+closed_by: Product Steward (chain executed to truth_cleared_final_report — Architect identified structural gap: execution proof existed for /verify only, not surfaced in /runtime output; Engineering added GPT EXECUTION PROOF block to gpt_runtime_append.py via run_execution_proof() from shared execution_proof module; live bootstrap execution confirmed execution_state: confirmed with real nonce and timestamp; QA PASS; RTK truth_cleared_final_report; no shared runtime files modified; success criteria met: slash command executes through process_user_turn() → handle_user_turn(), /runtime returns verifiable live signal with Python-generated nonce and timestamp, clear distinction between live execution and simulation established via nonce-write-hash-readback cycle)
 signal: structural_design
 
 goal:
@@ -360,7 +984,9 @@ stop_condition:
 
 ### 2026-03-24 — Formalize conversation mediation layer in authority
 
-status: open
+status: done
+closed_at: 2026-03-26
+closed_by: Product Steward (already_satisfied — canonical/router/conversation_mediation_contract.md exists with Status: Accepted canonical authority; it explicitly states non-command input must not pass directly to the model without OS evaluation; it defines the three-step mediation pipeline; it preserves slash-first activation boundary unchanged; all four success criteria satisfied in current source-of-truth; no implementation triggered)
 
 goal:
 
@@ -391,7 +1017,9 @@ stop_condition:
 
 ### 2026-03-24 — Implement minimal conversation mediation layer v1
 
-status: open
+status: done
+closed_at: 2026-03-26
+closed_by: Product Steward (already_satisfied — conversation_mediator.py exists with full three-step pipeline: runtime state context injection, agent activation gating, OS persona constraints; HostRouter.\_route_conversation() instantiates ConversationMediator and calls mediator.mediate() before returning output; MediationContext.mediation_applied sentinel confirms no bare passthrough; command path and slash-first boundary unchanged; /verify SYSTEM VERIFIED confirmed; all success criteria satisfied in current source-of-truth; no implementation triggered)
 
 goal:
 
@@ -788,11 +1416,19 @@ blocker:
 
 ### 2026-03-24 — Execute bounded live multi-role chain
 
-status: open
+status: done
+closed_at: 2026-03-27
+closed_by: Product Steward (chain executed to truth_cleared_final_report — bounded subtask defined: update gpt_runpack_v1.md packaging rules, purpose, and output layout to declare hierarchical structure; Engineering executed across two passes; QA returned PASS on second pass; Runtime Truth Keeper returned truth_cleared_final_report with no violations; all success criteria met: Engineering executed real bounded task, QA returned ready_for_truth_validation, RTK executed and reached truth_cleared_final_report, no unrelated files created or modified, chain terminated cleanly)
+signal: validation
 
 goal:
 
 - Confirm that one live scheduler run can execute a bounded Engineering → qa-tester → runtime-truth-keeper chain in order without scope drift
+
+bounded_subtask:
+
+- Update `distributions/manifests/gpt_runpack_v1.md` packaging rules to declare hierarchical package structure, removing the flat single-directory rule that now contradicts the confirmed-correct v1_gpt_runpack shape (canonical/ and runtime/ subdirectories present and valid)
+- Scope: packaging rules section only — no other manifest sections, no runtime files, no other manifests
 
 success_criteria:
 

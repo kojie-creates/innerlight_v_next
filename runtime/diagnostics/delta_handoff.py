@@ -63,6 +63,13 @@ def build_delta_packet(
         trigger = "invalid_command"
         delta = "invalid_command"
 
+    elif not status or status in {"none", "idle", "conversation"}:
+        # Idle / empty — system is at rest between turns.
+        # Not an error state. Owner, trigger, and delta remain none.
+        owner = "none"
+        trigger = "idle"
+        delta = "idle"
+
     elif status == "executed":
         owner = "none"
         trigger = "complete"

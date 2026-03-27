@@ -1,0 +1,944 @@
+from __future__ import annotations
+
+"""
+InnerLight ingress server.
+
+This is the real first-touch boundary for all user input.
+Every turn passes through runtime_entrypoint_wired.handle_user_turn()
+before any model interaction occurs.
+
+Endpoints:
+  GET  /                   — minimal chat UI (served inline)
+  POST /chat               — route a user turn through InnerLight ingress
+  GET  /healthz            — confirm host liveness
+  GET  /agents             — list revealed agents
+  PATCH /agents/{agent_id} — update agent tone / language / emphasis
+  DELETE /agents/{agent_id}— delete an agent
+  GET  /sessions           — list resolved sessions (signal + resolution pairs)
+
+Run:
+  cd innerlight_v_next
+  pip install fastapi uvicorn[standard]
+  python -m server.main
+  # or:
+  uvicorn server.main:app --reload --port 8010
+"""
+
+import json
+import logging
+import os
+import sys
+import time
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Optional
+
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse
+from pydantic import BaseModel
+
+# Wire the runtime package root so imports resolve correctly.
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from runtime.entry.runtime_entrypoint_wired import handle_user_turn
+from runtime.signal.signal_engine import SignalEngine
+
+# Host identity — configurable per deployment via INNERLIGHT_HOST env var.
+# Set this to match the provider this ingress server is routing toward.
+# Examples: claude, gpt, grok
+# Defaults to "claude" for this UI ingress deployment.
+MODEL_HOST: str = os.environ.get("INNERLIGHT_HOST", "claude").strip().lower() or "claude"
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s — %(message)s",
+)
+log = logging.getLogger("innerlight.ingress")
+
+app = FastAPI(title="InnerLight Ingress", version="1.0.0")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# ---------------------------------------------------------------------------
+# Agent System — in-memory store (spec: max 7, progressive reveal, no preload)
+# ---------------------------------------------------------------------------
+
+_signal_engine = SignalEngine()
+
+_MAX_AGENTS = 7
+
+# Human-readable agent names mapped from signal category.
+# Archetype labels are never exposed to the user.
+_SIGNAL_TO_AGENT_NAME: dict[str, str] = {
+    "decision": "Decision Agent",
+    "boundary": "Boundary Agent",
+    "creation": "Creation Agent",
+    "care": "Care Agent",
+    "insight": "Insight Agent",
+}
+
+_SIGNAL_TO_AGENT_DESC: dict[str, str] = {
+    "decision": "Helps you move forward with clarity when facing choices.",
+    "boundary": "Supports you in protecting your energy and setting clear limits.",
+    "creation": "Brings your ideas and visions into form.",
+    "care": "Holds space for connection, healing, and what matters most.",
+    "insight": "Surfaces patterns and deeper meaning beneath the surface.",
+}
+
+# In-memory agent store — agent_id → agent dict.
+# Agents accumulate progressively across the session; none are preloaded.
+_AGENTS: dict[str, dict] = {}
+
+# In-memory sessions store — ordered list of resolved session entries.
+# Each entry contains: session_id, signal, resolution, timestamp, tag.
+# Only resolution-type turns are recorded. No transcript is stored.
+_SESSIONS: list[dict] = []
+
+# Tracks the last resolved signal for persistence scoring on the next turn.
+_prior_signal: Optional[str] = None
+
+# ---------------------------------------------------------------------------
+# Persistence layer — agents and sessions only
+# Signal candidates, evaluation scores, and internal runtime state are
+# never persisted. Menu unlock state is derived from whether agents /
+# sessions are non-empty after load.
+# ---------------------------------------------------------------------------
+
+_PERSISTENCE_DIR = REPO_ROOT / "runtime_state" / "persistence"
+
+
+def _load_state() -> None:
+    """Load persisted agents and sessions from disk at startup."""
+    global _AGENTS, _SESSIONS
+    try:
+        _PERSISTENCE_DIR.mkdir(parents=True, exist_ok=True)
+    except Exception as exc:
+        log.warning("persistence_dir_create_failed err=%s", exc)
+        return
+
+    agents_file = _PERSISTENCE_DIR / "agents.json"
+    if agents_file.exists():
+        try:
+            loaded = json.loads(agents_file.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                _AGENTS = loaded
+                log.info("persistence_loaded agents=%d", len(_AGENTS))
+        except Exception as exc:
+            log.warning("persistence_load_failed agents err=%s", exc)
+
+    sessions_file = _PERSISTENCE_DIR / "sessions.json"
+    if sessions_file.exists():
+        try:
+            loaded = json.loads(sessions_file.read_text(encoding="utf-8"))
+            if isinstance(loaded, list):
+                _SESSIONS = loaded
+                log.info("persistence_loaded sessions=%d", len(_SESSIONS))
+        except Exception as exc:
+            log.warning("persistence_load_failed sessions err=%s", exc)
+
+
+def _save_agents() -> None:
+    """Persist current agent store to disk. Silent on failure."""
+    try:
+        (_PERSISTENCE_DIR / "agents.json").write_text(
+            json.dumps(_AGENTS, indent=2), encoding="utf-8"
+        )
+    except Exception as exc:
+        log.warning("persistence_save_failed agents err=%s", exc)
+
+
+def _save_sessions() -> None:
+    """Persist current sessions list to disk. Silent on failure."""
+    try:
+        (_PERSISTENCE_DIR / "sessions.json").write_text(
+            json.dumps(_SESSIONS, indent=2), encoding="utf-8"
+        )
+    except Exception as exc:
+        log.warning("persistence_save_failed sessions err=%s", exc)
+
+
+# Load persisted state at startup before any requests are served.
+_load_state()
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def _get_or_reveal_agent(signal_category: str) -> Optional[dict]:
+    """
+    Return the existing agent for this signal category, or reveal a new one.
+
+    Rules:
+      - One agent per signal category (idempotent reveal).
+      - Max 7 agents total; if cap is reached and no agent exists for this
+        signal, return None (cap enforced, no forced generation).
+      - Agents are generated only from signal; no manual creation.
+    """
+    for agent in _AGENTS.values():
+        if agent["signal"] == signal_category:
+            return agent
+
+    if len(_AGENTS) >= _MAX_AGENTS:
+        return None
+
+    agent_id = str(uuid.uuid4())
+    agent = {
+        "id": agent_id,
+        "name": _SIGNAL_TO_AGENT_NAME.get(
+            signal_category, f"{signal_category.title()} Agent"
+        ),
+        "signal": signal_category,
+        "short_description": _SIGNAL_TO_AGENT_DESC.get(signal_category, ""),
+        "tone": "neutral",
+        "language": "direct",
+        "emphasis": "clear",
+        "status": "revealed",
+        "revealed_at": _now_iso(),
+    }
+    _AGENTS[agent_id] = agent
+    log.info("agent_revealed agent_id=%s name=%r", agent_id, agent["name"])
+    _save_agents()
+    return agent
+
+
+# ---------------------------------------------------------------------------
+# Pydantic models
+# ---------------------------------------------------------------------------
+
+
+class Turn(BaseModel):
+    text: str
+
+
+class AgentUpdate(BaseModel):
+    tone: Optional[str] = None
+    language: Optional[str] = None
+    emphasis: Optional[str] = None
+
+
+# ---------------------------------------------------------------------------
+# Artifact handoff stub
+# ---------------------------------------------------------------------------
+
+
+def _phase1_artifact_handoff_handler(bundle_path: Path) -> bool:
+    """
+    Phase 1 stub — conservative and honest.
+    Returns False to preserve truth-bound artifact state.
+    Replace with real host-native attachment logic when ready.
+    """
+    return False
+
+
+# ---------------------------------------------------------------------------
+# Endpoints
+# ---------------------------------------------------------------------------
+
+
+@app.get("/healthz")
+def healthz():
+    return {
+        "ok": True,
+        "service": "innerlight_ingress",
+        "version": "1.0.0",
+        "model_host": MODEL_HOST,
+    }
+
+
+@app.get("/agents")
+def list_agents():
+    """Return the current agent roster in reveal order."""
+    agents_sorted = sorted(_AGENTS.values(), key=lambda a: a["revealed_at"])
+    return {"agents": agents_sorted}
+
+
+@app.patch("/agents/{agent_id}")
+def update_agent(agent_id: str, update: AgentUpdate):
+    """Update tone, language, or emphasis for an agent. Spec: allowed CRUD."""
+    if agent_id not in _AGENTS:
+        raise HTTPException(status_code=404, detail="Agent not found")
+    agent = _AGENTS[agent_id]
+    if update.tone is not None:
+        agent["tone"] = update.tone.strip()
+    if update.language is not None:
+        agent["language"] = update.language.strip()
+    if update.emphasis is not None:
+        agent["emphasis"] = update.emphasis.strip()
+    _save_agents()
+    log.info("agent_updated agent_id=%s", agent_id)
+    return {"agent": agent}
+
+
+@app.delete("/agents/{agent_id}")
+def delete_agent(agent_id: str):
+    """Delete an agent. Spec: delete is allowed CRUD."""
+    if agent_id not in _AGENTS:
+        raise HTTPException(status_code=404, detail="Agent not found")
+    del _AGENTS[agent_id]
+    _save_agents()
+    log.info("agent_deleted agent_id=%s", agent_id)
+    return {"deleted": agent_id}
+
+
+@app.get("/sessions")
+def list_sessions():
+    """Return sessions timeline — signal + resolution pairs, newest first."""
+    return {"sessions": list(reversed(_SESSIONS))}
+
+
+@app.get("/state")
+def get_state():
+    """Return minimal UI unlock state derived from persisted data.
+    No internal runtime data is exposed — only whether agents / sessions
+    are non-empty, which drives menu unlock on page load."""
+    return {
+        "agents_unlocked": len(_AGENTS) > 0,
+        "sessions_unlocked": len(_SESSIONS) > 0,
+    }
+
+
+@app.post("/chat")
+def chat(turn: Turn):
+    global _prior_signal
+
+    request_id = str(uuid.uuid4())
+    started = time.time()
+
+    log.info("request_id=%s raw_input=%r", request_id, turn.text)
+
+    # Side-channel: run signal engine (read-only) to determine response_type
+    # and dominant signal before routing. Does not modify any runtime state.
+    sig_ctx = _signal_engine.process(turn.text, prior_signal=_prior_signal)
+    is_resolve = sig_ctx.response_type == "resolve"
+    signal_category = (
+        sig_ctx.dominant_signal if not sig_ctx.clarification_needed else ""
+    )
+
+    # Advance prior_signal for persistence scoring on the next turn.
+    if signal_category:
+        _prior_signal = signal_category
+
+    # Route through InnerLight runtime.
+    # host identity and surface are set at server startup via env vars.
+    # ingress_surface is always "ui" for this FastAPI ingress path.
+    response_text = handle_user_turn(
+        turn.text,
+        artifact_handoff_handler=_phase1_artifact_handoff_handler,
+        model_host=MODEL_HOST,
+        ingress_surface="ui",
+    )
+
+    # Agent reveal — only on resolution, only when a signal was identified.
+    # Agents are revealed progressively; none are preloaded.
+    agent_reveal = None
+    if is_resolve and signal_category:
+        agent = _get_or_reveal_agent(signal_category)
+        if agent:
+            agent_reveal = {
+                "agent_id": agent["id"],
+                "agent_name": agent["name"],
+                "short_description": agent["short_description"],
+            }
+
+    # Sessions — record signal + resolution pair on resolve turns only.
+    # No transcript is stored. No internal runtime state is included.
+    session_recorded = False
+    if is_resolve and signal_category:
+        session_entry = {
+            "session_id": request_id,
+            "signal": signal_category,
+            "resolution": response_text,
+            "timestamp": _now_iso(),
+            "tag": None,
+        }
+        _SESSIONS.append(session_entry)
+        _save_sessions()
+        session_recorded = True
+        log.info("session_recorded session_id=%s signal=%s", request_id, signal_category)
+
+    duration_ms = int((time.time() - started) * 1000)
+    log.info(
+        "request_id=%s duration_ms=%d response_preview=%r agent_reveal=%r",
+        request_id,
+        duration_ms,
+        response_text[:80],
+        agent_reveal["agent_name"] if agent_reveal else None,
+    )
+
+    return {
+        "request_id": request_id,
+        "handled_by": "innerlight_ingress",
+        "response": response_text,
+        "duration_ms": duration_ms,
+        "agent_reveal": agent_reveal,
+        "session_recorded": session_recorded,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Inline UI
+# ---------------------------------------------------------------------------
+
+_UI = """<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>InnerLight</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: monospace; background: #0d0d0d; color: #e0e0e0;
+           display: flex; height: 100vh; overflow: hidden; }
+
+    /* ── Sidebar ── */
+    #sidebar {
+      width: 188px;
+      background: #111;
+      border-right: 1px solid #1e1e1e;
+      display: flex;
+      flex-direction: column;
+      padding: 28px 0 20px;
+      gap: 2px;
+      flex-shrink: 0;
+    }
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 20px;
+      cursor: pointer;
+      color: #666;
+      font-size: 13px;
+      border-left: 2px solid transparent;
+      transition: color 0.12s, background 0.12s;
+      user-select: none;
+    }
+    .nav-item:hover:not(.dimmed) { color: #b0b0b0; background: #161616; }
+    .nav-item.active {
+      color: #e0e0e0;
+      background: #161616;
+      border-left: 2px solid #7eb8f7;
+    }
+    .nav-item.dimmed { color: #333; cursor: default; pointer-events: none; }
+    .nav-icon { font-size: 15px; width: 18px; text-align: center; flex-shrink: 0; }
+
+    /* ── Main ── */
+    #main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+
+    /* ── Views ── */
+    .view { display: none; flex: 1; flex-direction: column; overflow: hidden; }
+    .view.active { display: flex; }
+
+    /* ── Home view ── */
+    #home-view {
+      align-items: center;
+      justify-content: center;
+      padding: 60px 40px;
+      text-align: center;
+    }
+    #home-view h1 {
+      font-size: 28px;
+      font-weight: normal;
+      color: #e0e0e0;
+      margin-bottom: 14px;
+      letter-spacing: -0.3px;
+      line-height: 1.3;
+    }
+    #home-view p {
+      font-size: 14px;
+      color: #666;
+      margin-bottom: 40px;
+      max-width: 400px;
+      line-height: 1.7;
+    }
+    #get-started {
+      background: #152434;
+      border: 1px solid #1e3a5f;
+      color: #7eb8f7;
+      padding: 11px 30px;
+      border-radius: 4px;
+      cursor: pointer;
+      font-family: monospace;
+      font-size: 13px;
+      letter-spacing: 0.4px;
+      transition: background 0.12s, border-color 0.12s;
+    }
+    #get-started:hover { background: #1c3048; border-color: #2a4a70; }
+
+    /* ── Chat view ── */
+    #chat-view { padding: 16px; gap: 10px; }
+    #log {
+      flex: 1;
+      overflow-y: auto;
+      border: 1px solid #1e1e1e;
+      padding: 12px;
+      border-radius: 4px;
+      background: #0d0d0d;
+    }
+    .entry { padding: 5px 0; border-bottom: 1px solid #161616; line-height: 1.6; font-size: 13px; }
+    .entry.you   { color: #7eb8f7; }
+    .entry.il    { color: #b0e0b0; white-space: pre-wrap; }
+    .entry.err   { color: #f78080; }
+    .entry.agent { color: #888; font-size: 11px; letter-spacing: 0.5px; padding: 3px 0; }
+    #row { display: flex; gap: 8px; flex-shrink: 0; }
+    #input {
+      flex: 1;
+      background: #111;
+      border: 1px solid #2a2a2a;
+      color: #e0e0e0;
+      padding: 9px 12px;
+      border-radius: 4px;
+      font-family: monospace;
+      font-size: 13px;
+    }
+    #input:focus { outline: none; border-color: #444; }
+    #send-btn {
+      background: #1a1a1a;
+      border: 1px solid #2a2a2a;
+      color: #888;
+      padding: 9px 18px;
+      border-radius: 4px;
+      cursor: pointer;
+      font-family: monospace;
+      font-size: 13px;
+      transition: color 0.12s, background 0.12s;
+    }
+    #send-btn:hover { background: #222; color: #e0e0e0; }
+
+    /* ── Agents view ── */
+    #agents-view { padding: 24px; gap: 16px; overflow-y: auto; }
+    #agents-header {
+      font-size: 13px;
+      color: #666;
+      border-bottom: 1px solid #1e1e1e;
+      padding-bottom: 12px;
+      flex-shrink: 0;
+    }
+    #agents-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      overflow-y: auto;
+    }
+    .no-agents {
+      color: #444;
+      font-size: 13px;
+      padding: 20px 0;
+    }
+    .agent-card {
+      background: #111;
+      border: 1px solid #1e1e1e;
+      border-radius: 4px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .agent-name {
+      font-size: 14px;
+      color: #e0e0e0;
+      font-weight: normal;
+    }
+    .agent-desc {
+      font-size: 12px;
+      color: #666;
+      line-height: 1.6;
+    }
+    .agent-fields {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .agent-fields label {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 11px;
+      color: #555;
+      letter-spacing: 0.4px;
+    }
+    .agent-field {
+      flex: 1;
+      background: #0d0d0d;
+      border: 1px solid #2a2a2a;
+      color: #b0b0b0;
+      padding: 5px 8px;
+      border-radius: 3px;
+      font-family: monospace;
+      font-size: 11px;
+    }
+    .agent-field:focus { outline: none; border-color: #444; }
+    .agent-actions {
+      display: flex;
+      gap: 8px;
+    }
+    .agent-actions button {
+      background: #1a1a1a;
+      border: 1px solid #2a2a2a;
+      color: #888;
+      padding: 5px 14px;
+      border-radius: 3px;
+      cursor: pointer;
+      font-family: monospace;
+      font-size: 11px;
+      transition: color 0.12s, background 0.12s;
+    }
+    .agent-actions button:hover { background: #222; color: #e0e0e0; }
+    .agent-actions .delete-btn:hover { color: #f78080; }
+
+    /* ── Sessions view ── */
+    #sessions-view { padding: 24px; gap: 16px; overflow-y: auto; }
+    #sessions-header {
+      font-size: 13px;
+      color: #666;
+      border-bottom: 1px solid #1e1e1e;
+      padding-bottom: 12px;
+      flex-shrink: 0;
+    }
+    #sessions-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      overflow-y: auto;
+    }
+    .no-sessions {
+      color: #444;
+      font-size: 13px;
+      padding: 20px 0;
+    }
+    .session-card {
+      background: #111;
+      border: 1px solid #1e1e1e;
+      border-radius: 4px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .session-meta {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 11px;
+      color: #555;
+      letter-spacing: 0.4px;
+    }
+    .session-signal {
+      color: #7eb8f7;
+      font-size: 11px;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+    }
+    .session-timestamp { color: #444; }
+    .session-tag { color: #666; font-style: italic; }
+    .session-resolution {
+      font-size: 13px;
+      color: #b0e0b0;
+      line-height: 1.6;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <nav id="sidebar">
+    <div class="nav-item active" id="nav-home" onclick="showView('home')">
+      <span class="nav-icon">&#8962;</span>
+      <span>Home</span>
+    </div>
+    <div class="nav-item" id="nav-chat" onclick="showView('chat')">
+      <span class="nav-icon">&#128172;</span>
+      <span>Chat</span>
+    </div>
+    <div class="nav-item dimmed" id="nav-agents">
+      <span class="nav-icon">&#9671;</span>
+      <span>Agents</span>
+    </div>
+    <div class="nav-item dimmed" id="nav-sessions">
+      <span class="nav-icon">&#9711;</span>
+      <span>Sessions</span>
+    </div>
+
+  </nav>
+
+  <main id="main">
+    <div id="home-view" class="view active">
+      <h1>A space to think clearly.</h1>
+      <p>Bring what&#8217;s on your mind. One thing at a time.</p>
+      <button id="get-started" onclick="showView('chat')">Get Started</button>
+    </div>
+
+    <div id="chat-view" class="view">
+      <div id="log"></div>
+      <div id="row">
+        <input id="input" placeholder="What&#8217;s on your mind&#8230;" autocomplete="off" />
+        <button id="send-btn" onclick="send()">Send</button>
+      </div>
+    </div>
+
+    <div id="agents-view" class="view">
+      <div id="agents-header">Your agents</div>
+      <div id="agents-list"></div>
+    </div>
+
+    <div id="sessions-view" class="view">
+      <div id="sessions-header">Sessions</div>
+      <div id="sessions-list"></div>
+    </div>
+  </main>
+
+  <script>
+    const logEl   = document.getElementById("log");
+    const inputEl = document.getElementById("input");
+
+    let agentsUnlocked   = false;
+    let sessionsUnlocked = false;
+
+    // ── View navigation ──────────────────────────────────────────────────
+
+    function showView(name) {
+      document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
+      document.getElementById(name + "-view").classList.add("active");
+      document.querySelectorAll(".nav-item:not(.dimmed)").forEach(n => n.classList.remove("active"));
+      const navEl = document.getElementById("nav-" + name);
+      if (navEl) navEl.classList.add("active");
+      if (name === "chat") inputEl.focus();
+      if (name === "agents") fetchAndRenderAgents();
+      if (name === "sessions") fetchAndRenderSessions();
+    }
+
+    // ── Agent reveal ─────────────────────────────────────────────────────
+
+    function unlockAgentsMenu() {
+      if (agentsUnlocked) return;
+      agentsUnlocked = true;
+      const navAgents = document.getElementById("nav-agents");
+      navAgents.classList.remove("dimmed");
+      navAgents.onclick = () => showView("agents");
+    }
+
+    function handleAgentReveal(reveal) {
+      if (!reveal) return;
+      unlockAgentsMenu();
+      addEntry("agent", "[ " + reveal.agent_name + " ]");
+    }
+
+    // ── Agents view ──────────────────────────────────────────────────────
+
+    async function fetchAndRenderAgents() {
+      try {
+        const res  = await fetch("/agents");
+        const data = await res.json();
+        renderAgents(data.agents);
+      } catch (err) {
+        document.getElementById("agents-list").textContent = "Unable to load agents.";
+      }
+    }
+
+    function renderAgents(agents) {
+      const container = document.getElementById("agents-list");
+      container.innerHTML = "";
+      if (!agents || agents.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "no-agents";
+        empty.textContent = "No agents revealed yet. Agents appear after a resolution.";
+        container.appendChild(empty);
+        return;
+      }
+      agents.forEach(agent => {
+        const card = document.createElement("div");
+        card.className = "agent-card";
+        card.dataset.id = agent.id;
+
+        card.innerHTML =
+          "<div class='agent-name'>" + escHtml(agent.name) + "</div>" +
+          "<div class='agent-desc'>" + escHtml(agent.short_description) + "</div>" +
+          "<div class='agent-fields'>" +
+            "<label>Tone<input class='agent-field' data-field='tone' value='" + escAttr(agent.tone) + "' /></label>" +
+            "<label>Language<input class='agent-field' data-field='language' value='" + escAttr(agent.language) + "' /></label>" +
+            "<label>Emphasis<input class='agent-field' data-field='emphasis' value='" + escAttr(agent.emphasis) + "' /></label>" +
+          "</div>" +
+          "<div class='agent-actions'>" +
+            "<button onclick='saveAgent(\"" + agent.id + "\", this)'>Save</button>" +
+            "<button class='delete-btn' onclick='deleteAgent(\"" + agent.id + "\", this)'>Delete</button>" +
+          "</div>";
+
+        container.appendChild(card);
+      });
+    }
+
+    async function saveAgent(agentId, btn) {
+      const card = btn.closest(".agent-card");
+      const fields = card.querySelectorAll(".agent-field");
+      const update = {};
+      fields.forEach(f => { update[f.dataset.field] = f.value; });
+      try {
+        await fetch("/agents/" + agentId, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(update),
+        });
+        const prev = btn.textContent;
+        btn.textContent = "Saved";
+        setTimeout(() => { btn.textContent = prev; }, 1500);
+      } catch (err) {
+        btn.textContent = "Error";
+      }
+    }
+
+    async function deleteAgent(agentId, btn) {
+      try {
+        await fetch("/agents/" + agentId, { method: "DELETE" });
+        const card = btn.closest(".agent-card");
+        card.remove();
+        // If list is now empty, show empty state
+        const container = document.getElementById("agents-list");
+        if (container.children.length === 0) {
+          const empty = document.createElement("div");
+          empty.className = "no-agents";
+          empty.textContent = "No agents revealed yet. Agents appear after a resolution.";
+          container.appendChild(empty);
+        }
+      } catch (err) {
+        btn.textContent = "Error";
+      }
+    }
+
+    // ── Sessions view ─────────────────────────────────────────────────────
+
+    function unlockSessionsMenu() {
+      if (sessionsUnlocked) return;
+      sessionsUnlocked = true;
+      const navSessions = document.getElementById("nav-sessions");
+      navSessions.classList.remove("dimmed");
+      navSessions.onclick = () => showView("sessions");
+    }
+
+    async function fetchAndRenderSessions() {
+      try {
+        const res  = await fetch("/sessions");
+        const data = await res.json();
+        renderSessions(data.sessions);
+      } catch (err) {
+        document.getElementById("sessions-list").textContent = "Unable to load sessions.";
+      }
+    }
+
+    function renderSessions(sessions) {
+      const container = document.getElementById("sessions-list");
+      container.innerHTML = "";
+      if (!sessions || sessions.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "no-sessions";
+        empty.textContent = "No sessions yet. Sessions appear after a resolution.";
+        container.appendChild(empty);
+        return;
+      }
+      sessions.forEach(s => {
+        const card = document.createElement("div");
+        card.className = "session-card";
+
+        const ts = s.timestamp ? s.timestamp.replace("T", " ").replace("+00:00", " UTC") : "";
+        const tagHtml = s.tag
+          ? "<span class='session-tag'>" + escHtml(s.tag) + "</span>"
+          : "";
+
+        card.innerHTML =
+          "<div class='session-meta'>" +
+            "<span class='session-signal'>" + escHtml(s.signal) + "</span>" +
+            "<span class='session-timestamp'>" + escHtml(ts) + "</span>" +
+            tagHtml +
+          "</div>" +
+          "<div class='session-resolution'>" + escHtml(s.resolution) + "</div>";
+
+        container.appendChild(card);
+      });
+    }
+
+    // ── Chat ─────────────────────────────────────────────────────────────
+
+    function addEntry(cls, text) {
+      const div = document.createElement("div");
+      div.className = "entry " + cls;
+      div.textContent = text;
+      logEl.appendChild(div);
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    async function send() {
+      const text = inputEl.value.trim();
+      if (!text) return;
+      inputEl.value = "";
+      addEntry("you", "> " + text);
+      try {
+        const res  = await fetch("/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text }),
+        });
+        const data = await res.json();
+        addEntry("il", data.response);
+        if (data.agent_reveal) {
+          handleAgentReveal(data.agent_reveal);
+        }
+        if (data.session_recorded) {
+          unlockSessionsMenu();
+        }
+      } catch (err) {
+        addEntry("err", "error: " + err.message);
+      }
+    }
+
+    // ── Utilities ────────────────────────────────────────────────────────
+
+    function escHtml(s) {
+      return String(s)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function escAttr(s) {
+      return String(s).replace(/'/g, "&#39;").replace(/"/g, "&quot;");
+    }
+
+    inputEl.addEventListener("keydown", e => { if (e.key === "Enter") send(); });
+
+    // ── Startup state restore ──────────────────────────────────────────────
+    // Restores menu unlock states from persisted data without exposing
+    // internal runtime state to the UI.
+
+    async function initState() {
+      try {
+        const res  = await fetch("/state");
+        const data = await res.json();
+        if (data.agents_unlocked)   unlockAgentsMenu();
+        if (data.sessions_unlocked) unlockSessionsMenu();
+      } catch (_) {
+        // Non-blocking — continue silently if endpoint unavailable.
+      }
+    }
+
+    document.addEventListener("DOMContentLoaded", initState);
+  </script>
+</body>
+</html>"""
+
+
+@app.get("/", response_class=HTMLResponse)
+def ui():
+    return HTMLResponse(content=_UI)
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run("server.main:app", host="0.0.0.0", port=8010, reload=True)

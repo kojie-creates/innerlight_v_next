@@ -279,12 +279,9 @@ def _render_reveal() -> str:
 
 
 def _runtime_adapter_for_host(model_host: str) -> str:
-    host_value = str(model_host or "host_unspecified").strip().lower()
-    if host_value == "gpt":
-        return "generic+gpt"
-    if host_value == "grok":
-        return "generic+grok"
-    return "generic+host"
+    """Resolve adapter string from provider name via the registry."""
+    from ..providers.registry import adapter_for
+    return adapter_for(model_host)
 
 
 def set_runtime_host_identity(model_host: str, model_variant: str = "none") -> None:
@@ -510,6 +507,10 @@ def _render_runtime() -> str:
         or "complete"
     )
 
+    ingress_surface = str(
+        (router.runtime_health_state or {}).get("ingress_surface") or "unspecified"
+    ).strip()
+
     return (
         "command: /runtime\n"
         "status: executed\n\n"
@@ -520,6 +521,7 @@ def _render_runtime() -> str:
         f"model_host: {identity['model_host']}\n"
         f"model_variant: {identity['model_variant']}\n"
         f"adapter: {identity['adapter']}\n"
+        f"ingress_surface: {ingress_surface}\n"
         f"timestamp: {_now_iso()}\n"
         f"kernel_profile: {identity['kernel_profile']}\n"
         f"runtime_loop: {identity['runtime_loop']}\n"
@@ -1025,13 +1027,37 @@ def handle_user_turn(
     suppress_startup_ack: bool = False,
     artifact_handoff_handler: Callable[[Path], bool] | None = None,
     model_host: str | None = None,
+    ingress_surface: str | None = None,
 ) -> str:
-    resolved_host = (
-        str(model_host or os.environ.get("INNERLIGHT_HOST") or "host_unspecified")
+    # Ingress surface — where this turn entered the system.
+    # Values: "ui" (FastAPI), "mcp" (MCP connector), "api" (future)
+    # Configurable via INNERLIGHT_SURFACE env var; each ingress sets its own.
+    resolved_surface = (
+        str(ingress_surface or os.environ.get("INNERLIGHT_SURFACE") or "unspecified")
         .strip()
         .lower()
     )
+
+    # 5c: model_host is now derived from the policy chain, not a primary input.
+    # Chain: explicit model_host arg → INNERLIGHT_HOST env var → policy default → registry fallback
+    # model_host parameter is kept for backward compatibility and explicit overrides.
+    from ..providers.policy import resolve_provider
+    deployment_default = (
+        str(model_host or os.environ.get("INNERLIGHT_HOST") or "")
+        .strip()
+        .lower()
+    )
+    # For turn-agnostic resolution at ingress (before turn_class is known),
+    # use general_conversation as the baseline — the most conservative policy.
+    # Per-turn policy is applied in _route_conversation() for conversation turns.
+    resolved_host = resolve_provider("general_conversation", deployment_default)
+
     set_runtime_host_identity(resolved_host or "host_unspecified", "none")
+    # Store surface in runtime health state so /runtime and /debug can surface it.
+    if isinstance(router.runtime_health_state, dict):
+        router.runtime_health_state["ingress_surface"] = resolved_surface
+        # Also store deployment_default so policy can reference it per-turn.
+        router.runtime_health_state["deployment_default_provider"] = deployment_default or "host_unspecified"
 
     parts = _split_batch(raw_user_input)
     outputs: list[str] = []

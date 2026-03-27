@@ -180,7 +180,13 @@ class HostRouter:
         return result
 
     def _route_conversation(self, raw_input: str) -> RouteResult:
-        from .conversation_mediator import ConversationMediator
+        from .conversation_mediator import (
+            ConversationMediator,
+            TURN_CLASS_COMMAND_FOLLOWUP,
+            TURN_CLASS_SYSTEM_QUERY,
+            TURN_CLASS_GENERAL,
+        )
+        from ..providers.policy import get_policy, resolve_provider
 
         mediator = ConversationMediator()
         mediation_ctx = mediator.mediate(
@@ -189,20 +195,216 @@ class HostRouter:
             host_environment=dict(self.host_environment) if self.host_environment else {},
         )
 
+        # Resolve selection policy for this turn class.
+        # policy is inspectable in mediation_summary — never hidden.
+        # Read deployment_default_provider (set by 5c in handle_user_turn) so
+        # policy resolution uses the original deployment intent, not the
+        # already-resolved runtime_model_host.
+        policy = get_policy(mediation_ctx.turn_class)
+        deployment_default = str(
+            (self.runtime_health_state or {}).get("deployment_default_provider")
+            or (self.runtime_health_state or {}).get("runtime_model_host")
+            or ""
+        ).strip()
+        resolved_provider = resolve_provider(mediation_ctx.turn_class, deployment_default)
+
         mediation_summary: JSONDict = {
             "mediated": True,
+            "turn_class": mediation_ctx.turn_class,
             "agent_activation_resolved": mediation_ctx.agent_activation_resolved,
             "active_agent": mediation_ctx.active_agent,
             "persona_constraints": mediation_ctx.persona_constraints,
+            # Selection policy — explicit and inspectable
+            "model_required": policy.model_required,
+            "preferred_provider": policy.preferred_provider,  # None = defer to default
+            "resolved_provider": resolved_provider,
         }
 
+        # Decision policy — explicit routing based on turn_class.
+        # Each class routes to a named path. Paths may produce similar output
+        # today but are structurally distinct for future differentiation.
+        if mediation_ctx.turn_class == TURN_CLASS_COMMAND_FOLLOWUP:
+            return self._handle_command_followup(raw_input, mediation_summary)
+
+        if mediation_ctx.turn_class == TURN_CLASS_SYSTEM_QUERY:
+            return self._handle_system_query(raw_input, mediation_summary)
+
+        # TURN_CLASS_GENERAL — default path.
+        return self._handle_general_conversation(raw_input, mediation_summary)
+
+    def _handle_command_followup(
+        self, raw_input: str, mediation_summary: JSONDict
+    ) -> RouteResult:
+        """
+        Handle a turn that follows a recently completed command.
+
+        Policy (4c): inject bounded context from the last executed command
+        before forwarding to the conversation handler, so follow-up questions
+        are answered with reference to actual command output rather than
+        model inference.
+
+        Injection rules:
+        - Context is bounded to one command lookback only.
+        - Only inject last_successful_command and its resolved state.
+        - No multi-turn memory. No cross-command bleed.
+        - If no prior command state is available, pass through cleanly.
+        """
+        context_block = self._build_command_followup_context()
+
+        if context_block:
+            enriched_input = f"{context_block}\n{raw_input}"
+        else:
+            enriched_input = raw_input
+
+        mediation_summary["command_followup_context_injected"] = bool(context_block)
+
+        if self.conversation_handler is None:
+            return RouteResult(
+                mode="conversation",
+                response_text=enriched_input,
+                payload={"status": "conversation", **mediation_summary},
+            )
+        response_text = self.conversation_handler(enriched_input)
+        return RouteResult(
+            mode="conversation",
+            response_text=response_text,
+            payload={"status": "conversation", **mediation_summary},
+        )
+
+    def _build_command_followup_context(self) -> str:
+        """
+        Build a bounded context block for the most recently executed command.
+
+        Draws from runtime_health_state and last_state_packet.
+        Returns empty string if no prior command has executed this session —
+        never fabricates context.
+
+        Bounded to one command lookback. Does not walk history.
+        """
+        health = self.runtime_health_state or {}
+        _UNRESOLVED = {"", "none", "host_unspecified", "default", "unspecified"}
+
+        last_cmd = str(health.get("last_successful_command") or "").strip()
+        if not last_cmd or last_cmd in _UNRESOLVED:
+            return ""
+
+        fields: list[str] = [f"last_command: {last_cmd}"]
+
+        last_status = str(health.get("last_successful_status") or "").strip()
+        if last_status and last_status not in _UNRESOLVED:
+            fields.append(f"last_status: {last_status}")
+
+        # Pull execution and packaging readiness from state packet if available.
+        state_packet = self.last_state_packet or {}
+        exec_readiness = str(
+            state_packet.get("execution_readiness")
+            or health.get("execution_readiness")
+            or ""
+        ).strip()
+        if exec_readiness and exec_readiness not in _UNRESOLVED:
+            fields.append(f"execution_readiness: {exec_readiness}")
+
+        pkg_readiness = str(
+            state_packet.get("packaging_readiness")
+            or health.get("packaging_readiness")
+            or ""
+        ).strip()
+        if pkg_readiness and pkg_readiness not in _UNRESOLVED:
+            fields.append(f"packaging_readiness: {pkg_readiness}")
+
+        # Include ingress surface for turn-grounding.
+        surface = str(health.get("ingress_surface") or "").strip()
+        if surface and surface not in _UNRESOLVED:
+            fields.append(f"ingress_surface: {surface}")
+
+        return "[INNERLIGHT COMMAND CONTEXT]\n" + "\n".join(fields) + "\n[/INNERLIGHT COMMAND CONTEXT]"
+
+    def _handle_system_query(
+        self, raw_input: str, mediation_summary: JSONDict
+    ) -> RouteResult:
+        """
+        Handle a turn asking about InnerLight OS state or behavior.
+
+        Policy (4b): inject live runtime state context before the conversation
+        handler so answers about host identity, surface, adapter, and runtime
+        state draw from actual system state rather than model inference.
+
+        Injection rules:
+        - Only inject state that is resolved and non-placeholder.
+        - If no meaningful state is available, pass through without a fake block.
+        - The context block is clearly labelled so it is inspectable.
+        - The conversation handler receives the enriched input, not raw_input.
+        """
+        context_block = self._build_system_query_context()
+
+        if context_block:
+            enriched_input = f"{context_block}\n{raw_input}"
+        else:
+            enriched_input = raw_input
+
+        mediation_summary["system_query_context_injected"] = bool(context_block)
+
+        if self.conversation_handler is None:
+            return RouteResult(
+                mode="conversation",
+                response_text=enriched_input,
+                payload={"status": "conversation", **mediation_summary},
+            )
+        response_text = self.conversation_handler(enriched_input)
+        return RouteResult(
+            mode="conversation",
+            response_text=response_text,
+            payload={"status": "conversation", **mediation_summary},
+        )
+
+    def _build_system_query_context(self) -> str:
+        """
+        Build an OS-state context block for injection into system_query turns.
+
+        Assembles only resolved, non-placeholder runtime state fields.
+        Returns an empty string if no meaningful state is available —
+        never fabricates context.
+
+        The block is prefixed with [INNERLIGHT OS CONTEXT] so downstream
+        handlers and future debugging can identify it clearly.
+        """
+        health = self.runtime_health_state or {}
+        _UNRESOLVED = {"", "none", "host_unspecified", "default", "unspecified"}
+
+        fields: list[str] = []
+
+        def _add(label: str, key: str) -> None:
+            value = str(health.get(key) or "").strip()
+            if value and value not in _UNRESOLVED:
+                fields.append(f"{label}: {value}")
+
+        _add("model_host", "runtime_model_host")
+        _add("adapter", "runtime_adapter")
+        _add("ingress_surface", "ingress_surface")
+        _add("build", "runtime_build")
+        _add("fingerprint", "runtime_fingerprint")
+        _add("execution_readiness", "execution_readiness")
+        _add("packaging_readiness", "packaging_readiness")
+        _add("last_successful_command", "last_successful_command")
+
+        if not fields:
+            return ""
+
+        return "[INNERLIGHT OS CONTEXT]\n" + "\n".join(fields) + "\n[/INNERLIGHT OS CONTEXT]"
+
+    def _handle_general_conversation(
+        self, raw_input: str, mediation_summary: JSONDict
+    ) -> RouteResult:
+        """
+        Handle a general conversation turn.
+        No OS-state trigger matched. Standard forwarding path.
+        """
         if self.conversation_handler is None:
             return RouteResult(
                 mode="conversation",
                 response_text=raw_input,
                 payload={"status": "conversation", **mediation_summary},
             )
-
         response_text = self.conversation_handler(raw_input)
         return RouteResult(
             mode="conversation",
@@ -363,6 +565,36 @@ class HostRouter:
                 command=command_name,
                 blocked_stage="schema_binding",
                 reason="schema_missing_or_unusable",
+            )
+            return result
+
+        # Argument grammar validation.
+        # Commands that define no argument grammar must reject trailing args.
+        # Only /profile, /client, and /advice accept freeform args_text.
+        _ARGS_PERMITTED = {"/profile", "/client", "/advice"}
+        if command_name not in _ARGS_PERMITTED and args_text.strip():
+            result = RouteResult(
+                mode="command",
+                response_text=self._format_invalid_command(command_name),
+                payload={"command": command_name, "status": "invalid_command"},
+            )
+            self._finalize_route_state(
+                input_type="command",
+                first_token=first_token,
+                command_name=command_name,
+                command_category=validity,
+                mode="command",
+                target_slug="",
+                validation_status="invalid_command",
+                execution_status="invalid_command",
+                blocked_stage="",
+                host_probe_results={},
+            )
+            self._record_event(
+                "router.command_rejected",
+                token=command_name,
+                reason="unsupported_trailing_arguments",
+                args_text=args_text,
             )
             return result
 

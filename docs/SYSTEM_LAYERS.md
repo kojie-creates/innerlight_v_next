@@ -187,6 +187,37 @@ Do not populate from source by default.
 
 ---
 
+## InnerLight_Claude_Handoff.md
+
+**Canonical path:** `innerlight_v_next/InnerLight_Claude_Handoff.md`
+
+**Role:** Authoritative build reference. Lives at the project root, above all sub-layers. Not a runtime file, canonical definition, distribution artifact, or human-readable guide. Must not be moved into any sub-layer.
+
+**Authority scope:** Source-of-truth for all implementation decisions. All roles treat this document as the governing specification before building, routing, or validating any InnerLight behavior.
+
+**Governed domains:**
+
+| Domain | Description |
+|---|---|
+| Product behavior | What InnerLight is, what it accepts, and what it must not be |
+| Runtime behavior | Signal processing pipeline, single-signal enforcement, archetype mapping, and response types |
+| UI states | Required elements and behavior for Home, Chat, Agents, and Sessions surfaces |
+| Storage model | Session structure and signal → resolution pair storage |
+| Implementation constraints | What must not be built, exposed, improvised, or extended beyond the spec |
+
+**Per-role access rules:**
+
+| Role | Access |
+|---|---|
+| Product Steward | READ — governs task classification and scope validation |
+| Architect | READ — governs structural decisions and authority alignment |
+| Engineering | READ — governs implementation scope and constraints |
+| qa-tester | READ — governs validation criteria |
+| runtime-truth-keeper | READ — governs truth validation against declared behavior |
+| distribution-packager | NO ACCESS — not a packaging input |
+
+---
+
 ## Import Path Note
 
 After migration, all Python files in `runtime/` reference each other by flat name (e.g. `from friction_mapper import ...`, `from host_router import HostRouter`). These imports assume a flat directory layout — which was the original source structure.

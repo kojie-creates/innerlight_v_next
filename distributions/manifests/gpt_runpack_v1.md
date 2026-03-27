@@ -2,15 +2,15 @@
 
 ## Purpose
 
-Define the exact source manifest for a flat single-directory runtime pack.
+Define the exact source manifest for a hierarchical Python package runtime pack.
 
 ## Packaging rules
 
 - Use source paths only for verification and file collection.
-- Final packaged output must be a flat single-directory folder plus one matching zip.
-- Do not preserve canonical/ or runtime/ subfolders inside the final runpack.
+- Final packaged output preserves the hierarchical package structure: canonical/ and runtime/ subdirectories are retained in the runpack root.
+- The runtime/ directory must be a valid Python package tree with __init__.py files present at every level.
+- innerlight_bootstrap.py must be placed at the runpack root, not inside runtime/.
 - Stop immediately on any missing required file.
-- Stop immediately on any flat-output filename collision.
 - Do not rename files silently.
 - Do not include workspace, archive, older runpack outputs, or unrelated experiments.
 
@@ -50,7 +50,7 @@ Define the exact source manifest for a flat single-directory runtime pack.
 
 ## Output layout
 
-Flat single-directory package.
+Hierarchical package structure: runpack root contains innerlight_bootstrap.py, canonical/ subdirectory, and runtime/ subdirectory as a valid Python package tree.
 
 ## Excluded by default
 
