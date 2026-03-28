@@ -4,6 +4,22 @@
 
 ---
 
+### 2026-03-28 — Expose /client over MCP connector
+
+**status:** done
+**closed_at:** 2026-03-28
+**closed_by:** Product Steward (truth_cleared_final_report — `client_run(slug: str)` tool registered in `innerlight_mcp.py` with `@mcp.tool()` decorator; slug validated before command construction; constructs `/client {slug}` and routes through `run_innerlight_command()` via `prefix_allowed` check on `cmd_root`; response format matches all existing tools; `/client` command logic in `runtime_entrypoint_wired.py` untouched; file replaced on Mac and MCP restarted by user; QA PASS on all nine checks; RTK truth_cleared_final_report; live call verification recommended in new session)
+
+---
+
+### 2026-03-28 — Expose /trace over MCP connector
+
+**status:** done
+**closed_at:** 2026-03-28
+**closed_by:** Product Steward (truth_cleared_final_report — `trace_runtime()` tool registered in `innerlight_mcp.py` with `@mcp.tool()` decorator; no args; calls `run_innerlight_command("/trace")` via `exact_allowed` set; response format matches `debug_runtime` and `runtime_status`; `/trace` command logic in `runtime_entrypoint_wired.py` untouched; file replaced on Mac and MCP restarted by user; QA PASS on all nine checks; RTK truth_cleared_final_report; live call verification recommended in new session; exhibit path is now operational: `client_run` → blocked path → `trace_runtime` → saved artifact)
+
+---
+
 ### 2026-03-27 — Externalize profile candidate data from runtime_entrypoint_wired.py
 
 **status:** done
