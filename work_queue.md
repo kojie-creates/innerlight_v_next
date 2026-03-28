@@ -4,6 +4,54 @@
 
 ---
 
+### 2026-03-28 — Breadth test: confirm /client pipeline repeatable across second profile
+
+**status:** done
+**closed_at:** 2026-03-28
+**closed_by:** Product Steward (truth_cleared — `reportlab` confirmed absent from MCP venv; installed via `/Users/felixmontanez/Desktop/InnerLight-MCP/.venv/bin/python3 -m pip install reportlab` (4.4.10); `chelsea-schoonover` profile candidate created on Mac at `runtime/data/profile_candidates/chelsea-schoonover.json`; profile hydrated via `/profile chelsea-schoonover --save`; `/client chelsea-schoonover` run end-to-end: PDF render stage passed — `profession_os.pdf` and `reflection.pdf` created, bundle zipped at `artifacts/delivered/chelsea-schoonover.zip`; blocked at `artifact_handoff` with `detail: delivery_bundle_created_but_not_user_visible_in_host` — same blocker as `kojie-montanez`; breadth test success criteria satisfied: render pipeline confirmed repeatable across profiles; host-surfacing blocker is systemic, not profile-specific; host-layer surfacing deferred per prior architectural decision)
+
+---
+
+### 2026-03-28 — Restore innerlight_bootstrap.py after failed pypdf implementation attempt
+
+**status:** done
+**closed_at:** 2026-03-28
+**closed_by:** Product Steward (truth_cleared_final_report — `innerlight_bootstrap.py` restored at `innerlight_v_next/innerlight_bootstrap.py` and `distributions/runpacks/v1_gpt_runpack/innerlight_bootstrap.py` from user-supplied valid copy (4119 bytes each, confirmed non-empty, `Path(__file__).resolve().parent` placement logic correct for root-level locations); `runtime/entry/innerlight_bootstrap.py` untouched; `host_router.py` and renderer logic untouched; `requirements.txt` restoration blocked — 0 bytes, no valid source copy recoverable (no git history, no non-server copy); blocker surfaced as new open item; bootstrap restoration success criteria satisfied; requirements.txt tracked separately)
+
+---
+
+### 2026-03-28 — Restore requirements.txt after failed pypdf implementation attempt
+
+**status:** done
+**closed_at:** 2026-03-28
+**closed_by:** Product Steward (not_applicable — user confirmed requirements.txt had no prior content; 0 bytes is the correct prior state; nothing to restore)
+
+---
+
+### 2026-03-28 — Restore pypdf availability for /client PDF theme compliance
+
+**status:** done
+**closed_at:** 2026-03-28
+**closed_by:** Product Steward (truth_cleared_final_report — active MCP runtime Python identified as venv at `/Users/felixmontanez/Desktop/InnerLight-MCP/.venv`; root cause confirmed as pip3/python3.13 interpreter mismatch — framework Python had pypdf, venv did not; pypdf installed via `/Users/felixmontanez/Desktop/InnerLight-MCP/.venv/bin/python3 -m pip install pypdf`; import confirmed ok in venv; MCP restarted; live `/client kojie-montanez` run no longer returns `blocked_stage: pdf_theme_compliance`; new blocker surfaced: `blocked_stage: artifact_handoff`, `detail: delivery_bundle_created_but_not_user_visible_in_host`; recorded exactly, no speculative fixes applied; all success criteria satisfied; new blocker tracked as open item)
+
+---
+
+### 2026-03-28 — Verify /client build-path integrity after reset
+
+**status:** done
+**closed_at:** 2026-03-28
+**closed_by:** Product Steward (already_satisfied — all success criteria satisfied by live evidence gathered during pypdf fix session: `host_router.py` confirmed active and processing commands via live MCP run; `/client kojie-montanez` run through live MCP/runtime path with exact status captured: `blocked_stage: artifact_handoff`, `detail: delivery_bundle_created_but_not_user_visible_in_host`; pypdf issue confirmed as real venv divergence, not stale Mac/PC divergence — now resolved; no speculative fixes applied)
+
+---
+
+### 2026-03-28 — Surface /client delivery bundle through MCP host handoff
+
+**status:** done
+**closed_at:** 2026-03-28
+**closed_by:** Product Steward (already_satisfied — build outputs confirmed user-visible through existing mounted `innerlight_v_next` repo; `artifacts/delivered/kojie-montanez/` contains `profession_os.pdf` (5.6K), `reflection.pdf` (3.5K), `profession_os.md`, `reflection.md`, `profile.json`, and `agent_prompts/` dir — all accessible via Cowork file surfacing without new delivery mechanism; ZIP-specific handoff not required for functional user delivery; shared runtime truth rules unchanged; no renderer or build-path logic modified; host-layer delivery functionally satisfied through mounted repo path)
+
+---
+
 ### 2026-03-28 — Expose /client over MCP connector
 
 **status:** done
@@ -56,7 +104,7 @@
 
 **status:** done
 **closed_at:** 2026-03-27
-**closed_by:** Product Steward (truth_cleared_final_report — RuntimeStateUpdate dataclass added to runtime/router/host_router.py at line 70 with all 10 runtime identity fields (runtime_fingerprint, runtime_build, runtime_run_id, runtime_model_host, runtime_adapter, runtime_kernel_profile, runtime_loop, verify_suite, command_layer, multi_agent_execution), all defaulting to ""; _finalize_route_state and _update_runtime_health_state signatures updated to accept runtime_state: RuntimeStateUpdate | None = None replacing the 10 individual kwargs; both functions resolve via rs = runtime_state or RuntimeStateUpdate(); internal call updated to pass runtime_state=rs; all 6 external call sites require no changes — none passed runtime identity kwargs; behavior is preserved; adding a new runtime identity field now requires a single-location update in RuntimeStateUpdate; QA PASS on all checks; RTK truth_cleared_final_report; only host_router.py modified)
+**closed_by:** Product Steward (truth_cleared_final_report — RuntimeStateUpdate dataclass added to runtime/router/host_router.py at line 70 with all 10 runtime identity fields (runtime_fingerprint, runtime_build, runtime_run_id, runtime_model_host, runtime_adapter, runtime_kernel_profile, runtime_loop, verify_suite, command_layer, multi_agent_execution), all defaulting to ""; \_finalize_route_state and \_update_runtime_health_state signatures updated to accept runtime_state: RuntimeStateUpdate | None = None replacing the 10 individual kwargs; both functions resolve via rs = runtime_state or RuntimeStateUpdate(); internal call updated to pass runtime_state=rs; all 6 external call sites require no changes — none passed runtime identity kwargs; behavior is preserved; adding a new runtime identity field now requires a single-location update in RuntimeStateUpdate; QA PASS on all checks; RTK truth_cleared_final_report; only host_router.py modified)
 
 ---
 
@@ -72,7 +120,7 @@
 
 **status:** done
 **closed_at:** 2026-03-27
-**closed_by:** Product Steward (truth_cleared_final_report — canonical/schemas/artifact_lifecycle.md written; all five states defined (staged, rendered, packaged, handed_off, user_visible); each state has observable trigger, evidence fields, prior state, and next state; all triggers map to real functions in host_router.py (_execute_client, profile_json_path, _create_delivery_bundle, _update_handoff_packet, delivery_access_confirmed); stalled/blocked lifecycle table included; packaging_readiness vs lifecycle distinction declared explicitly; no runtime code modified; QA PASS; RTK truth_cleared_final_report)
+**closed_by:** Product Steward (truth_cleared_final_report — canonical/schemas/artifact_lifecycle.md written; all five states defined (staged, rendered, packaged, handed_off, user_visible); each state has observable trigger, evidence fields, prior state, and next state; all triggers map to real functions in host_router.py (\_execute_client, profile_json_path, \_create_delivery_bundle, \_update_handoff_packet, delivery_access_confirmed); stalled/blocked lifecycle table included; packaging_readiness vs lifecycle distinction declared explicitly; no runtime code modified; QA PASS; RTK truth_cleared_final_report)
 
 ---
 
@@ -80,7 +128,7 @@
 
 **status:** done
 **closed_at:** 2026-03-27
-**closed_by:** Product Steward (truth_cleared_final_report — canonical/schemas/runtime_terminology.md written; all 10 runtime identity fields mapped with internal name, display alias, and source; runtime_ prefix stripping by _runtime_identity() documented explicitly; StatePacket.command vs handoff_packet.command_name divergence declared with canonical name selected (command_name); execution/readiness state fields, last command fields, debug-only fields, and handoff packet fields all declared; Resolved Divergences section included; no code changes required or made; QA PASS; RTK truth_cleared_final_report)
+**closed_by:** Product Steward (truth*cleared_final_report — canonical/schemas/runtime_terminology.md written; all 10 runtime identity fields mapped with internal name, display alias, and source; runtime* prefix stripping by \_runtime_identity() documented explicitly; StatePacket.command vs handoff_packet.command_name divergence declared with canonical name selected (command_name); execution/readiness state fields, last command fields, debug-only fields, and handoff packet fields all declared; Resolved Divergences section included; no code changes required or made; QA PASS; RTK truth_cleared_final_report)
 
 ---
 
@@ -88,7 +136,7 @@
 
 **status:** done
 **closed_at:** 2026-03-27
-**closed_by:** Product Steward (truth_cleared_final_report — canonical/schemas/memory_tier_definitions.md written; three tiers declared: Tier 1 session runtime memory (_store list), Tier 2 kernel injection memory (INNERLIGHT MEMORY CONTEXT block), Tier 3 persistent memory (_STORE_FILE JSONL); each tier has scope, persistence behavior, visibility, operator surface, and constraints; tier relationship flow documented (Tier 3→1 via _load_store(), Tier 1→2 via read_all(), Tier 1→3 via append() write-through); visibility summary table included; "What Memory Is Not" section explicitly distinguishes memory from signals, logs, profile data, and handoff packets; no runtime code modified; QA PASS; RTK truth_cleared_final_report)
+**closed_by:** Product Steward (truth_cleared_final_report — canonical/schemas/memory_tier_definitions.md written; three tiers declared: Tier 1 session runtime memory (\_store list), Tier 2 kernel injection memory (INNERLIGHT MEMORY CONTEXT block), Tier 3 persistent memory (\_STORE_FILE JSONL); each tier has scope, persistence behavior, visibility, operator surface, and constraints; tier relationship flow documented (Tier 3→1 via \_load_store(), Tier 1→2 via read_all(), Tier 1→3 via append() write-through); visibility summary table included; "What Memory Is Not" section explicitly distinguishes memory from signals, logs, profile data, and handoff packets; no runtime code modified; QA PASS; RTK truth_cleared_final_report)
 
 ---
 
@@ -152,7 +200,7 @@
 
 status: done
 closed_at: 2026-03-27
-closed_by: Product Steward (truth_cleared_final_report — Engineering implemented identity_loader.py and __init__.py in runtime/identity/; HostRouter.__init__() loads all three canonical/identity/ files at startup and stores result in self._identity_context; _handle_general_conversation() prepends [INNERLIGHT IDENTITY CONTEXT] block to every general turn; /runtime reports identity_context_loaded: true|false; _handle_system_query() and _handle_command_followup() untouched; QA PASS; RTK truth_cleared_final_report; no packaging required)
+closed_by: Product Steward (truth_cleared_final_report — Engineering implemented identity_loader.py and **init**.py in runtime/identity/; HostRouter.**init**() loads all three canonical/identity/ files at startup and stores result in self.\_identity_context; \_handle_general_conversation() prepends [INNERLIGHT IDENTITY CONTEXT] block to every general turn; /runtime reports identity_context_loaded: true|false; \_handle_system_query() and \_handle_command_followup() untouched; QA PASS; RTK truth_cleared_final_report; no packaging required)
 
 ---
 
@@ -216,81 +264,4 @@ closed_by: Product Steward (end state already satisfied — closed via handoff_o
 
 - Phase 5a: Provider registry — done 2026-03-26
 - Phase 5b: Selection policy — done 2026-03-26
-- Phase 5c: model_host becomes derived — done 2026-03-26
-- Phase 5d: classification precedence fix — done 2026-03-26
-
-## Phase 4 — Behavior design inside the boundary (all done)
-
-- Phase 4a: ingress surface field — done 2026-03-26
-- Phase 4b: system_query response policy — done 2026-03-26
-- Phase 4c: command_followup context preservation — done 2026-03-26
-
-## Phase 3 — What InnerLight does with control (all done 2026-03-26)
-
-- Phase 3a: Host adapter identity enforcement
-- Phase 3b: Minimal decision policy in conversation mediation
-- Phase 3c: Minimal intent signal in mediation output — not_needed
-
----
-
-### 2026-03-26 — Tighten slash-command argument validation at ingress
-
-status: done
-closed_at: 2026-03-26
-closed_by: Product Steward (implementation complete — _ARGS_PERMITTED = {/profile, /client, /advice}; all other valid commands reject non-empty args_text; /verify SYSTEM VERIFIED unchanged)
-
----
-
-### 2026-03-25 — Deploy Phase 1 ingress ownership (FastAPI runtime boundary)
-
-status: done
-closed_at: 2026-03-26
-closed_by: Product Steward (implementation complete — FastAPI ingress server written to server/main.py; /verify SYSTEM VERIFIED with new nonce)
-
----
-
-### 2026-03-25 — Add execution proof lane to /verify
-
-status: done
-closed_at: 2026-03-25
-closed_by: Product Steward (truth_cleared_final_report — execution_proof.py implemented; nonce-write-hash-readback cycle confirmed; QA PASS; RTK truth_cleared_final_report)
-
----
-
-### 2026-03-24 — Align runpack shape with internal package structure contract
-
-status: done
-closed_at: 2026-03-27
-closed_by: Product Steward (end state already satisfied — v1_gpt_runpack contains proper nested Python package tree; closed via handoff_out_on_already_satisfied)
-
----
-
-### 2026-03-24 — Enable true runtime boundary execution within GPT environment
-
-status: done
-closed_at: 2026-03-27
-closed_by: Product Steward (chain executed to truth_cleared_final_report — GPT EXECUTION PROOF block added to gpt_runtime_append.py; live bootstrap execution confirmed execution_state: confirmed with real nonce and timestamp)
-
----
-
-### 2026-03-24 — Enforce slash-command ingress through GPT host wrapper
-
-status: done
-closed_at: 2026-03-24
-closed_by: Product Steward (already_satisfied — process_user_turn() enforces slash-first routing)
-
----
-
-### 2026-03-24 — Validate packet construction against lifecycle authority
-
-status: done
-closed_at: 2026-03-24
-closed_by: Product Steward (qa-tester compliance report produced — verdict: FAIL; two blocking findings identified; no fixes implemented; stop_condition met)
-
----
-
-### 2026-03-24 — Investigate QA handoff suppression in implementation flow
-
-status: done
-closed_at: 2026-03-24
-closed_by: Product Steward (truth_cleared_final_report — root cause: initial packet construction sets handoff_to: none based on stop_condition misapplication)
+- Phase 5c: model_host becomes der

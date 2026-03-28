@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-InnerLight drag-n-drop bootstrap launcher.
+InnerLight drag-and-drop bootstrap launcher.
 
 Purpose:
 - give a new project one obvious entry point
@@ -31,7 +31,6 @@ Examples:
 
 from __future__ import annotations
 
-import sys
 import argparse
 import os
 import sys
