@@ -66,6 +66,25 @@ class HostRouterError(RuntimeError):
     pass
 
 
+@dataclass
+class RuntimeStateUpdate:
+    """Carries runtime identity fields shared across _finalize_route_state and _update_runtime_health_state.
+
+    Adding a new runtime identity field requires a single-location update here.
+    """
+
+    runtime_fingerprint: str = ""
+    runtime_build: str = ""
+    runtime_run_id: str = ""
+    runtime_model_host: str = ""
+    runtime_adapter: str = ""
+    runtime_kernel_profile: str = ""
+    runtime_loop: str = ""
+    verify_suite: str = ""
+    command_layer: str = ""
+    multi_agent_execution: str = ""
+
+
 def _new_run_id() -> str:
     return f"run-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}"
 
@@ -1303,34 +1322,26 @@ class HostRouter:
         command_name: str,
         execution_status: str,
         host_probe_results: JSONDict,
-        runtime_fingerprint: str = "",
-        runtime_build: str = "",
-        runtime_run_id: str = "",
-        runtime_model_host: str = "",
-        runtime_adapter: str = "",
-        runtime_kernel_profile: str = "",
-        runtime_loop: str = "",
-        verify_suite: str = "",
-        command_layer: str = "",
-        multi_agent_execution: str = "",
+        runtime_state: RuntimeStateUpdate | None = None,
     ) -> None:
+        rs = runtime_state or RuntimeStateUpdate()
         runtime_defaults = self._runtime_state_defaults()
         self.runtime_health_state.update(
             {
-                "runtime_fingerprint": runtime_fingerprint
+                "runtime_fingerprint": rs.runtime_fingerprint
                 or runtime_defaults["runtime_fingerprint"],
-                "runtime_build": runtime_build or runtime_defaults["runtime_build"],
-                "runtime_run_id": runtime_run_id or runtime_defaults["runtime_run_id"],
-                "runtime_model_host": runtime_model_host
+                "runtime_build": rs.runtime_build or runtime_defaults["runtime_build"],
+                "runtime_run_id": rs.runtime_run_id or runtime_defaults["runtime_run_id"],
+                "runtime_model_host": rs.runtime_model_host
                 or runtime_defaults["runtime_model_host"],
-                "runtime_adapter": runtime_adapter
+                "runtime_adapter": rs.runtime_adapter
                 or runtime_defaults["runtime_adapter"],
-                "runtime_kernel_profile": runtime_kernel_profile
+                "runtime_kernel_profile": rs.runtime_kernel_profile
                 or runtime_defaults["runtime_kernel_profile"],
-                "runtime_loop": runtime_loop or runtime_defaults["runtime_loop"],
-                "verify_suite": verify_suite or runtime_defaults["verify_suite"],
-                "command_layer": command_layer or runtime_defaults["command_layer"],
-                "multi_agent_execution": multi_agent_execution
+                "runtime_loop": rs.runtime_loop or runtime_defaults["runtime_loop"],
+                "verify_suite": rs.verify_suite or runtime_defaults["verify_suite"],
+                "command_layer": rs.command_layer or runtime_defaults["command_layer"],
+                "multi_agent_execution": rs.multi_agent_execution
                 or runtime_defaults["multi_agent_execution"],
             }
         )
@@ -1373,17 +1384,9 @@ class HostRouter:
         host_probe_results: JSONDict,
         missing_inputs: list[str] | None = None,
         reason: str = "",
-        runtime_fingerprint: str = "",
-        runtime_build: str = "",
-        runtime_run_id: str = "",
-        runtime_model_host: str = "",
-        runtime_adapter: str = "",
-        runtime_kernel_profile: str = "",
-        runtime_loop: str = "",
-        verify_suite: str = "",
-        command_layer: str = "",
-        multi_agent_execution: str = "",
+        runtime_state: RuntimeStateUpdate | None = None,
     ) -> None:
+        rs = runtime_state or RuntimeStateUpdate()
         runtime_defaults = self._runtime_state_defaults()
         self.last_event_state = {
             "input_type": input_type,
@@ -1398,19 +1401,19 @@ class HostRouter:
             "missing": list(missing_inputs or []),
             "reason": reason,
             "host_probe_results": host_probe_results,
-            "runtime_fingerprint": runtime_fingerprint
+            "runtime_fingerprint": rs.runtime_fingerprint
             or runtime_defaults["runtime_fingerprint"],
-            "runtime_build": runtime_build or runtime_defaults["runtime_build"],
-            "runtime_run_id": runtime_run_id or runtime_defaults["runtime_run_id"],
-            "runtime_model_host": runtime_model_host
+            "runtime_build": rs.runtime_build or runtime_defaults["runtime_build"],
+            "runtime_run_id": rs.runtime_run_id or runtime_defaults["runtime_run_id"],
+            "runtime_model_host": rs.runtime_model_host
             or runtime_defaults["runtime_model_host"],
-            "runtime_adapter": runtime_adapter or runtime_defaults["runtime_adapter"],
-            "runtime_kernel_profile": runtime_kernel_profile
+            "runtime_adapter": rs.runtime_adapter or runtime_defaults["runtime_adapter"],
+            "runtime_kernel_profile": rs.runtime_kernel_profile
             or runtime_defaults["runtime_kernel_profile"],
-            "runtime_loop": runtime_loop or runtime_defaults["runtime_loop"],
-            "verify_suite": verify_suite or runtime_defaults["verify_suite"],
-            "command_layer": command_layer or runtime_defaults["command_layer"],
-            "multi_agent_execution": multi_agent_execution
+            "runtime_loop": rs.runtime_loop or runtime_defaults["runtime_loop"],
+            "verify_suite": rs.verify_suite or runtime_defaults["verify_suite"],
+            "command_layer": rs.command_layer or runtime_defaults["command_layer"],
+            "multi_agent_execution": rs.multi_agent_execution
             or runtime_defaults["multi_agent_execution"],
         }
         self.last_route_state = self.last_event_state
@@ -1441,16 +1444,7 @@ class HostRouter:
                 command_name=command_name,
                 execution_status=execution_status,
                 host_probe_results=host_probe_results,
-                runtime_fingerprint=runtime_fingerprint,
-                runtime_build=runtime_build,
-                runtime_run_id=runtime_run_id,
-                runtime_model_host=runtime_model_host,
-                runtime_adapter=runtime_adapter,
-                runtime_kernel_profile=runtime_kernel_profile,
-                runtime_loop=runtime_loop,
-                verify_suite=verify_suite,
-                command_layer=command_layer,
-                multi_agent_execution=multi_agent_execution,
+                runtime_state=rs,
             )
 
         # Memory activation — fires after all state is resolved.

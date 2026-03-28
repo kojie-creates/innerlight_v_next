@@ -38,89 +38,33 @@
 
 ### 2026-03-27 — Introduce RuntimeStateUpdate parameter object in host_router.py
 
-status: open
-
-goal:
-Replace repeated runtime identity kwargs in `host_router.py` with a structured parameter object to reduce signature sprawl and improve maintainability.
-
-success_criteria:
-
-- repeated runtime identity fields are carried through a single structured object or equivalent
-- `_finalize_route_state` and `_update_runtime_health_state` no longer require long repeated runtime identity kwarg lists
-- behavior remains unchanged
-- adding a new runtime identity field becomes a single-location update
-
-constraints:
-
-- do not alter runtime truth rules
-- do not change output contracts
-- keep the refactor behavior-preserving and scoped to parameter handling
+**status:** done
+**closed_at:** 2026-03-27
+**closed_by:** Product Steward (truth_cleared_final_report — RuntimeStateUpdate dataclass added to runtime/router/host_router.py at line 70 with all 10 runtime identity fields (runtime_fingerprint, runtime_build, runtime_run_id, runtime_model_host, runtime_adapter, runtime_kernel_profile, runtime_loop, verify_suite, command_layer, multi_agent_execution), all defaulting to ""; _finalize_route_state and _update_runtime_health_state signatures updated to accept runtime_state: RuntimeStateUpdate | None = None replacing the 10 individual kwargs; both functions resolve via rs = runtime_state or RuntimeStateUpdate(); internal call updated to pass runtime_state=rs; all 6 external call sites require no changes — none passed runtime identity kwargs; behavior is preserved; adding a new runtime identity field now requires a single-location update in RuntimeStateUpdate; QA PASS on all checks; RTK truth_cleared_final_report; only host_router.py modified)
 
 ---
 
 ### 2026-03-27 — Define host capability contract
 
-status: open
-
-goal:
-Make host capabilities explicit and inspectable so host behavior is governed by a declared contract rather than inferred assumptions.
-
-success_criteria:
-
-- host capabilities are defined canonically
-- the contract includes at least visible path support, attachment handoff support, download support, writable staging, and delivery confirmation
-- runtime reporting can reference the declared capability contract
-- host-specific behavior becomes easier to reason about and verify
-
-constraints:
-
-- do not collapse shared-runtime truth into host-specific assumptions
-- do not redesign the full host layer while defining the contract
-- preserve the existing strict shared-runtime versus host-layer boundary
+**status:** done
+**closed_at:** 2026-03-27
+**closed_by:** Product Steward (truth_cleared_final_report — canonical/schemas/host_capability_contract.md written; all six capability fields declared (file_creation, pdf_rendering, package_creation, delivery_mode, delivery_access_confirmed, attachment_handoff); attachment_handoff declared as not-yet-probed placeholder; packaging_readiness gate documented and separated from capability fields; contract boundary section clarifies scope; cross-references to packaging_readiness_states.md and runtime_terminology.md accurate; no runtime code modified; QA PASS; RTK truth_cleared_final_report)
 
 ---
 
 ### 2026-03-27 — Add artifact lifecycle model
 
-status: open
-
-goal:
-Formalize artifact state transitions so delivery truth is represented as a lifecycle rather than a binary exists-or-not condition.
-
-success_criteria:
-
-- artifact lifecycle states are defined canonically
-- the lifecycle covers at least staged, rendered, packaged, handed_off, and user_visible
-- `/client` truth and handoff reporting can map to lifecycle state
-- delivery status becomes more precise than simple bundle existence
-
-constraints:
-
-- do not fake lifecycle advancement without real evidence
-- do not weaken current handoff truth rules
-- preserve the requirement that user-visible handoff must be confirmed before executed promotion
+**status:** done
+**closed_at:** 2026-03-27
+**closed_by:** Product Steward (truth_cleared_final_report — canonical/schemas/artifact_lifecycle.md written; all five states defined (staged, rendered, packaged, handed_off, user_visible); each state has observable trigger, evidence fields, prior state, and next state; all triggers map to real functions in host_router.py (_execute_client, profile_json_path, _create_delivery_bundle, _update_handoff_packet, delivery_access_confirmed); stalled/blocked lifecycle table included; packaging_readiness vs lifecycle distinction declared explicitly; no runtime code modified; QA PASS; RTK truth_cleared_final_report)
 
 ---
 
 ### 2026-03-27 — Unify runtime and debug state terminology
 
-status: open
-
-goal:
-Normalize overlapping field names and meanings across `/runtime`, `/debug`, kernel snapshot, and handoff-related state surfaces.
-
-success_criteria:
-
-- identical concepts use identical names across runtime surfaces
-- divergent terms for the same concept are identified and resolved
-- `/runtime` and `/debug` become easier to compare directly
-- operator-facing terminology drift is reduced
-
-constraints:
-
-- do not rename fields casually without checking schema and downstream impact
-- do not introduce new concepts where only naming cleanup is needed
-- preserve locked output contracts unless an intentional contract update is approved
+**status:** done
+**closed_at:** 2026-03-27
+**closed_by:** Product Steward (truth_cleared_final_report — canonical/schemas/runtime_terminology.md written; all 10 runtime identity fields mapped with internal name, display alias, and source; runtime_ prefix stripping by _runtime_identity() documented explicitly; StatePacket.command vs handoff_packet.command_name divergence declared with canonical name selected (command_name); execution/readiness state fields, last command fields, debug-only fields, and handoff packet fields all declared; Resolved Divergences section included; no code changes required or made; QA PASS; RTK truth_cleared_final_report)
 
 ---
 
