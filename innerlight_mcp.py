@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -56,7 +57,7 @@ def run_innerlight_command(command_text: str) -> dict[str, Any]:
     try:
         result = subprocess.run(
             [
-                "python",
+                sys.executable,
                 str(bootstrap),
                 "--host",
                 INNERLIGHT_HOST,
