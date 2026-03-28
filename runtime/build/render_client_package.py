@@ -181,9 +181,12 @@ class ReportlabRenderer:
 
     @classmethod
     def is_available(cls) -> bool:
+        # Use actual import attempt rather than find_spec — more reliable
+        # across subprocess environments where sys.path may differ.
         try:
-            return importlib.util.find_spec("reportlab") is not None
-        except Exception:
+            import reportlab  # noqa: F401
+            return True
+        except ImportError:
             return False
 
     def render(self, payload: ClientPayload, output_dir: Path) -> RenderResult:
@@ -486,9 +489,9 @@ def main() -> None:
 
     print(f"[innerlight] renderer: {result.renderer_name}  kind: {result.kind}  theme: {payload.theme_mode}")
     for p in result.outputs:
-        print(f"  → {p}")
+        print(f"  -> {p}")
     for f in sorted(prompts_dir.iterdir()):
-        print(f"  → {f}")
+        print(f"  -> {f}")
 
 
 if __name__ == "__main__":
