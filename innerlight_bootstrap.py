@@ -31,6 +31,7 @@ Examples:
 
 from __future__ import annotations
 
+import sys
 import argparse
 import os
 import sys
