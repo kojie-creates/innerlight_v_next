@@ -10,6 +10,8 @@ Define the exact source manifest for a hierarchical Python package runtime pack.
 - Final packaged output preserves the hierarchical package structure: canonical/ and runtime/ subdirectories are retained in the runpack root.
 - The runtime/ directory must be a valid Python package tree with __init__.py files present at every level.
 - innerlight_bootstrap.py must be placed at the runpack root, not inside runtime/.
+- innerlight_bootstrap.py at the runpack root is the working MCP entry point. runtime/entry/innerlight_bootstrap.py is an intentional copy kept inside the package tree for completeness. Both are required.
+- __init__.py files are structural package requirements and are not individually enumerated in this manifest. Their presence at every runtime/ subdirectory level is required.
 - Stop immediately on any missing required file.
 - Do not rename files silently.
 - Do not include workspace, archive, older runpack outputs, or unrelated experiments.
@@ -47,6 +49,7 @@ Define the exact source manifest for a hierarchical Python package runtime pack.
 - runtime/providers/registry.py
 - runtime/providers/policy.py
 - runtime/identity/identity_loader.py
+- runtime/memory/memory_store.py
 
 ## Authority-only (package-required)
 
