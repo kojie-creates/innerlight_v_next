@@ -43,6 +43,7 @@ EXECUTED_COMMANDS = {
     "/debug",
     "/test",
     "/memory",
+    "/trace",
     "/profile",
     "/advice",
     "/reveal",
@@ -536,7 +537,8 @@ def _render_help() -> str:
         "- /runtime\n"
         "- /verify\n"
         "- /debug\n"
-        "- /test\n\n"
+        "- /test\n"
+        "- /trace\n\n"
         "Short descriptions:\n"
         "- /profile: resolve profile-backed build context for a target\n"
         "- /client: build client-facing artifact outputs for a target\n"
@@ -546,7 +548,8 @@ def _render_help() -> str:
         "- /runtime: display runtime health and execution fingerprint\n"
         "- /verify: run the verification suite\n"
         "- /debug: expose bounded structural diagnostics\n"
-        "- /test: execute sandboxed runtime tests\n\n"
+        "- /test: execute sandboxed runtime tests\n"
+        "- /trace: replay bounded structural view of the last decisive execution path\n\n"
         "Example usage:\n"
         "- /profile chelsea-schoonover\n"
         "- /client chelsea-schoonover\n"
@@ -807,6 +810,61 @@ def _render_memory() -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+def _render_trace() -> str:
+    event_state = router.last_event_state or router.last_route_state or {}
+    handoff_packet = getattr(router, "last_handoff_packet", {}) or {}
+
+    if not event_state:
+        return (
+            "command: /trace\n"
+            "status: executed\n\n"
+            "TRACE — /trace · executed\n\n"
+            "trace_available: false\n"
+            "reason: no_completed_turn\n"
+        )
+
+    state_packet = _state_packet()
+    command_name = str(event_state.get("command_name") or "none").strip() or "none"
+    validation_status = (
+        str(state_packet.get("validation_status") or "none").strip() or "none"
+    )
+    state_packet_mode = str(state_packet.get("mode") or "none").strip() or "none"
+    execution_status = (
+        str(event_state.get("execution_status") or "none").strip() or "none"
+    )
+    blocked_stage = str(event_state.get("blocked_stage") or "none").strip() or "none"
+    active_owner = (
+        str(
+            handoff_packet.get("active_owner")
+            or event_state.get("active_owner")
+            or "none"
+        ).strip()
+        or "none"
+    )
+    delivery_mode = str(handoff_packet.get("delivery_mode") or "none").strip() or "none"
+    artifacts_state = (
+        str(handoff_packet.get("artifacts_state") or "none").strip() or "none"
+    )
+
+    return (
+        "command: /trace\n"
+        "status: executed\n\n"
+        "TRACE — /trace · executed\n\n"
+        "Ingress classification\n"
+        f"- command: {command_name}\n"
+        f"- validation_status: {validation_status}\n"
+        f"- state_packet_mode: {state_packet_mode}\n\n"
+        "Command routing outcome\n"
+        f"- execution_status: {execution_status}\n"
+        f"- blocked_stage: {blocked_stage}\n\n"
+        "Agent ownership\n"
+        f"- active_owner: {active_owner}\n\n"
+        "Delivery routing state\n"
+        f"- delivery_mode: {delivery_mode}\n"
+        f"- artifacts_state: {artifacts_state}\n"
+    )
+
+
 def _render_test(ctx: CommandContext) -> str:
     target = (ctx.args_text or "sandbox").strip().lower() or "sandbox"
     execution_result, outcome = _run_test_scenario(target)
@@ -837,6 +895,8 @@ def command_model_executor(ctx: CommandContext) -> str:
         return _render_test(ctx)
     if ctx.command_name == "/memory":
         return _render_memory()
+    if ctx.command_name == "/trace":
+        return _render_trace()
     if ctx.command_name == "/reveal":
         return _render_reveal()
     if ctx.command_name == "/advice":

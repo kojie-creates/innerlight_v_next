@@ -74,8 +74,6 @@
 **closed_at:** 2026-03-27
 **closed_by:** Product Steward (truth_cleared_final_report — canonical/schemas/memory_tier_definitions.md written; three tiers declared: Tier 1 session runtime memory (_store list), Tier 2 kernel injection memory (INNERLIGHT MEMORY CONTEXT block), Tier 3 persistent memory (_STORE_FILE JSONL); each tier has scope, persistence behavior, visibility, operator surface, and constraints; tier relationship flow documented (Tier 3→1 via _load_store(), Tier 1→2 via read_all(), Tier 1→3 via append() write-through); visibility summary table included; "What Memory Is Not" section explicitly distinguishes memory from signals, logs, profile data, and handoff packets; no runtime code modified; QA PASS; RTK truth_cleared_final_report)
 
-constraints:
-
 ---
 
 ### 2026-03-27 — Add lightweight MCP-facing health endpoint
@@ -88,23 +86,9 @@ constraints:
 
 ### 2026-03-27 — Build bounded trace and replay validation surface
 
-status: open
-
-goal:
-Create a bounded structural replay surface for the last decisive execution path using current runtime packets and router events.
-
-success_criteria:
-
-- the system can reconstruct the last decisive execution path structurally
-- replay uses bounded runtime artifacts such as router events, delta packets, and handoff packets
-- the surface does not expose hidden chain-of-thought or sensitive internal dumps
-- operators can inspect recent execution flow more clearly
-
-constraints:
-
-- do not expose private reasoning
-- do not convert replay into a full raw event dump
-- keep the surface bounded, structural, and aligned with current visibility rules
+**status:** done
+**closed_at:** 2026-03-27
+**closed_by:** Product Steward (truth_cleared_final_report — Architect placed `/trace` as a new developer slash command in `runtime_entrypoint_wired.py` mirroring `/runtime`/`/debug`/`/memory` pattern, deriving from `last_event_state` + `last_handoff_packet` only; Engineering: registered `/trace` in `command_registry.md` and `innerlight_schemas.md`, added `_render_trace()` with four structural sections (Ingress classification, Command routing outcome, Agent ownership, Delivery routing state), added to `EXECUTED_COMMANDS`, wired in `command_model_executor()`, updated `/help` output; `no_completed_turn` fallback when no prior turn exists; no new state collection, no new persistence, no private reasoning or raw dumps exposed; file restore of truncated `runtime_entrypoint_wired.py` was prerequisite blocker resolved before implementation; QA PASS on all nine checks; RTK truth_cleared_final_report; all four success criteria satisfied; all three constraints respected)
 
 ---
 

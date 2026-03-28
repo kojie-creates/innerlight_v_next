@@ -262,6 +262,44 @@ Rules:
 - if no events recorded, return clean empty state
 - developer command only — not surfaced in public /help output
 
+### /trace
+
+Sections (in order):
+
+- Ingress classification
+- Command routing outcome
+- Agent ownership
+- Delivery routing state
+
+Ingress classification fields:
+
+- command
+- validation_status
+- state_packet_mode
+
+Command routing outcome fields:
+
+- execution_status
+- blocked_stage
+
+Agent ownership fields:
+
+- active_owner
+
+Delivery routing state fields:
+
+- delivery_mode
+- artifacts_state
+
+Rules:
+
+- derived from `last_event_state` and `last_handoff_packet` only — no new state collection
+- no private reasoning, raw delta scores, or chain-of-thought fields
+- no args accepted
+- if no completed turn exists, return `trace_available: false` with `reason: no_completed_turn`
+- bounded to the last decisive turn only
+- developer command only — not surfaced in public /help output
+
 ## Developer Command Output Format
 
 Developer commands render using console-style key:value pairs for compact diagnostics.
