@@ -1148,4 +1148,41 @@ def handle_user_turn(
                 if batch_mode and result.mode != "command":
                     continue
 
-        if par
+        if part.lstrip().startswith("/client"):
+            text = _finalize_artifact_handoff(
+                text,
+                artifact_handoff_handler=artifact_handoff_handler,
+            ).rstrip()
+            event_state = router.last_event_state or {}
+            _store_ownership_auto_check(
+                command_name=str(event_state.get("command_name") or "/client"),
+                status=str(event_state.get("execution_status") or ""),
+                blocked_stage=str(event_state.get("blocked_stage") or ""),
+                missing_inputs=list(event_state.get("missing") or []),
+            )
+        if text:
+            outputs.append(text)
+    return "\n\n".join(outputs).rstrip() + ("\n" if outputs else "")
+
+
+if __name__ == "__main__":
+    import sys
+    raw_input_text = " ".join(sys.argv[1:]).strip()
+    if not raw_input_text:
+        raise SystemExit("Usage: python runtime_entrypoint_wired.py '<input>'")
+
+    def artifact_handoff_handler(bundle_path: Path) -> bool:
+        try:
+            # replace this with real host-native attachment later
+            print(f"[ATTACHMENT] {bundle_path}", file=sys.stderr)
+            return True
+        except Exception:
+            return False
+
+    print(
+        handle_user_turn(
+            raw_input_text,
+            artifact_handoff_handler=artifact_handoff_handler,
+        ),
+        end="",
+    )

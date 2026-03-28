@@ -70,45 +70,19 @@
 
 ### 2026-03-27 — Formalize memory tier definitions
 
-status: open
-
-goal:
-Define memory tiers clearly so runtime memory, normalized kernel memory, and persistent or profile memory are distinguished without ambiguity.
-
-success_criteria:
-
-- memory tiers are defined canonically
-- each tier has a clear purpose and visibility boundary
-- operator-facing commands expose only the intended memory surfaces
-- memory behavior is easier to reason about across runtime and host layers
+**status:** done
+**closed_at:** 2026-03-27
+**closed_by:** Product Steward (truth_cleared_final_report — canonical/schemas/memory_tier_definitions.md written; three tiers declared: Tier 1 session runtime memory (_store list), Tier 2 kernel injection memory (INNERLIGHT MEMORY CONTEXT block), Tier 3 persistent memory (_STORE_FILE JSONL); each tier has scope, persistence behavior, visibility, operator surface, and constraints; tier relationship flow documented (Tier 3→1 via _load_store(), Tier 1→2 via read_all(), Tier 1→3 via append() write-through); visibility summary table included; "What Memory Is Not" section explicitly distinguishes memory from signals, logs, profile data, and handoff packets; no runtime code modified; QA PASS; RTK truth_cleared_final_report)
 
 constraints:
-
-- do not expand memory scope just because it can be named
-- do not expose internal state beyond current bounded visibility rules
-- preserve the distinction between state truth and human-visible reporting
 
 ---
 
 ### 2026-03-27 — Add lightweight MCP-facing health endpoint
 
-status: open
-
-goal:
-Provide a simple external health check so tooling can verify service availability without requiring a full runtime command call.
-
-success_criteria:
-
-- a lightweight endpoint exists for service availability checking
-- the endpoint can distinguish server-up truth from command execution truth
-- external tools can use the endpoint to detect bridge availability quickly
-- the endpoint is minimal and does not expose sensitive internal state
-
-constraints:
-
-- do not turn the endpoint into a duplicate runtime surface
-- do not expose hidden internal details
-- keep the endpoint strictly scoped to availability and minimal diagnostics
+**status:** done
+**closed_at:** 2026-03-27
+**closed_by:** Product Steward (truth_cleared_final_report — Architect identified `runtime/entry/health.py` as correct placement mirroring `execution_proof.py` pattern; Engineering created module with single exported `check_health() -> str` function returning `ok/service/bridge` fields, zero runtime layer imports, independently importable without triggering router initialization; QA PASS on all nine checks; RTK truth_cleared_final_report; all four success criteria satisfied: lightweight endpoint exists, server-up vs command execution truth distinguishable, externally callable, no sensitive internal state exposed; all three constraints respected; no other files modified)
 
 ---
 
