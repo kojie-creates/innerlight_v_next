@@ -9,7 +9,9 @@ from typing import Any
 from fastmcp import FastMCP
 
 # Point this at the real InnerLight runtime root
-INNERLIGHT_ROOT = Path("/Users/felixmontanez/Desktop/innerlight_v_next/").expanduser().resolve()
+INNERLIGHT_ROOT = (
+    Path("/Users/felixmontanez/Desktop/innerlight_v_next/").expanduser().resolve()
+)
 
 # Use the same host identity you've already been testing
 INNERLIGHT_HOST = os.environ.get("INNERLIGHT_HOST", "gpt")
@@ -18,14 +20,17 @@ mcp = FastMCP(
     name="InnerLight",
     instructions=(
         "InnerLight runtime bridge. "
-        "Provides real runtime command access for /runtime, /verify, /debug, /memory, /trace, and /client."
+        "Provides real runtime command access for /runtime, /verify, /debug, /memory, /trace, /profile and /client."
     ),
 )
 
 
 def run_innerlight_command(command_text: str) -> dict[str, Any]:
     exact_allowed = {"/runtime", "/verify", "/debug", "/memory", "/trace"}
-    prefix_allowed = {"/client"}
+    prefix_allowed = {
+        "/client",
+        "/profile",
+    }
     cmd_root = command_text.strip().split()[0] if command_text.strip() else ""
     if command_text not in exact_allowed and cmd_root not in prefix_allowed:
         return {
@@ -135,6 +140,26 @@ def parse_execution_proof(raw_output: str) -> dict[str, str] | None:
         proof[key] = value
 
     return proof or None
+
+
+@mcp.tool()
+def profile_run(slug: str, flags: str = "") -> dict[str, Any]:
+    """Run /profile [slug] [flags] through the InnerLight runtime. Pass the target profile slug and optional flags such as '--save'."""
+    slug = slug.strip()
+    flags = flags.strip()
+
+    if not slug:
+        return {
+            "ok": False,
+            "error_type": "invalid_tool_input",
+            "message": "slug is required — pass the target profile identifier (e.g. 'chelsea-schoonover')",
+        }
+
+    command = f"/profile {slug}"
+    if flags:
+        command = f"{command} {flags}"
+
+    return run_innerlight_command(command)
 
 
 @mcp.tool()
