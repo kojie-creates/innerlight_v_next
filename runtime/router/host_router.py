@@ -131,6 +131,31 @@ class HostRouter:
         self._identity_context: str = load_identity_context(self.runtime_root)
         self.runtime_health_state["identity_context_loaded"] = bool(self._identity_context)
 
+    def _resolve_python_executable(self) -> str:
+        """
+        Resolve the best available Python executable for spawning subprocesses.
+
+        sys.executable may point to a .app bundle Python on macOS
+        (e.g. Python.app/Contents/MacOS/Python) which has a restricted sys.path
+        that excludes user site-packages like reportlab.
+
+        Prefer the standard bin/python3 sibling of the same install, which has
+        the full site-packages path. Fall back to sys.executable if not found.
+        """
+        import sysconfig
+        # Try the scripts/bin directory of the current Python install first
+        bin_dir = Path(sysconfig.get_path("scripts"))
+        candidates = [
+            bin_dir / "python3",
+            bin_dir / "python",
+            Path(sys.executable).parent.parent / "bin" / "python3",
+            Path(sys.executable).parent.parent / "bin" / "python",
+        ]
+        for candidate in candidates:
+            if candidate.exists():
+                return str(candidate)
+        return sys.executable
+
     def route(self, raw_input: str) -> RouteResult:
         started = time.time()
         stripped, observed_first_token, command_token, args_text, boundary_mode = (
@@ -941,7 +966,7 @@ class HostRouter:
             )
 
         cmd = [
-            sys.executable,
+            self._resolve_python_executable(),
             str(self.renderer_path),
             "--slug",
             target,
