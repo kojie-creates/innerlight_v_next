@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-InnerLight drag-and-drop bootstrap launcher.
+InnerLight drag-n-drop bootstrap launcher.
 
 Purpose:
 - give a new project one obvious entry point

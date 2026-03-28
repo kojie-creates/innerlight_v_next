@@ -34,6 +34,7 @@ RUNTIME_ROOT = Path(__file__).resolve().parents[2]
 BOOTSTRAP_PATHS = ensure_runtime_dirs(RUNTIME_ROOT)
 STATE_ROOT = BOOTSTRAP_PATHS["runtime_state"]
 DELIVERED_ROOT = BOOTSTRAP_PATHS["delivered"]
+_CANDIDATE_DATA_DIR = Path(__file__).resolve().parents[1] / "data" / "profile_candidates"
 
 EXECUTED_COMMANDS = {
     "/help",
@@ -188,32 +189,14 @@ def _render_profile_resolution(slug: str) -> str:
 
 
 def _get_profile_candidate_source(slug: str) -> dict[str, str] | None:
-    candidates: dict[str, dict[str, str]] = {
-        "chelsea-schoonover": {
-            "display_name": "Chelsea Schoonover",
-            "primary_use_case": "Designing and prototyping agentic AI systems for creative production workflows",
-            "target_audience": "Creative teams, studios, and AI-native creators working with generative systems",
-            "biggest_current_friction": "Translating fragmented frontier AI capabilities into stable, usable production systems",
-            "desired_outcome": "Scalable, productizable AI-native creative tooling and multi-agent workflow systems",
-            "summary": "Chelsea Schoonover is a creative technologist and co-founder of Pinxit Labs focused on agentic AI systems, generative workflows, and AI-native creative production. She bridges frontier AI capabilities and real-world creative execution.",
-            "profile_context": "Background across film, games, virtual production, animation, and applied R&D. Current work centers on orchestration, memory-aware systems, context engineering, and generative pipelines for creative environments.",
-            "reflection": "The core movement is from frontier capability to operational creative infrastructure. The pressure is not lack of ideas, but turning powerful emerging systems into coherent tools that survive real production constraints.",
-            "source_type": "profile",
-        },
-        "jake-mcdonough": {
-            "display_name": "Jake McDonough",
-            "primary_use_case": "Building a self-accountable AI runtime for high-stakes systems with hard-boundary enforcement and forensic logging",
-            "target_audience": "Regulators, auditors, acquirers, enterprise operators, and partners deploying AI in high-consequence settings",
-            "biggest_current_friction": "Translating a complex enforcement runtime into a legible, trusted, adoption-ready platform story",
-            "desired_outcome": "Secure acquisition, strategic partnership, or serious implementation pathway for SAEONYX",
-            "summary": "Jake McDonough is building SAEONYX, a self-accountable AI runtime for high-stakes systems centered on enforced boundaries, forensic traceability, and regulator-visible control.",
-            "profile_context": "Founder-builder focused on hard-boundary AI infrastructure, operational enforcement, telemetry, logging, and fail-safe runtime design for high-consequence environments.",
-            "reflection": "The core movement is from conviction-heavy control architecture toward external trust, legibility, and adoption. The pressure is not whether the runtime matters, but whether others can understand and trust its seriousness quickly enough.",
-            "source_type": "profile",
-        },
-    }
-
-    return candidates.get(slug)
+    candidate_path = _CANDIDATE_DATA_DIR / f"{slug}.json"
+    if not candidate_path.exists():
+        return None
+    try:
+        data = json.loads(candidate_path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None
 
 
 def _build_profile_save_candidate(slug: str) -> dict[str, str] | None:
@@ -1165,45 +1148,4 @@ def handle_user_turn(
                 if batch_mode and result.mode != "command":
                     continue
 
-        if part.lstrip().startswith("/client"):
-            text = _finalize_artifact_handoff(
-                text,
-                artifact_handoff_handler=artifact_handoff_handler,
-            ).rstrip()
-
-            event_state = router.last_event_state or {}
-            _store_ownership_auto_check(
-                command_name=str(event_state.get("command_name") or "/client"),
-                status=str(event_state.get("execution_status") or ""),
-                blocked_stage=str(event_state.get("blocked_stage") or ""),
-                missing_inputs=list(event_state.get("missing") or []),
-            )
-
-        if text:
-            outputs.append(text)
-
-    return "\n\n".join(outputs).rstrip() + ("\n" if outputs else "")
-
-
-if __name__ == "__main__":
-    import sys
-
-    raw_input_text = " ".join(sys.argv[1:]).strip()
-    if not raw_input_text:
-        raise SystemExit("Usage: python runtime_entrypoint_wired.py '<input>'")
-
-    def artifact_handoff_handler(bundle_path: Path) -> bool:
-        try:
-            # replace this with real host-native attachment later
-            print(f"[ATTACHMENT] {bundle_path}", file=sys.stderr)
-            return True
-        except Exception:
-            return False
-
-    print(
-        handle_user_turn(
-            raw_input_text,
-            artifact_handoff_handler=artifact_handoff_handler,
-        ),
-        end="",
-    )
+        if par
