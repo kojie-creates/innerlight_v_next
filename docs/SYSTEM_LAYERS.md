@@ -1,6 +1,6 @@
 # InnerLight — System Layers
 
-Status: Migration reference
+Status: Canonical
 Owner: InnerLight OS
 Purpose: Describe the layered architecture of the InnerLight runtime and the separation of responsibility across all system layers.
 
@@ -38,6 +38,8 @@ Sub-layers:
 | `host/` | Host wrapper enforcement specification |
 | `builder/` | Artifact builder contract for `/client` |
 | `themes/` | PDF theme reference — approved theme modes |
+| `governance/` | Role chain governance — role rules, execution permissions, signal definitions, escalation, context discipline, validation authority, transport boundary, and skill boundary declarations |
+| `identity/` | Runtime identity definitions — IDENTITY.md, SOUL.md, USER.md |
 
 **Authority order** (when files conflict):
 
