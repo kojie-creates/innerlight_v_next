@@ -35,7 +35,7 @@
 
 **source:** system_observation
 **status:** open
-**partial_completion_note:** Three shim-layer changes are truth-cleared (bootstrap help text, `gpt_artifact_handoff.py` capability detection, `gpt_host_wrapper.py` delivery_mode pass-through, and `_hybrid_artifact_handoff` inner guard). Full item closure pending resolution of two follow-up items: `host_router.py` audit and GPT runpack host-shim parity coverage audit (see open items above).
+**partial_completion_note:** All code and package parity work is complete and truth-cleared: bootstrap help text updated; `gpt_artifact_handoff.py` capability detection aligned; `gpt_host_wrapper.py` delivery_mode pass-through and `_hybrid_artifact_handoff` inner guard added; `host_router.py` audit confirmed clean (no hidden `"claude"` assumptions, `"host_unspecified"` fallback, fully host-neutral policy table); built runpack rebuilt — both GPT shim files confirmed identical to source. One success criterion remains unverified: *"GPT completes the same end-to-end flow as Claude with no manual assist"* — that is a behavioral claim requiring a live GPT-path execution run producing `status: executed`. Closure held pending that live verification.
 **goal:** Ensure GPT reaches the same seamless end-to-end behavior as Claude across profile ingress, save, `/client` execution, packaging, and artifact handoff; confirm host selection is explicit and intentional rather than silently biased by the current default `innerlight_host = "claude"`.
 
 **tasks:**
