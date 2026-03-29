@@ -4,6 +4,36 @@
 
 ---
 
+### 2026-03-29 — Pass `host=gpt` in GPT MCP runtime calls
+
+**source:** live_runtime_observation
+**status:** open — generic_adapter.md updated, awaiting GPT-side verification
+**owner:** Architecture / Shared Adapter Layer
+**goal:**
+- Ensure all host surfaces pass their declared `model_host` on MCP tool calls via a shared rule in `generic_adapter.md`, rather than per-host Custom GPT instructions
+**root_cause:** No MCP host propagation rule existed in the shared adapter layer; GPT Custom GPT had no instruction to pass `host` on tool calls; MCP server correctly returned `host_unspecified` per fallback rule
+**fix_applied:** Added "MCP Host Propagation Rule" section to `canonical/adapters/generic_adapter.md` — requires any caller to read its `model_host` from its host adapter and pass it as `host` on every MCP tool call that accepts the parameter; host-agnostic, applies equally to Claude, GPT, and Grok
+**tasks:**
+- ~~Investigate where the fix belongs~~ — corrected from "GPT Custom GPT instructions" to "shared generic_adapter.md"
+- ~~Add MCP Host Propagation Rule to generic_adapter.md~~ — done
+- GPT Custom GPT must pick up the updated generic_adapter.md (operator action: update runpack or re-upload adapter)
+- Verify `/runtime` returns `model_host: gpt` and `adapter: generic+gpt` with full GPT snapshot blocks
+- Verify shared runtime behavior remains unchanged when host is omitted (still returns `host_unspecified`)
+- Confirm no change to Claude or other host surfaces
+- Confirm GPT snapshot sections appear: `GPT LOCAL SNAPSHOT`, `GPT KERNEL STATE`, `GPT HOST PROBE RESULTS`, `GPT SNAPSHOT NOTES`
+- Run live paired comparison per Section 8 evidence-gated closure discipline
+**success_criteria:**
+- GPT `/runtime` output shows `model_host: gpt`, `adapter: generic+gpt`, and all four GPT snapshot blocks
+- Shared runtime remains host-neutral when no host is passed
+- Claude surface is unaffected
+- Live paired comparison confirms parity (per Section 8 evidence-gated closure discipline)
+**constraints:**
+- No changes to `innerlight_mcp.py` or `innerlight_bootstrap.py`
+- Rule lives in shared adapter, not per-host config
+- Do not infer host from assistant identity — pass it explicitly from declared adapter value
+
+---
+
 ### 2026-03-29 — Enforce evidence-gated closure discipline for runtime comparisons
 
 **source:** validation_failure

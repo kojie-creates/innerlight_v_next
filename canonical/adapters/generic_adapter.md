@@ -320,6 +320,23 @@ They ensure intelligence is applied with precision, restraint, and situational f
 
 ---
 
+## MCP Host Propagation Rule
+
+When calling any InnerLight MCP tool that accepts a `host` parameter, the caller must pass its declared `model_host` value from its host-specific adapter.
+
+Required behavior:
+
+- Read the `model_host` value from the active host adapter (e.g. `claude_adapter.md` declares `model_host: claude`, `gpt_adapter.md` declares `model_host: gpt`)
+- Pass that value as `host` on every MCP tool call that accepts the parameter
+- Do not omit the `host` field
+- Do not rely on the MCP server's process-level fallback to resolve host identity
+
+This applies to all runtime-executing MCP tools, including but not limited to: `runtime_status`, `verify_runtime`, `debug_runtime`, `trace_runtime`, `client_run`, and `profile_run`.
+
+If no host adapter is active or the `model_host` value is unknown, omit the `host` parameter entirely and allow the MCP server to report `host_unspecified`. Do not fabricate a host identity.
+
+---
+
 ## Completion Rule
 
 A response should end when:
