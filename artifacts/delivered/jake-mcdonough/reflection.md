@@ -19,3 +19,9 @@ The tension in Jake's story is the gap between what he built and what he looks l
 
 ## Context held in view
 Owner/operator of Wash-O-Rama Carwash for 20 years across Jeffersonville and Clarksville, Indiana. Building Engineer at Caesars Entertainment responsible for all facility equipment and mechanicals across a 256-acre casino and hotel complex — largest gaming floor in Indiana at the time, 7 commercial kitchens, resort hotel, indoor pool, A/V security systems, parking garage, river wharf. Maintenance Manager at Whistle Express Car Wash. Property Inspector at Proformance Point for new construction quality assurance. Chief Technical Advisor at Agile Defense Systems. Business Owner of Carwash Sherpa. Skills: AutoCAD, Cancer Genomics, Artificial Intelligence. Certifications in Construction Management (drawings, estimating, safety, foundations) and Project Management (budgets). Built SAEONYX from scratch: ~80+ interdependent modules including OS, DSL, ethics kernel, swarm agents, telemetry, and licensing shell — running on commodity hardware, provisional patent filed under SAEONYX Global Holdings LLC.
+
+## Signal Phrases
+These phrases carry the exact weight of the signal. They do not compress:
+- "I built SAEONYX anyway."
+- "kills itself if it crosses a red line"
+- "Cancer Genomics"

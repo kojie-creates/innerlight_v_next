@@ -59,5 +59,11 @@ Build proof assets, adoption narratives, and system demonstrations that translat
 ## System Signature
 Primary use case: Building and commercializing SAEONYX — a self-accountable AI runtime for high-stakes systems — as a patent-pending platform positioned for acquisition. Desired outcome: SAEONYX acquired or licensed as critical accountability infrastructure for high-stakes AI deployment, with provisional patent establishing IP protection and regulatory credibility. Core pressure: Bridging the gap between a fully working technical implementation — 80+ interdependent modules, running on commodity hardware, provisional patent filed — and the acquisition pathway that requires being believed as a non-traditional founder with an operator background.
 
+## Verbatim Signal Phrases
+These phrases carry identity-specific meaning and must appear in outputs exactly as written:
+- "I built SAEONYX anyway."
+- "kills itself if it crosses a red line"
+- "Cancer Genomics"
+
 ## Reflection Signal
 The tension in Jake's story is the gap between what he built and what he looks like on paper. The system is real — working, patent-pending, and architecturally serious. But the founder comes from carwashes and casino facilities, not Stanford or a tier-one accelerator. The pressure isn't technical. It's credibility transfer: making the work speak loudly enough that the background stops being the story.
