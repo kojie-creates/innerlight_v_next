@@ -20,10 +20,42 @@ Define the exact source manifest for a hierarchical Python package runtime pack.
 
 - canonical/commands/command_registry.md
 - canonical/schemas/innerlight_schemas.md
+- canonical/schemas/artifact_lifecycle.md
+- canonical/schemas/bridge_packet_schema.md
+- canonical/schemas/host_capability_contract.md
+- canonical/schemas/memory_event_schema.md
+- canonical/schemas/memory_tier_definitions.md
+- canonical/schemas/packaging_readiness_states.md
+- canonical/schemas/runtime_terminology.md
 - canonical/adapters/generic_adapter.md
 - canonical/builder/artifact_builder.md
 - canonical/host/host_wrapper_spec.md
 - canonical/themes/pdf_theme_reference.md
+
+## Shared core — canonical governance
+
+- canonical/governance/governance_router.md
+- canonical/governance/queue_rules.md
+- canonical/governance/support_layer_rules.md
+- canonical/governance/execution_layer_rules.md
+- canonical/governance/validation_layer_rules.md
+- canonical/governance/command_skill_boundary.md
+- canonical/governance/bridge_packet.md
+- canonical/governance/truth_boundary.md
+- canonical/governance/work_queue_skill.md
+- canonical/governance/regression_tracker.md
+- canonical/governance/execution_permissions.md
+- canonical/governance/execution_hooks.md
+- canonical/governance/escalation_rules.md
+- canonical/governance/context_discipline.md
+- canonical/governance/validation_authority.md
+- canonical/governance/transport_boundary.md
+
+## Shared core — canonical identity
+
+- canonical/identity/IDENTITY.md
+- canonical/identity/SOUL.md
+- canonical/identity/USER.md
 
 ## Shared core — runtime
 

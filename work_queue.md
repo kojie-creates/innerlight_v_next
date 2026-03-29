@@ -4,6 +4,16 @@
 
 ---
 
+### 2026-03-29 — Runpack manifest alignment: declare governance files from Phases 2–8
+
+**source:** system_observation
+**status:** done
+**closed_at:** 2026-03-29
+**closed_by:** Product Steward (truth_cleared_final_report — scope expanded during Product Steward review to include all undeclared canonical files, not only governance/; `distributions/manifests/gpt_runpack_v1.md` updated with 26 newly declared files across three directories: 16 governance files added under new `## Shared core — canonical governance` section (bridge_packet.md, command_skill_boundary.md, context_discipline.md, escalation_rules.md, execution_hooks.md, execution_layer_rules.md, execution_permissions.md, governance_router.md, queue_rules.md, regression_tracker.md, support_layer_rules.md, transport_boundary.md, truth_boundary.md, validation_authority.md, validation_layer_rules.md, work_queue_skill.md); 7 schema files added inline to existing `## Shared core — canonical` section (artifact_lifecycle.md, bridge_packet_schema.md, host_capability_contract.md, memory_event_schema.md, memory_tier_definitions.md, packaging_readiness_states.md, runtime_terminology.md); 3 identity files added under new `## Shared core — canonical identity` section (IDENTITY.md, SOUL.md, USER.md); all 26 files confirmed present at declared paths via file system verification — ALL PRESENT; no phantom entries; existing manifest entries and sections unchanged; no runtime code modified; no canonical files modified; QA PASS on all nine checks; RTK truth_cleared_final_report; manifest is now fully authoritative for future distribution)
+**depends_on:** Phase 8 complete ✅
+
+---
+
 ### 2026-03-28 — Implement MCP-layer artifact handoff delivery\*\*
 
 **source:** system_observation
@@ -234,36 +244,10 @@ Architecture / Runtime
 ### 2026-03-29 — Signal Fidelity: Preserve verbatim phrases through rendering pipeline
 
 **source:** live_output_gap
-**status:** open
+**status:** done
+**closed_at:** 2026-03-29
+**closed_by:** Product Steward (truth_cleared_final_report — `signal_phrases` field added to `runtime/data/profile_candidates/jake-mcdonough.json` and `runtime_state/profiles/jake-mcdonough.json` (cache) with three phrases: "I built SAEONYX anyway.", "kills itself if it crosses a red line", "Cancer Genomics"; `profile_resolver.py` updated: `_format_signal_phrases_block()` helper added; `_build_profession_markdown` reads `signal_phrases` from payload and appends `## Verbatim Signal Phrases` section; `_build_reflection_markdown` reads `signal_phrases` and appends `## Signal Phrases` section; `_agent_prompt_text` reads `signal_phrases` and injects verbatim constraint block into client context; `_materialize_cached_profile` conditionally includes `signal_phrases` in normalized_profile JSON when present; `runtime_entrypoint_wired.py` updated: `_build_profile_payload` accepts `signal_phrases: list | None = None` optional param and includes in returned dict; `_build_profile_save_candidate` passes `signal_phrases` from source; field is additive — profiles without it continue to work unchanged; staged/jake-mcdonough cleared on Mac; live `/client jake-mcdonough` run confirmed; Mac outputs uploaded and verified: all three phrases present verbatim in `profession_os.md` lines 64–66 and `reflection.md` lines 25–27; `signal_phrases` array present in staged `profile.json`; QA PASS on all nine checks; RTK truth_cleared_final_report; all success criteria satisfied; all constraints respected — zero architecture impact, zero command surface change, zero runtime behavior change)
 **depends_on:** Phase 8 complete ✅
-
-**goal:**
-Ensure identity-dense phrases in a profile survive the rendering transformation verbatim — not summarized, not normalized, not restated.
-
-**tasks:**
-
-- add `signal_phrases` field to profile candidate JSON schema
-- pass `signal_phrases` through `_build_profile_payload` to the rendering context
-- inject verbatim constraint into the agent rendering prompt: phrases in `signal_phrases` must appear exactly as written
-- update `jake-mcdonough.json` candidate with the three identified phrases
-
-**success_criteria:**
-
-- "I built SAEONYX anyway." appears in Jake's profession_os output
-- "kills itself if it crosses a red line" appears in Jake's profession_os output
-- "Cancer Genomics" appears meaningfully (not buried or dropped)
-- all other output remains clean, structured, truthful
-- no hallucination introduced
-
-**constraints:**
-
-- minimal change surface only
-- no new roles, no new architecture layer
-- signal_phrases is additive — absence of field must not break existing profiles (Kojie, Chelsea)
-- do not touch theme, delivery, or schema validation logic
-
-**owner:**
-Engineering / Signal Fidelity
 
 ---
 
