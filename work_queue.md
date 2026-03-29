@@ -4,10 +4,40 @@
 
 ---
 
+### 2026-03-29 — Determine authoritative placement for MCP host propagation rule
+
+**source:** WQ-004 follow-up (architectural question surfaced during implementation)
+**status:** done
+**owner:** Architecture
+**signal:** structural_design
+**goal:**
+- Determine the correct canonical location for the MCP Host Propagation Rule that governs caller-side `host` argument passing on MCP tool calls
+**context:** The rule currently lives in `canonical/adapters/generic_adapter.md` (lines 323-337). It was placed there during WQ-004 before the structural question was formally answered. No authoritative caller-side invocation contract for host-bearing MCP tools exists elsewhere in the repo. Searched: `bridge_packet_schema.md` (defines only `client_run` input, no `host` field), `transport_boundary.md` (governs transport behavior, not caller arguments), `host_capability_contract.md` (explicitly excludes model behavior and runtime identity fields), `host_wrapper_spec.md`, both host adapters.
+**options_identified:**
+1. Expand `bridge_packet_schema.md` to cover all runtime-executing tools and add `host` as an input field
+2. Keep in `generic_adapter.md` as a caller-facing behavioral rule (current state)
+3. Create new `canonical/schemas/mcp_invocation_contract.md` dedicated to caller-side MCP argument passing
+**tasks:**
+- Route through Architect role to determine which option preserves authority boundaries
+- Implement the chosen placement
+- Verify no orphaned or duplicate rules exist after migration (if rule moves)
+**success_criteria:**
+- One canonical location owns the MCP host propagation rule
+- The chosen location is consistent with the authority boundaries of surrounding documents
+- No duplicate rules across adapter and schema layers
+**constraints:**
+- Do not duplicate the rule in multiple locations
+- Architectural decision must be made before implementation
+- The functional behavior of the rule does not change — only its authoritative home
+**closed_at:** 2026-03-29
+**closed_by:** Product Steward (Architect decision: Option 2 — keep rule in `generic_adapter.md`. Rationale: the MCP Host Propagation Rule is a caller-side behavioral constraint on model behavior, which falls within `generic_adapter.md`'s declared scope of "shared runtime constraints." `bridge_packet_schema.md` governs data shape, not caller behavior — adding behavioral instructions there crosses its scope boundary (Section 7). A new dedicated document for a single rule adds structural overhead without proportional value. No file changes required — rule is already in the correct location. No duplicate or orphaned rules exist. If future MCP invocation rules accumulate beyond adapter scope, a dedicated `mcp_invocation_contract.md` becomes warranted.)
+
+---
+
 ### 2026-03-29 — Pass `host=gpt` in GPT MCP runtime calls
 
 **source:** live_runtime_observation
-**status:** open — generic_adapter.md updated, awaiting GPT-side verification
+**status:** done
 **owner:** Architecture / Shared Adapter Layer
 **goal:**
 - Ensure all host surfaces pass their declared `model_host` on MCP tool calls via a shared rule in `generic_adapter.md`, rather than per-host Custom GPT instructions
@@ -31,6 +61,9 @@
 - No changes to `innerlight_mcp.py` or `innerlight_bootstrap.py`
 - Rule lives in shared adapter, not per-host config
 - Do not infer host from assistant identity — pass it explicitly from declared adapter value
+**closed_at:** 2026-03-29
+**closed_by:** Product Steward (Section 8 evidence-gated closure — live paired `/runtime` output captured in same session from both hosts via same MCP server; Claude output confirmed `model_host: claude`, `adapter: generic+claude`, all four CLAUDE snapshot blocks present; GPT output confirmed `model_host: gpt`, `adapter: generic+gpt`, all four GPT snapshot blocks present (`GPT LOCAL SNAPSHOT`, `GPT KERNEL STATE`, `GPT HOST PROBE RESULTS`, `GPT SNAPSHOT NOTES`); both hosts resolved identity from per-call `host` parameter per MCP Host Propagation Rule in `generic_adapter.md`; no changes to `innerlight_mcp.py` or `innerlight_bootstrap.py`; rule lives in shared adapter layer, not per-host config; constraints satisfied)
+**follow_up_resolved:** Architectural question answered — Architect confirmed `generic_adapter.md` as the correct authority for caller-side MCP behavioral rules (see work item "Determine authoritative placement for MCP host propagation rule", closed 2026-03-29).
 
 ---
 
