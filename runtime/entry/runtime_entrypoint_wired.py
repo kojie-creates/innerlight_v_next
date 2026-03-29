@@ -1325,6 +1325,32 @@ def handle_user_turn_structured(
         turn_id=_turn_id,
     )
 
+    # Closure gate — automatic post-turn eligibility evaluation (WQ-019).
+    # Reads the hook record written by fire_post_turn_hook() for this turn_id,
+    # evaluates ClosureGate, and writes the verdict alongside the hook files.
+    # Non-blocking: all exceptions are suppressed; gate failure never affects the turn.
+    try:
+        import json as _json
+        from .verification_result_consumer import VerificationResultConsumer
+        from .closure_gate import ClosureGate
+        _hook_result = VerificationResultConsumer(STATE_ROOT).get_post_turn(_turn_id)
+        _closure_verdict = ClosureGate().evaluate(_hook_result)
+        _verdict_record = {
+            "turn_id": _turn_id,
+            "timestamp_utc": datetime.now(_tz.utc).strftime("%Y%m%dT%H%M%SZ"),
+            "eligible": _closure_verdict.eligible,
+            "basis": _closure_verdict.basis,
+            "gap": _closure_verdict.gap,
+            "verdict_turn_id": _closure_verdict.turn_id,
+        }
+        _verdict_path = STATE_ROOT / "hooks" / f"closure_verdict_{_turn_id}.json"
+        _verdict_path.parent.mkdir(parents=True, exist_ok=True)
+        _verdict_path.write_text(
+            _json.dumps(_verdict_record, indent=2), encoding="utf-8"
+        )
+    except Exception:
+        pass
+
     return TurnResult(
         output=output,
         command_name=command_name,
