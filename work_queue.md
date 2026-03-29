@@ -4,6 +4,265 @@
 
 ---
 
+### 2026-03-28 — Implement MCP-layer artifact handoff delivery\*\*
+
+**source:** system_observation
+**status:** done
+**closed_at:** 2026-03-28
+**closed_by:** Product Steward (already_satisfied — `_finalize_client_handoff` in `innerlight_mcp.py` confirmed as the real MCP-layer delivery implementation; it extracts `delivery_bundle` path from runtime output, copies zip to `~/Desktop` (Mac-visible), rewrites `status: blocked` → `status: executed`, and returns `delivery_path` in the result dict; `run_innerlight_command` already sets `INNERLIGHT_SURFACE=mcp` via env; Desktop delivery confirmed working by operator — zip appeared on Mac Desktop during chelsea-schoonover breadth test; a runtime-level change to `runtime_entrypoint_wired.py` was attempted and reverted after discovering it conflicted with `_finalize_client_handoff`'s guard check; no code changes required — implementation was already present and functioning; `present_files` surfacing available as a Claude-layer action post-response using mounted `artifacts/delivered/` path)
+
+---
+
+### 2026-03-28 — Phase 1: Validate Single-Path Execution Loop\*\*
+
+**source:** system_build
+**status:** done
+**closed_at:** 2026-03-28
+**closed_by:** Product Steward (already_satisfied — all three success criteria satisfied by live session evidence; `client_run(slug="kojie-montanez")` executed as single bounded MCP call (Bridge Packet); structured JSON result captured: `status: executed`, `delivery_path: /Users/felixmontanez/Desktop/kojie-montanez.zip`; single-path execution confirmed — direct MCP call → runtime subprocess → result, no branching, no parallel reasoning, no speculative steps; live `/runtime` confirmed `ingress_surface: mcp`, `execution_readiness: complete`, `status: executed`; operator confirmed "the system has already completed one clean loop"; no new system components, schema expansion, or additional agents introduced; no Engineering, QA, or RTK chain required)
+
+---
+
+### 2026-03-28 — Phase 2: Formalize Governance Surface\*\*
+
+**source:** system_build
+**status:** done
+**closed_at:** 2026-03-28
+**closed_by:** Product Steward (truth_cleared_final_report — six governance artifacts created: `canonical/governance/governance_router.md` (work item selection authority, canonical signal names, routing rules, execution modes), `canonical/governance/queue_rules.md` (queue layer rules, status values, stale artifact exclusion), `canonical/governance/support_layer_rules.md` (Product Steward + Architect bounded rules, cross-layer authority), `canonical/governance/execution_layer_rules.md` (Engineering bounded rules, scope constraint, blocker reporting), `canonical/governance/validation_layer_rules.md` (QA Tester + RTK + Distribution Packager bounded rules, pass/fail routing), `canonical/schemas/bridge_packet_schema.md` (MCP tool call input/output contract: slug input, ok/command/status/raw_output/delivery_path/timestamp_utc/runtime_host/source output fields, artifact handoff upgrade logic, INNERLIGHT_SURFACE=mcp declaration); all files grounded in actual repo structure — `canonical/governance/` placement consistent with existing `canonical/commands/`, `canonical/schemas/`, `canonical/router/` subdirectory pattern; no .py files modified; command_registry.md and command_router.md untouched; Engineering QA PASS on all nine checks; RTK truth_cleared_final_report confirmed by file presence verification; all success criteria satisfied)
+**depends_on:** Phase 1 complete ✅
+
+---
+
+---
+
+### 2026-03-28 — Phase 3: Separate Commands vs Skills\*\*
+
+**source:** system_build
+**status:** done
+**closed_at:** 2026-03-28
+**closed_by:** Product Steward (truth_cleared_final_report — `canonical/governance/command_skill_boundary.md` created; defines: what a command is (slash-prefixed, registry-registered, user/operator-invokable), what a skill is (no slash prefix, not in registry, system-invoked only), stack placement (skills subordinate to command surface, ASCII diagram), invocation rules (commands via operator, skills via system call site only), non-overlap rules (mutual exclusion from property sets, derivable without reading command registry), four named skill placeholders (Bridge Packet, Truth Boundary, Work Queue, Regression Tracker — names and bounded scope only, no behavior, no invocation paths, explicit Phase 4 deferral), "What Skills Are Not" section (no shadow commands, no new entrypoints, no workflow authorities, no executable specs); `canonical/commands/command_registry.md` untouched; no .py files modified; no new commands added; QA PASS on all nine checks; RTK truth_cleared_final_report confirmed by file presence and content verification; all success criteria satisfied — commands stable and canonical, skills bounded and non-overlapping)
+**depends_on:** Phase 2 complete ✅
+
+---
+
+**constraints:**
+
+- do not modify command registry
+- no new public commands
+
+---
+
+**owner:**
+Architecture
+
+---
+
+---
+
+### 2026-03-28 — Phase 4: Implement Support Role Layer\*\*
+
+**source:** system_build
+**status:** done
+**closed_at:** 2026-03-28
+**closed_by:** Product Steward (truth_cleared_final_report — four skill definition files created in canonical/governance/ per Path B placement decision (canonical/skills/ rejected as ungrounded; SYSTEM_LAYERS.md confirmed stale; governance/ used as already-established directory): bridge_packet.md (scope: structured data contract between MCP host and runtime; 8 sections; authority: bridge_packet_schema.md), truth_boundary.md (scope: constraint surface for validating claims against evidence; 8 sections; authority: validation_layer_rules.md), work_queue_skill.md (scope: governance surface for work item selection and routing; 8 sections; includes disambiguation note from root work_queue.md; authority: queue_rules.md + governance_router.md), regression_tracker.md (scope: record of behavioral regressions across execution runs; 8 sections; authority: validation_layer_rules.md); all scope declarations verbatim from command_skill_boundary.md placeholder table; no executable behavior; no new directories; no .py files modified; command_registry.md untouched; SYSTEM_LAYERS.md untouched; QA PASS with one borderline observation (invocation sections include general "when" context — not blocking, not a false claim, deferred to RTK); RTK truth_cleared_final_report confirmed "when" language accurate and evidence-grounded; all success criteria satisfied — roles defined as bounded structured artifacts, no free-form communication between roles)
+**depends_on:** Phase 3 complete ✅
+
+---
+
+**goal:**
+Operationalize support roles as bounded functions
+
+---
+
+**tasks:**
+
+- implement:
+  - Bridge Packet role
+  - Truth Boundary role
+  - Work Queue role
+  - Regression Tracker role
+
+- ensure roles operate via structured artifacts only
+
+---
+
+**success_criteria:**
+
+- roles produce consistent outputs
+- no free-form communication between roles
+
+---
+
+**constraints:**
+
+- no expansion beyond defined roles
+- no conversational agent behavior
+
+---
+
+**owner:**
+Engineering / Support Layer
+
+---
+
+---
+
+### 2026-03-28 — Phase 5: Add Permissions, Hooks, and Stop Rules\*\*
+
+**source:** system_build
+**status:** done
+**closed_at:** 2026-03-28
+**closed_by:** Product Steward (truth_cleared_final_report — three execution governance documents created in canonical/governance/: execution_permissions.md (7 sections — permitted operations, prohibited operations, valid/invalid input conditions; authority: execution_layer_rules.md + governance_router.md), execution_hooks.md (8 sections — pre-execution hook conditions, pre-execution rejection, post-execution hook conditions, post-execution rejection, determinism requirement stating no runtime_entrypoint_wired.py inspection required or permitted; authority: execution_permissions.md + execution_layer_rules.md + governance_router.md), escalation_rules.md (8 sections — unexpected_output trigger, buffer threshold 2 occurrences per work_queue.md Phase 5 spec verbatim, escalation action route to Product Steward, reset condition on new clean packet, "what escalation is not" closes Python/runtime drift paths; authority: execution_layer_rules.md + governance_router.md — self-referential citation corrected per Orin's flag); no Python code in any file; no runtime files modified; no new directories; execution_layer_rules.md untouched; command_registry.md untouched; authority chain has no loops; QA PASS on all nine checks; RTK truth_cleared_final_report confirmed escalation parameters trace to work queue item verbatim and self-reference corrected; all success criteria satisfied — invalid inputs blocked before execution via hook governance, unexpected output escalates after threshold of 2)
+**depends_on:** Phase 4 complete ✅
+
+---
+
+**goal:**
+Introduce execution governance controls
+
+---
+
+**tasks:**
+
+- define permission boundaries for execution layer
+- implement hooks:
+  - pre-execution validation
+  - post-execution validation
+
+- implement escalation rule:
+  - unexpected_output (buffered, 2 occurrences)
+
+---
+
+**success_criteria:**
+
+- invalid inputs blocked before execution
+- unexpected output triggers escalation after threshold
+
+---
+
+**constraints:**
+
+- no change to runtime validation logic
+- hooks must be deterministic
+
+---
+
+**owner:**
+Engineering / Runtime Governance
+
+---
+
+---
+
+### 2026-03-28 — Phase 6: Enforce Context and Cost Discipline\*\*
+
+**source:** system_build
+**status:** done
+**closed_at:** 2026-03-28
+**closed_by:** Product Steward (truth_cleared_final_report — `canonical/governance/context_discipline.md` created (8 sections): Name, Scope, Allowed Execution Inputs (Bridge Packet + current observed state — most recent cycle only), Excluded Execution Inputs (full conversation history, prior cycle outputs beyond immediate, session memory, accumulated cross-cycle data, prior reasoning, external sources not named in packet inputs), Compactness Requirement (each cycle receives only allowed inputs; no carry-forward without new packet; blocker required if task uncompletable without expanding input surface), Unnecessary Context Expansion (defines violation conditions; surfaces as violation not silent absorption), What Context Discipline Is Not (not a memory system, not a schema field, not a data structure, not a runtime change, not a compression algorithm or filter — framed as restriction on input not accumulation management), Authority (execution_permissions.md + execution_layer_rules.md + governance_router.md — no self-citation); all claims grounded in pre-existing authority — allowed inputs trace to execution_permissions.md permitted operations, exclusions trace to prohibited operations and packet-as-only-authorized-source rule, blocker requirement traces to execution_layer_rules.md; no Python code; no schema fields added; no memory mechanisms introduced; no new directories; no .py files modified; QA PASS on all nine checks; RTK truth_cleared_final_report confirmed all five claims grounded in external authority; all success criteria satisfied — compact context enforced as governance restriction, no runtime changes required)
+**depends_on:** Phase 5 complete ✅
+
+---
+
+**goal:**
+Ensure minimal context usage and controlled token cost
+
+---
+
+**tasks:**
+
+- enforce compact context usage
+- restrict execution inputs to:
+  - Bridge Packet
+  - current observed state only
+
+- avoid replaying full conversation history
+
+---
+
+**success_criteria:**
+
+- reduced token usage per execution loop
+- no unnecessary context expansion
+
+---
+
+**constraints:**
+
+- no change to runtime schema
+- no external memory systems added
+
+---
+
+**owner:**
+Engineering / Runtime
+
+---
+
+### 2026-03-28 — Phase 7: Align Internal Validation Layer\*\*
+
+**source:** system_build
+**status:** done
+**closed_at:** 2026-03-28
+**closed_by:** Product Steward (truth_cleared_final_report — `canonical/governance/validation_authority.md` created (7 sections): Name, Scope, Validation as Terminal Authority (validation layer is final authority on implementation outcome; no upstream role may override, reverse, or reframe a validation result; Engineering does not self-validate; failed items route back through declared path — re-routing permitted, reclassifying the verdict prohibited), Support Layer Validation Boundary (support layer may not inject framing that reinterprets a result, may not route around QA Tester or RTK, may not reclassify blocked as executed without new validation cycle; receive-and-re-queue path permitted), Outcome Vocabulary Alignment (pass = executed, fail = blocked per bridge_packet_schema.md Section 4 vocabulary; no new status terms permitted), What Validation Authority Is Not (not a new layer, not a duplicate truth engine, not an additional step, not a runtime constraint, not a prohibition on re-submission), Authority (validation_layer_rules.md + governance_router.md + bridge_packet_schema.md — no self-citation); all claims grounded in pre-existing authority — terminal authority claim traces to governance_router.md role chain sequence and validation_layer_rules.md role definitions, support layer prohibitions trace to support_layer_rules.md Section 4 and chain architecture, outcome vocabulary traces to bridge_packet_schema.md Section 4 verbatim, RTK singularity traces to validation_layer_rules.md Section 3; no Python code; no existing files modified; no new directories; no new validation roles or steps; QA PASS on all ten checks; RTK truth_cleared_final_report confirmed all five claims grounded in external authority; all success criteria satisfied — runtime validation is final authority, no duplicate validation logic introduced, soft override path explicitly closed)
+**depends_on:** Phase 6 complete ✅
+
+**goal:**
+Ensure runtime validation remains authoritative and separate
+
+**tasks:**
+
+- confirm verifier role remains pass/fail only
+- ensure support layer does not override runtime validation
+- validate alignment with blocked/executed state model
+
+**success_criteria:**
+
+- runtime validation is final authority
+- no duplicate validation logic introduced
+
+**constraints:**
+
+- no modification to verifier behavior
+- no additional validation layers
+
+**owner:**
+Architecture / Runtime
+
+---
+
+### 2026-03-28 — Phase 8: Introduce MCP-Based Packet Transport (Optional)\*\*
+
+**source:** system_build
+**status:** pending
+**depends_on:** Phase 7 complete
+
+**goal:**
+Automate Bridge Packet transfer between systems
+
+**tasks:**
+
+- implement MCP-based transport for:
+  - packet submission
+  - result retrieval
+
+- ensure only structured packets are transmitted
+
+**success_criteria:**
+
+- packets move between systems without manual copy/paste
+- no free-form model-to-model interaction
+
+**constraints:**
+
+- no conversational bridging
+- maintain strict packet boundaries
+
+**owner:**
+Engineering / Integration
+
+---
+
 ### 2026-03-28 — Breadth test: confirm /client pipeline repeatable across second profile
 
 **status:** done
@@ -152,116 +411,4 @@
 
 **status:** done
 **closed_at:** 2026-03-27
-**closed_by:** Product Steward (truth_cleared_final_report — Architect placed `/trace` as a new developer slash command in `runtime_entrypoint_wired.py` mirroring `/runtime`/`/debug`/`/memory` pattern, deriving from `last_event_state` + `last_handoff_packet` only; Engineering: registered `/trace` in `command_registry.md` and `innerlight_schemas.md`, added `_render_trace()` with four structural sections (Ingress classification, Command routing outcome, Agent ownership, Delivery routing state), added to `EXECUTED_COMMANDS`, wired in `command_model_executor()`, updated `/help` output; `no_completed_turn` fallback when no prior turn exists; no new state collection, no new persistence, no private reasoning or raw dumps exposed; file restore of truncated `runtime_entrypoint_wired.py` was prerequisite blocker resolved before implementation; QA PASS on all nine checks; RTK truth_cleared_final_report; all four success criteria satisfied; all three constraints respected)
-
----
-
-### 2026-03-27 — Add memory retrieval layer and /memory command
-
-**source:** system_design
-**signal:** implementation
-**status:** done
-**closed_at:** 2026-03-27
-**closed_by:** Product Steward (truth_cleared_final_report — Architect recommended separate memory block injection in \_handle_general_conversation() after identity block, cap at 20 most recent events for /memory; Engineering added read_all() to memory_store.py, registered /memory in command_registry.md and innerlight_schemas.md, implemented \_render_memory() in runtime_entrypoint_wired.py wired into command_model_executor() and EXECUTED_COMMANDS, imported \_mem_read_all in both runtime_entrypoint_wired.py and host_router.py, injected [INNERLIGHT MEMORY CONTEXT] block in \_handle_general_conversation() after identity block additive only; QA PASS on all six checks; RTK truth_cleared_final_report; sync to MacBook required to activate)
-
----
-
-### 2026-03-27 — Persist memory_store across subprocess boundaries
-
-**source:** system_observation
-**signal:** implementation
-**status:** done
-**closed_at:** 2026-03-27
-**closed_by:** Product Steward (truth_cleared_final_report — root cause identified: MCP server spawns a fresh subprocess per command, in-memory \_store evaporates between calls; MCP ingress wiring was already correct; Engineering added json/os/Path imports, \_STORE_FILE path derived from INNERLIGHT_ROOT env var or file-relative fallback, \_load_store() at module init with malformed-line skip and exception safety, append() write-through to .jsonl with auto mkdir and non-fatal exception handling; host_router.py and runtime_entrypoint_wired.py untouched; QA PASS on all five checks; RTK truth_cleared_final_report; sync to MacBook required before verification via /runtime memory_events_recorded field)
-
----
-
-### 2026-03-27 — Wire memory activation into the runtime
-
-**source:** system_design
-**signal:** implementation
-**status:** done
-**closed_at:** 2026-03-27
-**closed_by:** Product Steward (truth_cleared_final_report — Architect identified \_finalize_route_state() as correct activation point and produced bounded Engineering recommendation; Engineering added \_maybe_record_memory_event() to host_router.py with selection rule enforcement, first-of-type guard via \_mem_count(), and schema-compliant event construction; \_mem_create_event/\_mem_append/\_mem_count imported from memory_store; call wired at end of \_finalize_route_state(); \_render_runtime() gains memory_events_recorded field via \_mem_count() import in runtime_entrypoint_wired.py; QA PASS on all five checks; RTK truth_cleared_final_report; no command routing or schema files modified; /verify passes unchanged)
-
----
-
-### 2026-03-27 — Work Item — Introduce Memory Layer (memory_event)
-
-**source:** system_design
-**signal:** structural_design
-**status:** done
-**closed_at:** 2026-03-27
-**closed_by:** Product Steward (already_satisfied — all four success criteria confirmed present: memory_event_schema.md exists at canonical/schemas/ with locked 5W1H field authority and explicit selection rule; field semantics documented and non-overlapping; runtime/memory/memory_store.py implements create_event() and append() with full schema validation; memory layer explicitly distinguished from signals, experiments, and handoff packets in both schema doc and store docstring; no implementation triggered)
-
----
-
-### 2026-03-27 — Load and inject canonical identity context into conversation turns
-
-status: done
-closed_at: 2026-03-27
-closed_by: Product Steward (truth_cleared_final_report — Engineering implemented identity_loader.py and **init**.py in runtime/identity/; HostRouter.**init**() loads all three canonical/identity/ files at startup and stores result in self.\_identity_context; \_handle_general_conversation() prepends [INNERLIGHT IDENTITY CONTEXT] block to every general turn; /runtime reports identity_context_loaded: true|false; \_handle_system_query() and \_handle_command_followup() untouched; QA PASS; RTK truth_cleared_final_report; no packaging required)
-
----
-
-### 2026-03-27 — Lock Core Identity and Behavioral Foundation
-
-status: done
-closed_at: 2026-03-27
-closed_by: Product Steward (Architect produced all three files at canonical/identity/: SOUL.md defines signal-first principle, talking stick rule, Truth Edge + Meaning Surface, and ORIN-BLADE pairing; IDENTITY.md defines Orin Blade name and identity expression; USER.md defines tone, constraint, and interaction style; no concept duplication across files; no conflicts; all three minimal and non-redundant; identity loader implementation confirmed active at runtime via downstream implementation ticket)
-
----
-
-### 2026-03-26 — Ingest Claude Handoff Spec into System
-
-status: done
-closed_at: 2026-03-26
-closed_by: Product Steward (ingestion already satisfied — SYSTEM_LAYERS.md formally declares InnerLight_Claude_Handoff.md at canonical path innerlight_v_next/InnerLight_Claude_Handoff.md with authority scope "source-of-truth for all implementation decisions")
-
----
-
-### 2026-03-26 — Implement Signal Runtime Engine
-
-status: done
-closed_at: 2026-03-26
-closed_by: Product Steward (end state already satisfied — runtime/signal/signal_engine.py implements the full Read → Clarify → Self-evaluate → Collapse → Archetype mapping → Response pipeline; closed via handoff_out_on_already_satisfied)
-
----
-
-### 2026-03-26 — Implement Home and Chat Surfaces
-
-status: done
-closed_at: 2026-03-27
-closed_by: Product Steward (end state already satisfied — closed via handoff_out_on_already_satisfied)
-
----
-
-### 2026-03-26 — Implement Agent Reveal and Management System
-
-status: done
-closed_at: 2026-03-27
-closed_by: Product Steward (end state already satisfied — closed via handoff_out_on_already_satisfied)
-
----
-
-### 2026-03-26 — Implement Sessions Timeline
-
-status: done
-closed_at: 2026-03-27
-closed_by: Product Steward (end state already satisfied — closed via handoff_out_on_already_satisfied)
-
----
-
-### 2026-03-26 — Implement Persistence Layer
-
-status: done
-closed_at: 2026-03-27
-closed_by: Product Steward (end state already satisfied — closed via handoff_out_on_already_satisfied)
-
----
-
-## Phase 5 — Provider registry and selection policy (all done)
-
-- Phase 5a: Provider registry — done 2026-03-26
-- Phase 5b: Selection policy — done 2026-03-26
-- Phase 5c: model_host becomes der
+**closed_by:** Product Steward (truth_cleared_final_report — Architect placed `/trace` as a new developer slash command in `runtime_entrypoint_wired.py` mirroring `/runtime`/`/debug`/`/memory` pattern, deriving from `last_event_state` + `last_handoff_packet` only; Engineering: registered `/trace` in `command_registry.md` and `innerlight_schemas.md`, added `_render_trace()` with four structural sections (Ingress classification, Command routing outcome, Agent ownership, Delivery routing state), added to `EXECUTED_COMMANDS`, wired in `command_model_executor()`, updated `/help` output; `no_completed_turn` fallback when no prior turn exists; no new state collection, no new persistence, no private reasoning or raw dumps exposed; file restore of truncated `runtime_entrypoint_wired.py` was prerequisite blocker resolved before implementation; QA PASS on all nine checks; RTK truth_cleared_final_report; all four success criteria satisfied; all three constraints respected)
