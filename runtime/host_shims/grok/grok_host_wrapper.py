@@ -22,7 +22,7 @@ from .response_guard import finalize_assistant_output
 
 def process_user_turn(
     user_text: str,
-    normal_conversation_handler: Callable[[str], str],
+    normal_conversation_handler: Callable[[str], str] | None = None,
     *,
     suppress_startup_ack: bool = False,
 ) -> str:
@@ -35,7 +35,9 @@ def process_user_turn(
     The TurnResult.mode field determines whether the turn was a command.
 
     Command turns are returned directly through the response guard.
-    Non-command turns are handed off to Grok's conversation handler.
+    Non-command turns are handed off to Grok's conversation handler if
+    one is provided; otherwise a blocked response is returned, since the
+    MCP surface is command-only and no conversational handler is injected.
 
     All output is finalized through response_guard before returning.
     """
@@ -48,7 +50,17 @@ def process_user_turn(
             suppress_startup_ack=suppress_startup_ack,
         )
 
-    raw_output = normal_conversation_handler(user_text)
+    if normal_conversation_handler is None:
+        raw_output = (
+            "command: system\n"
+            "status: blocked\n"
+            "reason: no_conversation_handler\n"
+            "detail: non-command input received on a command-only surface; "
+            "provide a normal_conversation_handler to enable conversational turns"
+        )
+    else:
+        raw_output = normal_conversation_handler(user_text)
+
     return finalize_assistant_output(
         raw_output,
         suppress_startup_ack=suppress_startup_ack,
