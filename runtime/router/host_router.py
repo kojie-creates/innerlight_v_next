@@ -328,6 +328,36 @@ class HostRouter:
         ).strip()
         resolved_provider = resolve_provider(mediation_ctx.turn_class, deployment_default)
 
+        # Capability gate — enforce provider capability boundaries before dispatch.
+        # Skips when:
+        #   - required_capabilities is empty (no requirement declared for this turn class)
+        #   - resolved_provider is "host_unspecified" (documented fallback, not a failure)
+        # Fires when a real provider is resolved but lacks a declared required capability.
+        _cap_gate_result = None
+        if policy.required_capabilities and resolved_provider != "host_unspecified":
+            from ..providers.capability_gate import check_all_capabilities
+            _cap_gate_result = check_all_capabilities(
+                resolved_provider, policy.required_capabilities
+            )
+            if not _cap_gate_result.allowed:
+                self._record_event(
+                    "router.provider_capability_gate_blocked",
+                    turn_class=mediation_ctx.turn_class,
+                    provider=resolved_provider,
+                    reason=_cap_gate_result.reason,
+                )
+                return RouteResult(
+                    mode="conversation",
+                    response_text=self._format_blocked(
+                        "", "provider_capability_gate"
+                    ),
+                    payload={
+                        "status": "blocked",
+                        "reason": _cap_gate_result.reason,
+                        "blocked_stage": "provider_capability_gate",
+                    },
+                )
+
         mediation_summary: JSONDict = {
             "mediated": True,
             "turn_class": mediation_ctx.turn_class,
@@ -338,6 +368,11 @@ class HostRouter:
             "model_required": policy.model_required,
             "preferred_provider": policy.preferred_provider,  # None = defer to default
             "resolved_provider": resolved_provider,
+            # Capability gate result — None when skipped, GatingResult when evaluated
+            "capability_gate": (
+                {"allowed": _cap_gate_result.allowed, "tier": _cap_gate_result.tier}
+                if _cap_gate_result else {"allowed": True, "tier": "skipped"}
+            ),
         }
 
         # Decision policy — explicit routing based on turn_class.

@@ -92,10 +92,14 @@ _POLICY: dict[str, SelectionPolicy] = {
 
     # General conversation always requires model invocation.
     # No specific provider preference — defer to deployment default.
+    # Requires host_wrapper capability: general conversation needs a live model
+    # adapter (host shim). Providers without host_wrapper cannot handle this turn class.
+    # Gate skips for host_unspecified (documented fallback mode, not a capability failure).
     "general_conversation": SelectionPolicy(
         turn_class="general_conversation",
         model_required=True,
         preferred_provider=None,
+        required_capabilities=frozenset({"host_wrapper"}),
     ),
 }
 
