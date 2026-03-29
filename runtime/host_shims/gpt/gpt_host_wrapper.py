@@ -4,8 +4,8 @@ from __future__ import annotations
 Thin GPT host ingress wrapper for InnerLight.
 
 Purpose:
-- enforce the command boundary before normal GPT conversation flow
-- route slash-first input through runtime_entrypoint_wired.handle_user_turn(...)
+- route all input through the shared entrypoint (handle_user_turn_structured)
+- command detection and registry validation happen inside the shared surface
 - return command payloads directly with no conversational bleed
 - complete GPT-local runtime append and native artifact handoff
 """
@@ -100,15 +100,9 @@ def process_user_turn(
     *,
     artifact_handoff_handler: Callable[[Path], bool] | None = None,
 ) -> str:
-    # Host-layer ingress enforcement.
-    # Leading slash input must enter through the wired entrypoint boundary.
-    # Non-command input is routed through the conversation path only
-    # and is never answered through conversational simulation of commands.
-    if not user_input.lstrip().startswith("/"):
-        route_result = router.route(user_input)
-        return route_result.response_text or ""
-
-    # Structured routing — no regex command detection needed.
+    # All input enters through the shared entrypoint boundary.
+    # Slash-prefix detection and command registry validation happen inside
+    # handle_user_turn_structured() — no per-host prefix guard needed here.
     # The shared entrypoint returns a TurnResult with routing metadata.
     # Do not let the shared entrypoint finalize GPT-native handoff.
     result: TurnResult = handle_user_turn_structured(

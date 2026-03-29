@@ -3,15 +3,15 @@
 Thin Grok host wrapper for InnerLight.
 
 Responsibilities:
-- enforce command ingress before normal conversation
-- route slash-first turns into runtime_entrypoint_wired
-- pass all returned assistant output through the Grok-specific response guard
+- route all input through the shared entrypoint (handle_user_turn_structured)
+- command detection and registry validation happen inside the shared surface
+- pass command output directly through the Grok-specific response guard
+- delegate non-command turns to the Grok-native conversation handler
 - keep ingress and egress separated cleanly
 """
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Callable
 
 from ...entry.runtime_entrypoint_wired import (
@@ -19,30 +19,6 @@ from ...entry.runtime_entrypoint_wired import (
     TurnResult,
 )
 from .response_guard import finalize_assistant_output
-
-RUNTIME_ROOT = Path(__file__).resolve().parents[3]
-
-
-def _runtime_files_present() -> bool:
-    """
-    Check that the three required runtime files exist relative to RUNTIME_ROOT.
-
-    RUNTIME_ROOT is resolved via Path(__file__).resolve().parents[3], which
-    walks three levels up from this file (grok/ -> host_shims/ -> runtime/ ->
-    project root), placing RUNTIME_ROOT at the innerlight_v_next project root.
-
-    Required paths checked:
-      - runtime/entry/runtime_entrypoint_wired.py
-      - runtime/router/host_router.py
-      - canonical/commands/command_registry.md
-    """
-    required = (
-        RUNTIME_ROOT / "runtime" / "entry" / "runtime_entrypoint_wired.py",
-        RUNTIME_ROOT / "runtime" / "router" / "host_router.py",
-        RUNTIME_ROOT / "canonical" / "commands" / "command_registry.md",
-    )
-    return all(path.exists() for path in required)
-
 
 def process_user_turn(
     user_text: str,
@@ -53,16 +29,20 @@ def process_user_turn(
     """
     Host-owned user-turn boundary.
 
-    Command detection is delegated to the shared runtime via
-    handle_user_turn_structured(). The structured TurnResult determines
-    whether the input was routed as a command or conversation — no
-    host-side regex or prefix checking needed.
+    All input enters through the shared entrypoint boundary.
+    Slash-prefix detection and command registry validation happen inside
+    handle_user_turn_structured() — no per-host prefix guard needed here.
+    The TurnResult.mode field determines whether the turn was a command.
+
+    Command turns are returned directly through the response guard.
+    Non-command turns are handed off to Grok's conversation handler.
 
     All output is finalized through response_guard before returning.
     """
 
-    if _runtime_files_present() and (user_text or "").lstrip().startswith("/"):
-        result: TurnResult = handle_user_turn_structured(user_text)
+    result: TurnResult = handle_user_turn_structured(user_text or "")
+
+    if result.mode == "command":
         return finalize_assistant_output(
             result.output,
             suppress_startup_ack=suppress_startup_ack,

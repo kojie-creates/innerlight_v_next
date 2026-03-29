@@ -125,6 +125,11 @@ class HostRouter:
         self.route_log: list[JSONDict] = []
         self.last_handoff_packet: JSONDict = {}
 
+        # Execution lock — command_router.md section 11.
+        # Set to True for the duration of _route_command() execution.
+        # Prevents mid-execution fallback to conversation routing.
+        self._command_mode_active: bool = False
+
         # Load canonical identity context once at init.
         # Stored here so _handle_general_conversation() can prepend it each turn.
         from ..identity.identity_loader import load_identity_context
@@ -216,12 +221,55 @@ class HostRouter:
             token=command_token,
             classification_result=boundary_mode,
         )
-        result = self._route_command(
-            raw_input=raw_input,
-            stripped=stripped,
-            first_token=command_token,
-            args_text=args_text,
-        )
+        # Execution lock — command_router.md section 11.
+        # Lock is held for the entire duration of _route_command().
+        # Any attempt to invoke _route_conversation() while locked is a
+        # protocol violation and will return status: blocked.
+        self._command_mode_active = True
+        try:
+            result = self._route_command(
+                raw_input=raw_input,
+                stripped=stripped,
+                first_token=command_token,
+                args_text=args_text,
+            )
+            # Post-execution mode assertion — command_router.md section 11.
+            # _route_command() must always produce mode="command".
+            # If it does not, surface this as an explicit execution lock violation
+            # rather than silently allowing a non-command result to propagate.
+            if result.mode != "command":
+                _observed_mode = result.mode  # capture before reassignment
+                result = RouteResult(
+                    mode="command",
+                    response_text=self._format_blocked(
+                        command_token, "execution_lock_violation"
+                    ),
+                    payload={
+                        "command": command_token,
+                        "status": "blocked",
+                        "reason": "execution_lock_violation",
+                        "blocked_stage": "execution_lock",
+                    },
+                )
+                self._finalize_route_state(
+                    input_type="command",
+                    first_token=command_token,
+                    command_name=command_token,
+                    command_category="unknown",
+                    mode="command",
+                    target_slug="",
+                    validation_status="lock_violation",
+                    execution_status="blocked",
+                    blocked_stage="execution_lock",
+                    host_probe_results={},
+                )
+                self._record_event(
+                    "router.execution_lock_violation",
+                    command=command_token,
+                    observed_mode=_observed_mode,
+                )
+        finally:
+            self._command_mode_active = False
         self._record_event(
             "router.command_completed",
             command=command_token,
@@ -231,6 +279,27 @@ class HostRouter:
         return result
 
     def _route_conversation(self, raw_input: str) -> RouteResult:
+        # Execution lock guard — command_router.md section 11.
+        # Conversation routing must never be invoked while command execution is active.
+        # If this guard fires, it means a code path inside _route_command() attempted
+        # to re-enter conversation routing — a protocol violation.
+        if self._command_mode_active:
+            self._record_event(
+                "router.execution_lock_violation",
+                reason="conversation_routing_attempted_during_command_execution",
+            )
+            return RouteResult(
+                mode="command",
+                response_text=self._format_blocked(
+                    "", "execution_lock_violation"
+                ),
+                payload={
+                    "status": "blocked",
+                    "reason": "execution_lock_violation — conversation routing attempted during command execution",
+                    "blocked_stage": "execution_lock",
+                },
+            )
+
         from .conversation_mediator import (
             ConversationMediator,
             TURN_CLASS_COMMAND_FOLLOWUP,
@@ -1817,3 +1886,4 @@ if __name__ == "__main__":
     parser.add_argument("input", help="Raw user input")
     args = parser.parse_args()
     print(handle_user_turn(args.input), end="")
+                                                 

@@ -7,7 +7,9 @@
 ### WQ-005 · 2026-03-29 — Command Routing / Unify Pre-Model Entry
 
 **source:** maturity_map_audit (Command Routing row — Runtime: partial, Authority: missing)
-**status:** open
+**status:** closed
+**closed:** 2026-03-29
+**resolution:** truth-cleared — per-host prefix guards removed from GPT and Grok wrappers; all hosts now enter through handle_user_turn_structured()
 **signal:** implementation
 **priority:** P1
 **phase:** 1 of 2
@@ -36,7 +38,9 @@
 ### WQ-006 · 2026-03-29 — Command Routing / Enforce Router Authority
 
 **source:** maturity_map_audit (Command Routing row — Authority: missing)
-**status:** open
+**status:** closed
+**closed:** 2026-03-29
+**resolution:** truth-cleared — execution lock (`_command_mode_active` + try/finally) and no-fallback guard added to `host_router.py` per command_router.md section 11
 **signal:** implementation
 **priority:** P1
 **phase:** 2 of 2 (requires WQ-005)
@@ -63,7 +67,9 @@
 ### WQ-012 · 2026-03-29 — Memory System / Implement Retrieval Layer
 
 **source:** maturity_map_audit (Memory System row — Runtime: partial, Authority: missing)
-**status:** open
+**status:** closed
+**closed:** 2026-03-29
+**resolution:** truth-cleared — retrieval layer added via `memory_retrieval.py`; `query()` supports `who`, `where`, `how`, `when` range; `get_all_events()` added to `memory_store.py`; write path (`append()`, `count()`, `read_all()`) unchanged
 **signal:** implementation
 **priority:** P1
 **phase:** 1 of 2
@@ -90,7 +96,9 @@
 ### WQ-013 · 2026-03-29 — Memory System / Enforce Query and Access Boundaries
 
 **source:** maturity_map_audit (Memory System row — Authority: missing)
-**status:** open
+**status:** closed
+**closed:** 2026-03-29
+**resolution:** truth-cleared — access control layer added via `memory_access.py`; `bounded_query()` hard-caps retrieval at `TIER_2_INJECTION_CAP = 20`; cap is non-bypassable by callers; authority sourced from `memory_tier_definitions.md`
 **signal:** implementation
 **priority:** P1
 **phase:** 2 of 2 (requires WQ-012)

@@ -120,6 +120,19 @@ def read_all(n: int = 20) -> list[dict[str, Any]]:
     return list(reversed(_store[-n:]))
 
 
+def get_all_events() -> list[dict[str, Any]]:
+    """
+    Return all memory events in chronological order (oldest first).
+
+    Intended for use by the retrieval layer only. Does not apply any limit.
+    Do not use this as a replacement for read_all() in injection contexts.
+
+    Returns:
+        A shallow copy of the full _store list in insertion (chronological) order.
+    """
+    return list(_store)
+
+
 def create_event(
     *,
     what: str,

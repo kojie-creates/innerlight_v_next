@@ -29,6 +29,7 @@ from ..state.runtime_bootstrap import ensure_runtime_dirs
 from ..router.host_router import HostRouter, CommandContext
 from ..resolution.profile_resolver import profile_resolver
 from .execution_proof import run_execution_proof
+from .hook_dispatcher import fire_pre_model_hook, fire_post_turn_hook
 from ..memory.memory_store import count as _mem_count, read_all as _mem_read_all
 
 @dataclass
@@ -1276,6 +1277,20 @@ def handle_user_turn_structured(
 
     The textual output is identical to what handle_user_turn() produces.
     """
+    # Turn ID: generated once per structured turn, shared across pre and post hooks.
+    # Enables WQ-015 closure logic to correlate pre_model and post_turn results by turn.
+    # Format: YYYYMMDDTHHMMSSZ — consistent with execution_proof session ID format.
+    from datetime import datetime, timezone as _tz
+    _turn_id = datetime.now(_tz.utc).strftime("%Y%m%dT%H%M%SZ")
+
+    # Pre-model lifecycle hook — fires before execution begins.
+    fire_pre_model_hook(
+        state_root=STATE_ROOT,
+        router=router,
+        raw_user_input=raw_user_input,
+        turn_id=_turn_id,
+    )
+
     output = handle_user_turn(
         raw_user_input,
         suppress_startup_ack=suppress_startup_ack,
@@ -1296,6 +1311,19 @@ def handle_user_turn_structured(
         and execution_status in {"complete", ""}
     )
     requires_artifact_handoff = command_name == "/client"
+
+    # Post-turn lifecycle hook — fires after TurnResult is assembled.
+    fire_post_turn_hook(
+        state_root=STATE_ROOT,
+        router=router,
+        output=output,
+        command_name=command_name,
+        execution_status=execution_status,
+        mode=mode,
+        blocked_stage=blocked_stage,
+        target_slug=target_slug,
+        turn_id=_turn_id,
+    )
 
     return TurnResult(
         output=output,
