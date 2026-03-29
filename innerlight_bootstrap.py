@@ -113,7 +113,7 @@ def main() -> int:
     parser.add_argument(
         "--host",
         default=None,
-        help='Host shim to use: "gpt" or "grok". Overrides INNERLIGHT_HOST env var.',
+        help='Host shim to use: "claude", "gpt", or "grok". Overrides INNERLIGHT_HOST env var.',
     )
     args = parser.parse_args()
 

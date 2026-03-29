@@ -149,6 +149,7 @@ def process_user_turn(
         output = finalize_client_handoff(
             output,
             artifact_handoff_handler=handler,
+            delivery_mode=delivery_mode,
         )
 
     return output

@@ -4,6 +4,51 @@
 
 ---
 
+### 2026-03-29 — Align GPT host path to Claude parity and audit host selection default
+
+**source:** system_observation
+**status:** open
+**goal:** Ensure GPT reaches the same seamless end-to-end behavior as Claude across profile ingress, save, `/client` execution, packaging, and artifact handoff; confirm host selection is explicit and intentional rather than silently biased by the current default `innerlight_host = "claude"`.
+
+**tasks:**
+- review all host selection paths where `innerlight_host` is set, inferred, defaulted, or overridden
+- audit all code paths for hardcoded or implicit `"claude"` assumptions
+- verify GPT adapter resolution matches Claude-path behavior where architecture is shared
+- confirm GPT uses the same closed-loop profile ingress path now that MCP-side profile writing removed the manual bridge
+- validate GPT host wrapper behavior against the locked shared-runtime vs host-layer truth model
+- check `/runtime`, `/verify`, `/debug`, and `/client` routing under GPT host selection
+- verify packaging, delivery confirmation, and artifact handoff promotion behave correctly when GPT is selected
+- confirm GPT runpack and canonical declarations still fully support the intended host path
+
+**files_to_review:**
+- `runtime/router/host_router.py`
+- `runtime/entry/runtime_entrypoint_wired.py`
+- `innerlight_mcp.py`
+- `canonical/schemas/host_capability_contract.md`
+- `canonical/schemas/packaging_readiness_states.md`
+- `canonical/schemas/artifact_lifecycle.md`
+- `canonical/schemas/bridge_packet_schema.md`
+- `canonical/schemas/runtime_terminology.md`
+- `distributions/manifests/gpt_runpack_v1.md`
+- `work_queue.md`
+
+**success_criteria:**
+- GPT completes the same end-to-end flow as Claude with no manual assist
+- no hidden Claude-specific dependency remains in the GPT path
+- host selection is explicit, stable, and intentional
+- shared runtime truth remains host-neutral
+- host-layer promotion of artifact handoff occurs only after real user-visible delivery confirmation
+
+**constraints:**
+- do not modify command registry
+- no new public commands
+- preserve locked shared-runtime vs host-layer truth model
+- no architecture expansion beyond host selection and parity alignment
+
+**owner:** Architecture / Runtime Integration
+
+---
+
 ### 2026-03-29 — Template bleed: domain framework sections in ProfessionOS hardcoded to AI/founder archetype
 
 **source:** live_output_gap
