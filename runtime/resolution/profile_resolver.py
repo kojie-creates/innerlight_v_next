@@ -187,50 +187,43 @@ def _build_profession_markdown(slug: str, payload: dict[str, Any]) -> str:
     source_excerpt = payload.get("source_excerpt", "")
     signal_phrases: list[str] = payload.get("signal_phrases", [])
 
-    role_classification = "Founder-builder working at the intersection of AI infrastructure, governance, and high-stakes operational assurance."
-    operating_energies = "Primary energies: builder, steward, protector. The work carries strong enforcement conviction, system rigor, and accountability pressure."
-    strategic_orientation = "The system should position itself as a control layer that helps serious operators contain model behavior, preserve auditability, and establish trust with regulators, buyers, and implementation partners."
-    content_genome = "The strongest narrative threads are accountability, hard-boundary enforcement, forensic traceability, regulator-readiness, and practical infrastructure credibility."
-    profession_os = f"{display_name}'s operating system should translate deep technical conviction into a clear external story. The main work is to preserve architectural seriousness while making the system legible to {target_audience}."
-    implementation_priorities = (
-        "1. Clarify market-facing language without softening the hard-boundary promise.\n"
-        "2. Show how the runtime reduces risk in regulated or high-consequence settings.\n"
-        "3. Build proof assets that translate internal complexity into external confidence.\n"
-        "4. Keep governance, traceability, and system integrity visible across all materials."
-    )
+    role_classification = payload.get("role_classification")
+    operating_energies = payload.get("operating_energies")
+    strategic_orientation = payload.get("strategic_orientation")
+    content_genome = payload.get("content_genome")
+    agent_ecosystem = payload.get("agent_ecosystem")
+    methods_of_adoption = payload.get("methods_of_adoption")
+    implementation_priorities = payload.get("implementation_priorities")
+
+    profession_os = f"{display_name}'s operating system should make the depth of this work legible to {target_audience}. The goal is {desired_outcome}."
     system_signature = f"Primary use case: {primary_use_case}. Desired outcome: {desired_outcome}. Core pressure: {friction}."
-    agent_ecosystem = (
-        "01. The System Architect — Weaver\n"
-        "Builds clear structures, product narratives, and implementation blueprints.\n\n"
-        "02. The Opportunity Scout — Mystic\n"
-        "Identifies adoption openings, market timing, and partnership pathways.\n\n"
-        "03. The Production Stabilizer — Steward of Process\n"
-        "Holds the workflow, release discipline, and decision continuity.\n\n"
-        "04. The Distribution Amplifier — Teacher\n"
-        "Translates the system into language that serious buyers and collaborators can grasp.\n\n"
-        "05. The Identity Guardian — Protector\n"
-        "Prevents message drift and protects the integrity of the runtime's positioning.\n\n"
-        "06. The Sovereign — Sovereign\n"
-        "Supports conviction, timing, and internal decision clarity under pressure.\n\n"
-        "07. The Technical Systems Engineer — Steward of Systems\n"
-        "Maintains infrastructure reliability, execution hygiene, and system continuity."
-    )
 
     parts = [
         "# InnerLight Profession Operating System",
         f"Prepared for {display_name}.",
-        f"## Identity\n{display_name} is building a serious operating layer for high-stakes AI systems.",
+        f"## Identity\n{display_name}: {primary_use_case}",
         f"## Signal Analysis\n{summary}",
-        f"## Role Classification\n{role_classification}",
-        f"## Operating Energies\n{operating_energies}",
-        f"## Strategic Orientation\n{strategic_orientation}",
-        f"## Content Genome\n{content_genome}",
-        f"## Profession Operating System\n{profession_os}\n\nProfile context: {profile_context}",
-        f"## AI Agent Ecosystem\n{agent_ecosystem}",
-        "## Methods of Industry Adoption\nBuild proof assets, adoption narratives, and system demonstrations that translate internal rigor into external trust and practical implementation pathways.",
-        f"## Implementation Priorities\n{implementation_priorities}",
-        f"## System Signature\n{system_signature}",
     ]
+
+    if role_classification:
+        parts.append(f"## Role Classification\n{role_classification}")
+    if operating_energies:
+        parts.append(f"## Operating Energies\n{operating_energies}")
+    if strategic_orientation:
+        parts.append(f"## Strategic Orientation\n{strategic_orientation}")
+    if content_genome:
+        parts.append(f"## Content Genome\n{content_genome}")
+
+    parts.append(f"## Profession Operating System\n{profession_os}\n\nProfile context: {profile_context}")
+
+    if agent_ecosystem:
+        parts.append(f"## AI Agent Ecosystem\n{agent_ecosystem}")
+    if methods_of_adoption:
+        parts.append(f"## Methods of Industry Adoption\n{methods_of_adoption}")
+    if implementation_priorities:
+        parts.append(f"## Implementation Priorities\n{implementation_priorities}")
+
+    parts.append(f"## System Signature\n{system_signature}")
 
     if signal_phrases:
         parts.append(_format_signal_phrases_block(signal_phrases))
@@ -269,9 +262,7 @@ def _build_reflection_markdown(slug: str, payload: dict[str, Any]) -> str:
         f"Prepared for {display_name}.\n\n"
         f"## What the signal says\n{summary}\n\n"
         "## Present tension\n"
-        f"The clearest pressure right now is {friction}. The work is not only technical. It is translational. The system already carries seriousness and structure; the challenge is helping other people understand why that seriousness matters.\n\n"
-        "## Why it matters\n"
-        "When a builder has already done the hard architectural work, the next risk is invisibility or misreading. If the framing stays too internal, the value can remain legible only to the person closest to the system. That creates drag around adoption, partnership, and trust.\n\n"
+        f"The clearest pressure right now is {friction}.\n\n"
         "## What wants to move\n"
         f"The next movement is toward clearer external articulation without compromising system integrity. The goal is {desired_outcome}.\n\n"
         f"## Grounding note\n{reflection}\n\n"

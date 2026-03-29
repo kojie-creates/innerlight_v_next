@@ -4,6 +4,16 @@
 
 ---
 
+### 2026-03-29 — Template bleed: domain framework sections in ProfessionOS hardcoded to AI/founder archetype
+
+**source:** live_output_gap
+**status:** done
+**closed_at:** 2026-03-29
+**closed_by:** Product Steward (truth_cleared_final_report — batch test (laurie-snyder, diana-montanez) confirmed template bleed across Identity, Role Classification, Operating Energies, Strategic Orientation, Content Genome, AI Agent Ecosystem, Implementation Priorities, and Methods of Industry Adoption sections; routed through full role chain: Product Steward (structural_design) → Architect → Engineering → QA → RTK; Architect constraints: Identity derives from `{display_name}: {primary_use_case}`, all seven framework sections read from `payload.get()` with `None` fallback and conditionally included only when truthy, Profession OS text domain-neutral, "Why it matters" reflection section removed, Present tension trimmed to friction only; Engineering implemented in `runtime/resolution/profile_resolver.py` only — `_build_profession_markdown()` and `_build_reflection_markdown()` — no adjacent files modified; QA PASS on all nine checks: no drift into smarter defaults, no hidden expansion, no new assumptions; RTK truth_cleared_final_report: all execution and delivery claims supported by file evidence; system now speaks only where it has signal — sparse profiles stay sparse, domain-true profiles stay domain-true, no profile inherits another's narrative)
+**depends_on:** Signal Fidelity complete ✅
+
+---
+
 ### 2026-03-29 — Runpack manifest alignment: declare governance files from Phases 2–8
 
 **source:** system_observation
