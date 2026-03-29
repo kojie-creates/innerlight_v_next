@@ -61,6 +61,18 @@ def _load_runtime_handler(host: str | None = None) -> tuple[Callable[[str], str]
 
         return process_user_turn, "grok_host_wrapper.process_user_turn"
 
+    if resolved_host == "claude":
+        os.environ["INNERLIGHT_HOST"] = "claude"
+        try:
+            from runtime.host_shims.claude.claude_host_wrapper import process_user_turn
+
+            return process_user_turn, "claude_host_wrapper.process_user_turn"
+        except Exception:
+            return (
+                lambda user_input: handle_user_turn(user_input, model_host="claude"),
+                "runtime_entrypoint_wired.handle_user_turn",
+            )
+
     if resolved_host == "gpt" or not resolved_host:
         os.environ["INNERLIGHT_HOST"] = "gpt"
         try:
