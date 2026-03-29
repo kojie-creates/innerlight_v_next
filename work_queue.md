@@ -231,11 +231,13 @@ Architecture / Runtime
 
 ---
 
-### 2026-03-28 — Phase 8: Introduce MCP-Based Packet Transport (Optional)\*\*
+### 2026-03-28 — Phase 8: Introduce MCP-Based Packet Transport\*\*
 
 **source:** system_build
-**status:** pending
-**depends_on:** Phase 7 complete
+**status:** done
+**closed_at:** 2026-03-28
+**closed_by:** Product Steward (truth_cleared_final_report — `canonical/governance/transport_boundary.md` created (8 sections): Name, Scope, What the Transport Automates (packet submission and result retrieval only; bounded to bridge_packet_schema.md field contract; only permitted transformation is artifact handoff upgrade per schema Section 5), What the Transport Excludes (Judgment, Framing, Validation, Conversational bridging, Hidden state accumulation, Governance decisions — all six exclusions defined with grounded rationale), Bulk-Case Readiness Criteria (stateless per call, no cross-call accumulation, clean packet per invocation, no shared execution state, bounded output per call — all derivable from existing bridge_packet_schema.md + context_discipline.md without new mechanisms), Optimization Boundary (permitted: latency/reliability/delivery confirmation improvements; prohibited: content interpretation, persistent state, second transport path, model-to-model communication, schema expansion, governance at transport edge; closure rule: out-of-boundary work requires new work item through full role chain), What Transport Boundary Is Not (not a routing layer, not a governance engine at edge, not a new MCP tool, not a memory mechanism, not a schema change), Authority (bridge_packet_schema.md + governance_router.md + validation_authority.md + context_discipline.md — no self-citation); all five RTK claims grounded in pre-existing authority — transport automation claim traces to bridge_packet_schema.md field contract, validation exclusion traces to validation_authority.md Section 3, bulk-case readiness traces to bridge_packet_schema.md + context_discipline.md, role chain routing rule traces to governance_router.md Section 7, transport-outside-chain claim traces to governance_router.md role list; no Python code; no existing files modified; no new directories; no new MCP tools; QA PASS on all ten checks; RTK truth_cleared_final_report; Orin's four guardrails confirmed held: no conversational bridging, no hidden state, no governance at transport edge, no free-form model-to-model interaction; roadmap closed on purpose)
+**depends_on:** Phase 7 complete ✅
 
 **goal:**
 Automate Bridge Packet transfer between systems
