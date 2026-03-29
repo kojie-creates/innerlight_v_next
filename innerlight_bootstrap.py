@@ -51,7 +51,9 @@ def _load_runtime_handler(host: str | None = None) -> tuple[Callable[[str], str]
     Fallback:
     - wired runtime entrypoint directly
     """
-    resolved_host = (host or os.environ.get("INNERLIGHT_HOST", "")).strip().lower()
+    resolved_host = (
+        host or os.environ.get("INNERLIGHT_HOST", "")
+    ).strip().lower() or "host_unspecified"
 
     from runtime.entry.runtime_entrypoint_wired import handle_user_turn
 
@@ -73,7 +75,7 @@ def _load_runtime_handler(host: str | None = None) -> tuple[Callable[[str], str]
                 "runtime_entrypoint_wired.handle_user_turn",
             )
 
-    if resolved_host == "gpt" or not resolved_host:
+    if resolved_host == "gpt":
         os.environ["INNERLIGHT_HOST"] = "gpt"
         try:
             from runtime.host_shims.gpt.gpt_host_wrapper import process_user_turn
@@ -140,5 +142,4 @@ def main() -> int:
         return 2
 
 
-if __name__ == "__main__":
-    raise SystemExit(main())
+if __name__ == "__ma
