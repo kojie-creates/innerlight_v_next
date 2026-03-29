@@ -4,6 +4,302 @@
 
 ---
 
+### WQ-005 · 2026-03-29 — Command Routing / Unify Pre-Model Entry
+
+**source:** maturity_map_audit (Command Routing row — Runtime: partial, Authority: missing)
+**status:** open
+**signal:** implementation
+**priority:** P1
+**phase:** 1 of 2
+**owner:** Engineering
+**supporting_roles:** Architect, QA
+**goal:**
+- Centralize routing into one pre-model entry path used by all hosts
+**success_criteria:**
+- All command-bearing requests traverse the same routing surface before any host/model execution
+- Slash-prefix dispatch is handled by a single canonical router, not per-host wrapper logic
+- Command registry is validated before model interpretation begins
+**target_files:**
+- `runtime/entry/runtime_entrypoint_wired.py`
+- `runtime/host_shims/claude/claude_host_wrapper.py`
+- `runtime/host_shims/gpt/gpt_host_wrapper.py`
+- `runtime/host_shims/grok/grok_host_wrapper.py`
+- `canonical/router/command_router.md` (spec reference)
+- `canonical/commands/command_registry.md` (registry reference)
+**constraints:**
+- Do not break existing host wrapper command detection until unified path is proven
+- Preserve all existing command behavior
+- Spec in `command_router.md` is the design authority
+
+---
+
+### WQ-006 · 2026-03-29 — Command Routing / Enforce Router Authority
+
+**source:** maturity_map_audit (Command Routing row — Authority: missing)
+**status:** open
+**signal:** implementation
+**priority:** P1
+**phase:** 2 of 2 (requires WQ-005)
+**owner:** Engineering
+**supporting_roles:** QA, Runtime Truth Keeper
+**goal:**
+- Make router validation authoritative — invalid commands, mode drift, and registry misses are blocked pre-model
+**success_criteria:**
+- Invalid commands return `invalid_command` status before reaching model
+- Once command mode is entered, no conversational fallback is permitted
+- Registry misses produce explicit rejection, not silent fallthrough
+- Mode-lock enforcement prevents mid-execution reinterpretation
+**target_files:**
+- Unified router module (created in WQ-005)
+- `canonical/commands/command_registry.md` (validation source)
+- Mode-state / runtime state guard
+- Error / blocked-stage response logic
+**constraints:**
+- Depends on WQ-005 completion
+- Authority enforcement must match the 23-section spec in `command_router.md`
+
+---
+
+### WQ-012 · 2026-03-29 — Memory System / Implement Retrieval Layer
+
+**source:** maturity_map_audit (Memory System row — Runtime: partial, Authority: missing)
+**status:** open
+**signal:** implementation
+**priority:** P1
+**phase:** 1 of 2
+**owner:** Engineering
+**supporting_roles:** Architect
+**goal:**
+- Add semantic/query retrieval to existing memory write path
+**success_criteria:**
+- Memory events can be queried by supported dimensions (`who`, `where`, `how`, `when` range)
+- Retrieval returns results predictably and consistently
+- Existing write path (`append()`, `count()`, `read_all()`) is unchanged
+**target_files:**
+- `runtime/memory/memory_store.py`
+- `canonical/schemas/memory_event_schema.md` (schema reference)
+- `canonical/schemas/memory_tier_definitions.md` (tier reference)
+- New: retrieval API / query module
+**constraints:**
+- Append-only store must remain append-only
+- Do not modify memory event schema
+- Retrieval is additive, not a replacement for `read_all()`
+
+---
+
+### WQ-013 · 2026-03-29 — Memory System / Enforce Query and Access Boundaries
+
+**source:** maturity_map_audit (Memory System row — Authority: missing)
+**status:** open
+**signal:** implementation
+**priority:** P1
+**phase:** 2 of 2 (requires WQ-012)
+**owner:** Engineering
+**supporting_roles:** QA, Runtime Truth Keeper
+**goal:**
+- Govern what memory can be retrieved and when
+**success_criteria:**
+- Retrieval follows defined access rules, filters, and injection boundaries
+- Kernel injection boundary (Tier 2, capped at 20 events) is not bypassed by retrieval
+- Query results respect defined access constraints
+**target_files:**
+- Retrieval module (created in WQ-012)
+- `canonical/schemas/memory_tier_definitions.md` (boundary reference)
+- Access control / permissions layer (new)
+- Kernel injection boundary module
+**constraints:**
+- Depends on WQ-012 completion
+- Must not expand Tier 2 injection cap without explicit governance change
+
+---
+
+### WQ-015 · 2026-03-29 — Execution / Verification / Automate Evidence-Gated Closure
+
+**source:** maturity_map_audit (Execution/Verification row — Authority: partial)
+**status:** open
+**signal:** implementation
+**priority:** P1
+**phase:** 2 of 2 (requires WQ-014)
+**owner:** Engineering
+**supporting_roles:** Runtime Truth Keeper, QA
+**goal:**
+- Block completion claims without proof — closure status cannot resolve to complete without system-validated evidence
+**success_criteria:**
+- Work item closure requires system-validated evidence, not manual operator confirmation alone
+- Section 8 evidence-gated closure discipline is enforced programmatically
+- Completion status transition is gated by truth-validation handoff
+**target_files:**
+- `canonical/governance/validation_layer_rules.md` (Section 8 — rule reference)
+- Work queue status resolver / closure gate (new)
+- Verification result consumer (new)
+- Runtime Truth Keeper integration
+**constraints:**
+- Section 8 rules are the authority — implementation must match, not reinterpret
+- Must not weaken existing manual enforcement while automating
+
+---
+
+### WQ-014 · 2026-03-29 — Execution / Verification / Activate Runtime Hooks
+
+**source:** maturity_map_audit (Execution/Verification row — Runtime: partial)
+**status:** open
+**signal:** implementation
+**priority:** P2
+**phase:** 1 of 2
+**owner:** Engineering
+**supporting_roles:** QA
+**goal:**
+- Make execution hooks operational in runtime flow — critical execution stages consistently trigger verification hooks
+**success_criteria:**
+- Pre-execution and post-execution hooks fire at defined lifecycle checkpoints
+- Verifier agent is triggered automatically, not only on `/verify` command
+- Hook results are recorded and available for downstream validation
+**target_files:**
+- `runtime/agents/verifier.py` (verifier agent)
+- `runtime/entry/runtime_entrypoint_wired.py` (execution loop)
+- `canonical/governance/execution_hooks.md` (spec reference)
+- Hook dispatcher (new)
+**constraints:**
+- Hooks must be stateless (per governance spec)
+- Do not modify verifier agent's existing validation checks
+
+---
+
+### WQ-010 · 2026-03-29 — Provider Layer / Normalize Capability Tiers
+
+**source:** maturity_map_audit (Provider Layer row — Runtime: partial, Authority: partial)
+**status:** open
+**signal:** structural_design
+**priority:** P2
+**phase:** 1 of 2
+**owner:** Architect
+**supporting_roles:** Engineering
+**goal:**
+- Define provider readiness tiers consistently
+**success_criteria:**
+- Every provider is classified as `implemented`, `partial`, or `registry_only` with explicit capability surface
+- Classification is stored in provider metadata, not inferred
+- Capability tiers are queryable by selection policy
+**target_files:**
+- `runtime/providers/registry.py`
+- `runtime/providers/policy.py`
+- Provider config / manifest files
+- `distributions/manifests/` (runpack declarations)
+**constraints:**
+- Do not remove existing provider records
+- Tier classification must be evidence-based (matches audit findings)
+
+---
+
+### WQ-011 · 2026-03-29 — Provider Layer / Enforce Capability Gating
+
+**source:** maturity_map_audit (Provider Layer row — Authority: partial)
+**status:** open
+**signal:** implementation
+**priority:** P2
+**phase:** 2 of 2 (requires WQ-010)
+**owner:** Engineering
+**supporting_roles:** QA
+**goal:**
+- Prevent providers from receiving unsupported work
+**success_criteria:**
+- Routing/selection only permits actions inside declared provider capability boundaries
+- Unsupported capability requests produce explicit rejection, not silent failure
+- Selection policy respects tier classification from WQ-010
+**target_files:**
+- `runtime/providers/policy.py` (selection logic)
+- `runtime/providers/registry.py` (capability records)
+- Capability filter / gating module (new)
+- Fallback / block logic
+**constraints:**
+- Depends on WQ-010 completion
+- Must not break existing 3-host routing for Claude, GPT, Grok
+
+---
+
+### WQ-008 · 2026-03-29 — MCP Invocation / Formalize Canonical Contract
+
+**source:** maturity_map_audit (MCP Invocation row — Spec: partial, Authority: partial)
+**status:** open
+**signal:** structural_design
+**priority:** P2
+**phase:** 1 of 2
+**owner:** Architect
+**supporting_roles:** Engineering
+**goal:**
+- Formalize host propagation as canonical contract language without duplicating truth
+**success_criteria:**
+- Spec language clearly states required host propagation behavior and ownership boundary
+- Rule remains in `generic_adapter.md` (per prior Architect decision) but is referenced by contract-level language
+- No duplication across adapter and schema layers
+**target_files:**
+- `canonical/adapters/generic_adapter.md` (current rule location, lines 323-337)
+- `canonical/schemas/bridge_packet_schema.md` (reference, not duplication)
+- Architecture/governance docs referencing invocation behavior
+**constraints:**
+- Prior Architect decision (keep in `generic_adapter.md`) is the authority
+- Do not duplicate the rule into transport or schema docs
+- If rule set grows beyond single-rule scope, escalate to create `mcp_invocation_contract.md`
+
+---
+
+### WQ-009 · 2026-03-29 — MCP Invocation / Enforce Required Host Validation
+
+**source:** maturity_map_audit (MCP Invocation row — Authority: partial)
+**status:** open
+**signal:** implementation
+**priority:** P2
+**phase:** 2 of 2 (requires WQ-008)
+**owner:** Engineering
+**supporting_roles:** QA
+**goal:**
+- Reject MCP calls that omit required host identity
+**success_criteria:**
+- Tool execution cannot proceed on missing/invalid `host` argument when host adapter is active
+- Validation occurs at MCP bridge / invocation layer before runtime dispatch
+- `host_unspecified` fallback is preserved only when no host adapter is active
+**target_files:**
+- MCP bridge / invocation function (runtime-side)
+- Tool argument normalization layer
+- Runtime validation guard
+- Host adapter wrapper call sites
+**constraints:**
+- Depends on WQ-008 for contract-level authority
+- Do not change `innerlight_mcp.py` (MCP server stays unchanged)
+- Preserve `host_unspecified` fallback for adapterless contexts
+
+---
+
+### WQ-007 · 2026-03-29 — Build / Artifact System / Maintain Verified Complete
+
+**source:** maturity_map_audit (Build/Artifact row — all columns aligned, verified complete)
+**status:** open
+**signal:** validation
+**priority:** P3
+**phase:** ongoing
+**owner:** QA
+**supporting_roles:** Engineering
+**goal:**
+- Preserve current alignment — no regression in build lifecycle, renderer behavior, theme compliance, or handoff validation
+**success_criteria:**
+- Build lifecycle states (staged → rendered → packaged → handed_off → user_visible) remain intact
+- All 3 renderers produce correct output
+- Theme compliance checks pass
+- Handoff validation catches delivery failures
+- No regression across any of the above
+**target_files:**
+- `runtime/build/render_client_package.py`
+- `canonical/builder/artifact_builder.md`
+- `canonical/schemas/artifact_lifecycle.md`
+- `canonical/themes/pdf_theme_reference.md`
+- Packaging / zip builder
+- Artifact handoff validator
+**constraints:**
+- No new feature work — maintenance and regression prevention only
+- Changes require QA pass before merge
+
+---
+
 ### 2026-03-29 — Determine authoritative placement for MCP host propagation rule
 
 **source:** WQ-004 follow-up (architectural question surfaced during implementation)

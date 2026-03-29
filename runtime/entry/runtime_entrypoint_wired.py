@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 import sys
 import re
+from dataclasses import dataclass, field
 from typing import Callable
 
 from ..diagnostics.friction_mapper import map_friction
@@ -29,6 +30,34 @@ from ..router.host_router import HostRouter, CommandContext
 from ..resolution.profile_resolver import profile_resolver
 from .execution_proof import run_execution_proof
 from ..memory.memory_store import count as _mem_count, read_all as _mem_read_all
+
+@dataclass
+class TurnResult:
+    """Structured return from handle_user_turn_structured().
+
+    Carries both the textual output and routing metadata so host wrappers
+    can branch on structured fields instead of regex-scanning the output string.
+
+    Fields:
+        output: The full textual response from the runtime.
+        command_name: The resolved command (e.g. "/runtime", "/client") or None for conversation.
+        execution_status: Status from the router event state (e.g. "complete", "blocked").
+        mode: The route mode (e.g. "command", "conversation", "batch").
+        blocked_stage: If execution_status is "blocked", the stage that blocked.
+        requires_snapshot_append: True when the host wrapper should append a runtime snapshot.
+        requires_artifact_handoff: True when the host wrapper should finalize artifact handoff.
+        target_slug: The resolved profile slug for /client and /profile commands, or empty.
+    """
+
+    output: str = ""
+    command_name: str | None = None
+    execution_status: str = ""
+    mode: str = ""
+    blocked_stage: str = ""
+    requires_snapshot_append: bool = False
+    requires_artifact_handoff: bool = False
+    target_slug: str = ""
+
 
 RUNTIME_ROOT = Path(__file__).resolve().parents[2]
 BOOTSTRAP_PATHS = ensure_runtime_dirs(RUNTIME_ROOT)
@@ -1228,6 +1257,56 @@ def handle_user_turn(
         if text:
             outputs.append(text)
     return "\n\n".join(outputs).rstrip() + ("\n" if outputs else "")
+
+
+def handle_user_turn_structured(
+    raw_user_input: str,
+    *,
+    suppress_startup_ack: bool = False,
+    artifact_handoff_handler: Callable[[Path], bool] | None = None,
+    model_host: str | None = None,
+    ingress_surface: str | None = None,
+) -> TurnResult:
+    """Structured variant of handle_user_turn().
+
+    Returns a TurnResult carrying the textual output plus routing metadata
+    extracted from the router's last_event_state. Host wrappers should call
+    this instead of handle_user_turn() and branch on the structured fields
+    rather than regex-scanning output text.
+
+    The textual output is identical to what handle_user_turn() produces.
+    """
+    output = handle_user_turn(
+        raw_user_input,
+        suppress_startup_ack=suppress_startup_ack,
+        artifact_handoff_handler=artifact_handoff_handler,
+        model_host=model_host,
+        ingress_surface=ingress_surface,
+    )
+
+    event_state = router.last_event_state or {}
+    command_name = event_state.get("command_name") or None
+    execution_status = str(event_state.get("execution_status") or "")
+    mode = str(event_state.get("mode") or "")
+    blocked_stage = str(event_state.get("blocked_stage") or "")
+    target_slug = str(event_state.get("target_slug") or "")
+
+    requires_snapshot_append = (
+        command_name == "/runtime"
+        and execution_status in {"complete", ""}
+    )
+    requires_artifact_handoff = command_name == "/client"
+
+    return TurnResult(
+        output=output,
+        command_name=command_name,
+        execution_status=execution_status,
+        mode=mode,
+        blocked_stage=blocked_stage,
+        requires_snapshot_append=requires_snapshot_append,
+        requires_artifact_handoff=requires_artifact_handoff,
+        target_slug=target_slug,
+    )
 
 
 if __name__ == "__main__":

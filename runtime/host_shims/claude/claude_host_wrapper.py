@@ -20,23 +20,13 @@ import re
 from pathlib import Path
 from typing import Callable
 
-from ...entry.runtime_entrypoint_wired import handle_user_turn, router
+from ...entry.runtime_entrypoint_wired import (
+    handle_user_turn_structured,
+    router,
+    TurnResult,
+)
 from .claude_runtime_append import append_runtime_snapshot
 from .claude_artifact_handoff import finalize_client_handoff
-
-
-def _contains_runtime_command(user_input: str) -> bool:
-    for line in user_input.splitlines():
-        if line.lstrip().startswith("/runtime"):
-            return True
-    return user_input.lstrip().startswith("/runtime")
-
-
-def _contains_client_command(user_input: str) -> bool:
-    for line in user_input.splitlines():
-        if line.lstrip().startswith("/client"):
-            return True
-    return user_input.lstrip().startswith("/client")
 
 
 def _extract_delivery_bundle_path(output: str) -> Path | None:
@@ -117,17 +107,20 @@ def process_user_turn(
     *,
     artifact_handoff_handler: Callable[[Path], bool] | None = None,
 ) -> str:
-    # Shared runtime stays strict and host-neutral.
+    # Structured routing — no regex command detection needed.
+    # The shared entrypoint returns a TurnResult with routing metadata.
     # Do not let the shared entrypoint finalize Claude-native handoff.
-    output = handle_user_turn(
+    result: TurnResult = handle_user_turn_structured(
         user_input,
         artifact_handoff_handler=None,
     )
 
-    if _contains_runtime_command(user_input) and "command: /runtime" in output:
+    output = result.output
+
+    if result.requires_snapshot_append:
         output = append_runtime_snapshot(output, router)
 
-    if _contains_client_command(user_input):
+    if result.requires_artifact_handoff:
         delivery_mode = _extract_delivery_mode_from_router()
 
         if artifact_handoff_handler is not None:

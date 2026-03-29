@@ -14,7 +14,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Callable
 
-from ...entry.runtime_entrypoint_wired import handle_user_turn
+from ...entry.runtime_entrypoint_wired import (
+    handle_user_turn_structured,
+    TurnResult,
+)
 from .response_guard import finalize_assistant_output
 
 RUNTIME_ROOT = Path(__file__).resolve().parents[3]
@@ -41,18 +44,6 @@ def _runtime_files_present() -> bool:
     return all(path.exists() for path in required)
 
 
-def _is_command_turn(user_text: str) -> bool:
-    """
-    A turn is command-shaped only when the first non-whitespace token begins with /.
-
-    run /command and other wrapper-style prose are NOT command activators.
-    This matches the shared runtime boundary rule enforced by host_router.py
-    and verified by the /verify suite in runtime_entrypoint_wired.py.
-    """
-    stripped = (user_text or "").lstrip()
-    return bool(stripped) and stripped.startswith("/")
-
-
 def process_user_turn(
     user_text: str,
     normal_conversation_handler: Callable[[str], str],
@@ -62,16 +53,18 @@ def process_user_turn(
     """
     Host-owned user-turn boundary.
 
-    - leading slash => command mode
-    - all other input => normal conversation
+    Command detection is delegated to the shared runtime via
+    handle_user_turn_structured(). The structured TurnResult determines
+    whether the input was routed as a command or conversation — no
+    host-side regex or prefix checking needed.
 
     All output is finalized through response_guard before returning.
     """
 
-    if _runtime_files_present() and _is_command_turn(user_text):
-        raw_output = handle_user_turn(user_text)
+    if _runtime_files_present() and (user_text or "").lstrip().startswith("/"):
+        result: TurnResult = handle_user_turn_structured(user_text)
         return finalize_assistant_output(
-            raw_output,
+            result.output,
             suppress_startup_ack=suppress_startup_ack,
         )
 
