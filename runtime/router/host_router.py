@@ -1560,7 +1560,6 @@ class HostRouter:
             profession_pdf,
             required_markers=[
                 "InnerLight",
-                "Methods of Industry Adoption",
                 client_name,
             ],
         )
