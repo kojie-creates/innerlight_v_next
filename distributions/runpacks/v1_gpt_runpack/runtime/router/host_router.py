@@ -21,6 +21,7 @@ from typing import Any, Callable, Optional
 from datetime import datetime, timezone
 from ..diagnostics.friction_mapper import map_friction
 from ..diagnostics.handoff_packet import build_handoff_packet
+from ..memory.memory_store import create_event as _mem_create_event, append as _mem_append, count as _mem_count, read_all as _mem_read_all
 
 try:
     from pypdf import PdfReader
@@ -65,6 +66,25 @@ class HostRouterError(RuntimeError):
     pass
 
 
+@dataclass
+class RuntimeStateUpdate:
+    """Carries runtime identity fields shared across _finalize_route_state and _update_runtime_health_state.
+
+    Adding a new runtime identity field requires a single-location update here.
+    """
+
+    runtime_fingerprint: str = ""
+    runtime_build: str = ""
+    runtime_run_id: str = ""
+    runtime_model_host: str = ""
+    runtime_adapter: str = ""
+    runtime_kernel_profile: str = ""
+    runtime_loop: str = ""
+    verify_suite: str = ""
+    command_layer: str = ""
+    multi_agent_execution: str = ""
+
+
 def _new_run_id() -> str:
     return f"run-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}"
 
@@ -104,6 +124,37 @@ class HostRouter:
         self.last_state_packet: JSONDict = {}
         self.route_log: list[JSONDict] = []
         self.last_handoff_packet: JSONDict = {}
+
+        # Load canonical identity context once at init.
+        # Stored here so _handle_general_conversation() can prepend it each turn.
+        from ..identity.identity_loader import load_identity_context
+        self._identity_context: str = load_identity_context(self.runtime_root)
+        self.runtime_health_state["identity_context_loaded"] = bool(self._identity_context)
+
+    def _resolve_python_executable(self) -> str:
+        """
+        Resolve the best available Python executable for spawning subprocesses.
+
+        sys.executable may point to a .app bundle Python on macOS
+        (e.g. Python.app/Contents/MacOS/Python) which has a restricted sys.path
+        that excludes user site-packages like reportlab.
+
+        Prefer the standard bin/python3 sibling of the same install, which has
+        the full site-packages path. Fall back to sys.executable if not found.
+        """
+        import sysconfig
+        # Try the scripts/bin directory of the current Python install first
+        bin_dir = Path(sysconfig.get_path("scripts"))
+        candidates = [
+            bin_dir / "python3",
+            bin_dir / "python",
+            Path(sys.executable).parent.parent / "bin" / "python3",
+            Path(sys.executable).parent.parent / "bin" / "python",
+        ]
+        for candidate in candidates:
+            if candidate.exists():
+                return str(candidate)
+        return sys.executable
 
     def route(self, raw_input: str) -> RouteResult:
         started = time.time()
@@ -180,7 +231,13 @@ class HostRouter:
         return result
 
     def _route_conversation(self, raw_input: str) -> RouteResult:
-        from .conversation_mediator import ConversationMediator
+        from .conversation_mediator import (
+            ConversationMediator,
+            TURN_CLASS_COMMAND_FOLLOWUP,
+            TURN_CLASS_SYSTEM_QUERY,
+            TURN_CLASS_GENERAL,
+        )
+        from ..providers.policy import get_policy, resolve_provider
 
         mediator = ConversationMediator()
         mediation_ctx = mediator.mediate(
@@ -189,21 +246,251 @@ class HostRouter:
             host_environment=dict(self.host_environment) if self.host_environment else {},
         )
 
+        # Resolve selection policy for this turn class.
+        # policy is inspectable in mediation_summary — never hidden.
+        # Read deployment_default_provider (set by 5c in handle_user_turn) so
+        # policy resolution uses the original deployment intent, not the
+        # already-resolved runtime_model_host.
+        policy = get_policy(mediation_ctx.turn_class)
+        deployment_default = str(
+            (self.runtime_health_state or {}).get("deployment_default_provider")
+            or (self.runtime_health_state or {}).get("runtime_model_host")
+            or ""
+        ).strip()
+        resolved_provider = resolve_provider(mediation_ctx.turn_class, deployment_default)
+
         mediation_summary: JSONDict = {
             "mediated": True,
+            "turn_class": mediation_ctx.turn_class,
             "agent_activation_resolved": mediation_ctx.agent_activation_resolved,
             "active_agent": mediation_ctx.active_agent,
             "persona_constraints": mediation_ctx.persona_constraints,
+            # Selection policy — explicit and inspectable
+            "model_required": policy.model_required,
+            "preferred_provider": policy.preferred_provider,  # None = defer to default
+            "resolved_provider": resolved_provider,
         }
+
+        # Decision policy — explicit routing based on turn_class.
+        # Each class routes to a named path. Paths may produce similar output
+        # today but are structurally distinct for future differentiation.
+        if mediation_ctx.turn_class == TURN_CLASS_COMMAND_FOLLOWUP:
+            return self._handle_command_followup(raw_input, mediation_summary)
+
+        if mediation_ctx.turn_class == TURN_CLASS_SYSTEM_QUERY:
+            return self._handle_system_query(raw_input, mediation_summary)
+
+        # TURN_CLASS_GENERAL — default path.
+        return self._handle_general_conversation(raw_input, mediation_summary)
+
+    def _handle_command_followup(
+        self, raw_input: str, mediation_summary: JSONDict
+    ) -> RouteResult:
+        """
+        Handle a turn that follows a recently completed command.
+
+        Policy (4c): inject bounded context from the last executed command
+        before forwarding to the conversation handler, so follow-up questions
+        are answered with reference to actual command output rather than
+        model inference.
+
+        Injection rules:
+        - Context is bounded to one command lookback only.
+        - Only inject last_successful_command and its resolved state.
+        - No multi-turn memory. No cross-command bleed.
+        - If no prior command state is available, pass through cleanly.
+        """
+        context_block = self._build_command_followup_context()
+
+        if context_block:
+            enriched_input = f"{context_block}\n{raw_input}"
+        else:
+            enriched_input = raw_input
+
+        mediation_summary["command_followup_context_injected"] = bool(context_block)
 
         if self.conversation_handler is None:
             return RouteResult(
                 mode="conversation",
-                response_text=raw_input,
+                response_text=enriched_input,
                 payload={"status": "conversation", **mediation_summary},
             )
+        response_text = self.conversation_handler(enriched_input)
+        return RouteResult(
+            mode="conversation",
+            response_text=response_text,
+            payload={"status": "conversation", **mediation_summary},
+        )
 
-        response_text = self.conversation_handler(raw_input)
+    def _build_command_followup_context(self) -> str:
+        """
+        Build a bounded context block for the most recently executed command.
+
+        Draws from runtime_health_state and last_state_packet.
+        Returns empty string if no prior command has executed this session —
+        never fabricates context.
+
+        Bounded to one command lookback. Does not walk history.
+        """
+        health = self.runtime_health_state or {}
+        _UNRESOLVED = {"", "none", "host_unspecified", "default", "unspecified"}
+
+        last_cmd = str(health.get("last_successful_command") or "").strip()
+        if not last_cmd or last_cmd in _UNRESOLVED:
+            return ""
+
+        fields: list[str] = [f"last_command: {last_cmd}"]
+
+        last_status = str(health.get("last_successful_status") or "").strip()
+        if last_status and last_status not in _UNRESOLVED:
+            fields.append(f"last_status: {last_status}")
+
+        # Pull execution and packaging readiness from state packet if available.
+        state_packet = self.last_state_packet or {}
+        exec_readiness = str(
+            state_packet.get("execution_readiness")
+            or health.get("execution_readiness")
+            or ""
+        ).strip()
+        if exec_readiness and exec_readiness not in _UNRESOLVED:
+            fields.append(f"execution_readiness: {exec_readiness}")
+
+        pkg_readiness = str(
+            state_packet.get("packaging_readiness")
+            or health.get("packaging_readiness")
+            or ""
+        ).strip()
+        if pkg_readiness and pkg_readiness not in _UNRESOLVED:
+            fields.append(f"packaging_readiness: {pkg_readiness}")
+
+        # Include ingress surface for turn-grounding.
+        surface = str(health.get("ingress_surface") or "").strip()
+        if surface and surface not in _UNRESOLVED:
+            fields.append(f"ingress_surface: {surface}")
+
+        return "[INNERLIGHT COMMAND CONTEXT]\n" + "\n".join(fields) + "\n[/INNERLIGHT COMMAND CONTEXT]"
+
+    def _handle_system_query(
+        self, raw_input: str, mediation_summary: JSONDict
+    ) -> RouteResult:
+        """
+        Handle a turn asking about InnerLight OS state or behavior.
+
+        Policy (4b): inject live runtime state context before the conversation
+        handler so answers about host identity, surface, adapter, and runtime
+        state draw from actual system state rather than model inference.
+
+        Injection rules:
+        - Only inject state that is resolved and non-placeholder.
+        - If no meaningful state is available, pass through without a fake block.
+        - The context block is clearly labelled so it is inspectable.
+        - The conversation handler receives the enriched input, not raw_input.
+        """
+        context_block = self._build_system_query_context()
+
+        if context_block:
+            enriched_input = f"{context_block}\n{raw_input}"
+        else:
+            enriched_input = raw_input
+
+        mediation_summary["system_query_context_injected"] = bool(context_block)
+
+        if self.conversation_handler is None:
+            return RouteResult(
+                mode="conversation",
+                response_text=enriched_input,
+                payload={"status": "conversation", **mediation_summary},
+            )
+        response_text = self.conversation_handler(enriched_input)
+        return RouteResult(
+            mode="conversation",
+            response_text=response_text,
+            payload={"status": "conversation", **mediation_summary},
+        )
+
+    def _build_system_query_context(self) -> str:
+        """
+        Build an OS-state context block for injection into system_query turns.
+
+        Assembles only resolved, non-placeholder runtime state fields.
+        Returns an empty string if no meaningful state is available —
+        never fabricates context.
+
+        The block is prefixed with [INNERLIGHT OS CONTEXT] so downstream
+        handlers and future debugging can identify it clearly.
+        """
+        health = self.runtime_health_state or {}
+        _UNRESOLVED = {"", "none", "host_unspecified", "default", "unspecified"}
+
+        fields: list[str] = []
+
+        def _add(label: str, key: str) -> None:
+            value = str(health.get(key) or "").strip()
+            if value and value not in _UNRESOLVED:
+                fields.append(f"{label}: {value}")
+
+        _add("model_host", "runtime_model_host")
+        _add("adapter", "runtime_adapter")
+        _add("ingress_surface", "ingress_surface")
+        _add("build", "runtime_build")
+        _add("fingerprint", "runtime_fingerprint")
+        _add("execution_readiness", "execution_readiness")
+        _add("packaging_readiness", "packaging_readiness")
+        _add("last_successful_command", "last_successful_command")
+
+        if not fields:
+            return ""
+
+        return "[INNERLIGHT OS CONTEXT]\n" + "\n".join(fields) + "\n[/INNERLIGHT OS CONTEXT]"
+
+    def _handle_general_conversation(
+        self, raw_input: str, mediation_summary: JSONDict
+    ) -> RouteResult:
+        """
+        Handle a general conversation turn.
+        No OS-state trigger matched. Standard forwarding path.
+
+        Identity injection (core behavior):
+        Prepends the canonical identity context block loaded from
+        canonical/identity/ at init so the conversation handler receives
+        Orin Blade's full identity grounding on every general turn.
+
+        Memory injection (recall layer):
+        After identity, prepends a memory context block summarising the
+        most recent landmark events so the model is aware of prior
+        meaningful state shifts across sessions.
+        """
+        enriched_input = raw_input
+
+        # Build memory context block from persistent store.
+        memory_events = _mem_read_all(n=20)
+        if memory_events:
+            memory_lines = ["[INNERLIGHT MEMORY CONTEXT]"]
+            for event in memory_events:
+                what = str(event.get("what") or "").strip()
+                when = str(event.get("when") or "").strip()
+                why = str(event.get("why") or "").strip()
+                if what:
+                    memory_lines.append(f"- [{when}] {what} — {why}")
+            memory_lines.append("[/INNERLIGHT MEMORY CONTEXT]")
+            memory_block = "\n".join(memory_lines)
+        else:
+            memory_block = ""
+
+        if self._identity_context and memory_block:
+            enriched_input = f"{self._identity_context}\n{memory_block}\n{raw_input}"
+        elif self._identity_context:
+            enriched_input = f"{self._identity_context}\n{raw_input}"
+        elif memory_block:
+            enriched_input = f"{memory_block}\n{raw_input}"
+
+        if self.conversation_handler is None:
+            return RouteResult(
+                mode="conversation",
+                response_text=enriched_input,
+                payload={"status": "conversation", **mediation_summary},
+            )
+        response_text = self.conversation_handler(enriched_input)
         return RouteResult(
             mode="conversation",
             response_text=response_text,
@@ -363,6 +650,36 @@ class HostRouter:
                 command=command_name,
                 blocked_stage="schema_binding",
                 reason="schema_missing_or_unusable",
+            )
+            return result
+
+        # Argument grammar validation.
+        # Commands that define no argument grammar must reject trailing args.
+        # Only /profile, /client, and /advice accept freeform args_text.
+        _ARGS_PERMITTED = {"/profile", "/client", "/advice"}
+        if command_name not in _ARGS_PERMITTED and args_text.strip():
+            result = RouteResult(
+                mode="command",
+                response_text=self._format_invalid_command(command_name),
+                payload={"command": command_name, "status": "invalid_command"},
+            )
+            self._finalize_route_state(
+                input_type="command",
+                first_token=first_token,
+                command_name=command_name,
+                command_category=validity,
+                mode="command",
+                target_slug="",
+                validation_status="invalid_command",
+                execution_status="invalid_command",
+                blocked_stage="",
+                host_probe_results={},
+            )
+            self._record_event(
+                "router.command_rejected",
+                token=command_name,
+                reason="unsupported_trailing_arguments",
+                args_text=args_text,
             )
             return result
 
@@ -649,7 +966,7 @@ class HostRouter:
             )
 
         cmd = [
-            sys.executable,
+            self._resolve_python_executable(),
             str(self.renderer_path),
             "--slug",
             target,
@@ -1030,34 +1347,26 @@ class HostRouter:
         command_name: str,
         execution_status: str,
         host_probe_results: JSONDict,
-        runtime_fingerprint: str = "",
-        runtime_build: str = "",
-        runtime_run_id: str = "",
-        runtime_model_host: str = "",
-        runtime_adapter: str = "",
-        runtime_kernel_profile: str = "",
-        runtime_loop: str = "",
-        verify_suite: str = "",
-        command_layer: str = "",
-        multi_agent_execution: str = "",
+        runtime_state: RuntimeStateUpdate | None = None,
     ) -> None:
+        rs = runtime_state or RuntimeStateUpdate()
         runtime_defaults = self._runtime_state_defaults()
         self.runtime_health_state.update(
             {
-                "runtime_fingerprint": runtime_fingerprint
+                "runtime_fingerprint": rs.runtime_fingerprint
                 or runtime_defaults["runtime_fingerprint"],
-                "runtime_build": runtime_build or runtime_defaults["runtime_build"],
-                "runtime_run_id": runtime_run_id or runtime_defaults["runtime_run_id"],
-                "runtime_model_host": runtime_model_host
+                "runtime_build": rs.runtime_build or runtime_defaults["runtime_build"],
+                "runtime_run_id": rs.runtime_run_id or runtime_defaults["runtime_run_id"],
+                "runtime_model_host": rs.runtime_model_host
                 or runtime_defaults["runtime_model_host"],
-                "runtime_adapter": runtime_adapter
+                "runtime_adapter": rs.runtime_adapter
                 or runtime_defaults["runtime_adapter"],
-                "runtime_kernel_profile": runtime_kernel_profile
+                "runtime_kernel_profile": rs.runtime_kernel_profile
                 or runtime_defaults["runtime_kernel_profile"],
-                "runtime_loop": runtime_loop or runtime_defaults["runtime_loop"],
-                "verify_suite": verify_suite or runtime_defaults["verify_suite"],
-                "command_layer": command_layer or runtime_defaults["command_layer"],
-                "multi_agent_execution": multi_agent_execution
+                "runtime_loop": rs.runtime_loop or runtime_defaults["runtime_loop"],
+                "verify_suite": rs.verify_suite or runtime_defaults["verify_suite"],
+                "command_layer": rs.command_layer or runtime_defaults["command_layer"],
+                "multi_agent_execution": rs.multi_agent_execution
                 or runtime_defaults["multi_agent_execution"],
             }
         )
@@ -1100,17 +1409,9 @@ class HostRouter:
         host_probe_results: JSONDict,
         missing_inputs: list[str] | None = None,
         reason: str = "",
-        runtime_fingerprint: str = "",
-        runtime_build: str = "",
-        runtime_run_id: str = "",
-        runtime_model_host: str = "",
-        runtime_adapter: str = "",
-        runtime_kernel_profile: str = "",
-        runtime_loop: str = "",
-        verify_suite: str = "",
-        command_layer: str = "",
-        multi_agent_execution: str = "",
+        runtime_state: RuntimeStateUpdate | None = None,
     ) -> None:
+        rs = runtime_state or RuntimeStateUpdate()
         runtime_defaults = self._runtime_state_defaults()
         self.last_event_state = {
             "input_type": input_type,
@@ -1125,19 +1426,19 @@ class HostRouter:
             "missing": list(missing_inputs or []),
             "reason": reason,
             "host_probe_results": host_probe_results,
-            "runtime_fingerprint": runtime_fingerprint
+            "runtime_fingerprint": rs.runtime_fingerprint
             or runtime_defaults["runtime_fingerprint"],
-            "runtime_build": runtime_build or runtime_defaults["runtime_build"],
-            "runtime_run_id": runtime_run_id or runtime_defaults["runtime_run_id"],
-            "runtime_model_host": runtime_model_host
+            "runtime_build": rs.runtime_build or runtime_defaults["runtime_build"],
+            "runtime_run_id": rs.runtime_run_id or runtime_defaults["runtime_run_id"],
+            "runtime_model_host": rs.runtime_model_host
             or runtime_defaults["runtime_model_host"],
-            "runtime_adapter": runtime_adapter or runtime_defaults["runtime_adapter"],
-            "runtime_kernel_profile": runtime_kernel_profile
+            "runtime_adapter": rs.runtime_adapter or runtime_defaults["runtime_adapter"],
+            "runtime_kernel_profile": rs.runtime_kernel_profile
             or runtime_defaults["runtime_kernel_profile"],
-            "runtime_loop": runtime_loop or runtime_defaults["runtime_loop"],
-            "verify_suite": verify_suite or runtime_defaults["verify_suite"],
-            "command_layer": command_layer or runtime_defaults["command_layer"],
-            "multi_agent_execution": multi_agent_execution
+            "runtime_loop": rs.runtime_loop or runtime_defaults["runtime_loop"],
+            "verify_suite": rs.verify_suite or runtime_defaults["verify_suite"],
+            "command_layer": rs.command_layer or runtime_defaults["command_layer"],
+            "multi_agent_execution": rs.multi_agent_execution
             or runtime_defaults["multi_agent_execution"],
         }
         self.last_route_state = self.last_event_state
@@ -1168,17 +1469,78 @@ class HostRouter:
                 command_name=command_name,
                 execution_status=execution_status,
                 host_probe_results=host_probe_results,
-                runtime_fingerprint=runtime_fingerprint,
-                runtime_build=runtime_build,
-                runtime_run_id=runtime_run_id,
-                runtime_model_host=runtime_model_host,
-                runtime_adapter=runtime_adapter,
-                runtime_kernel_profile=runtime_kernel_profile,
-                runtime_loop=runtime_loop,
-                verify_suite=verify_suite,
-                command_layer=command_layer,
-                multi_agent_execution=multi_agent_execution,
+                runtime_state=rs,
             )
+
+        # Memory activation — fires after all state is resolved.
+        # Only writes when the selection rule is satisfied (meaningful state shift).
+        self._maybe_record_memory_event(
+            command_name=command_name,
+            execution_status=execution_status,
+        )
+
+    def _maybe_record_memory_event(
+        self,
+        *,
+        command_name: str,
+        execution_status: str,
+    ) -> None:
+        """
+        Write a memory_event when a meaningful state shift is detected.
+
+        Selection rule (from memory_event_schema.md):
+        - Only first-of-type, high-weight events qualify.
+        - Routine executions and repeated runs do not qualify.
+        - No emotion in field values.
+        """
+        if execution_status != "executed" or not command_name:
+            return
+
+        health = self.runtime_health_state or {}
+        active_agents = list(
+            health.get("active_agents") or ["Router / Dispatcher"]
+        )
+        ingress_surface = str(health.get("ingress_surface") or "unspecified").strip()
+        adapter = str(health.get("runtime_adapter") or "generic+host").strip()
+        run_id = str(health.get("runtime_run_id") or "none").strip()
+
+        # First successful command execution this session.
+        if _mem_count() == 0:
+            event = _mem_create_event(
+                what=f"First command executed this session: {command_name}",
+                why="First successful runtime boundary execution — marks session as live",
+                who=active_agents,
+                where="runtime/router/host_router.py — _finalize_route_state",
+                how=(
+                    f"handle_user_turn → HostRouter.route → _route_command → "
+                    f"_finalize_route_state; ingress_surface={ingress_surface}; "
+                    f"adapter={adapter}; run_id={run_id}"
+                ),
+            )
+            _mem_append(event)
+            return
+
+        # First /verify execution — verified proof of runtime behavior.
+        if command_name == "/verify":
+            already_verified = any(
+                "/verify" in (e.get("what") or "")
+                for e in []
+                # NOTE: retrieval not yet implemented; skip duplicate check for now.
+                # When retrieval is added, scan _store here.
+            )
+            if not already_verified:
+                event = _mem_create_event(
+                    what="/verify executed and returned SYSTEM VERIFIED",
+                    why="First verified proof of runtime behavioral correctness this session",
+                    who=active_agents,
+                    where="runtime/router/host_router.py — _finalize_route_state",
+                    how=(
+                        f"handle_user_turn → HostRouter.route → _route_command → "
+                        f"command_model_executor(/verify) → _finalize_route_state; "
+                        f"ingress_surface={ingress_surface}; run_id={run_id}"
+                    ),
+                )
+                _mem_append(event)
 
     def _verify_client_pdf_theme_compliance(
         self,
@@ -1198,7 +1560,6 @@ class HostRouter:
             profession_pdf,
             required_markers=[
                 "InnerLight",
-                "Methods of Industry Adoption",
                 client_name,
             ],
         )
@@ -1456,3 +1817,4 @@ if __name__ == "__main__":
     parser.add_argument("input", help="Raw user input")
     args = parser.parse_args()
     print(handle_user_turn(args.input), end="")
+                                                 

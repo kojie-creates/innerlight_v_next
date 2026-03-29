@@ -28,11 +28,13 @@ from ..state.runtime_bootstrap import ensure_runtime_dirs
 from ..router.host_router import HostRouter, CommandContext
 from ..resolution.profile_resolver import profile_resolver
 from .execution_proof import run_execution_proof
+from ..memory.memory_store import count as _mem_count, read_all as _mem_read_all
 
 RUNTIME_ROOT = Path(__file__).resolve().parents[2]
 BOOTSTRAP_PATHS = ensure_runtime_dirs(RUNTIME_ROOT)
 STATE_ROOT = BOOTSTRAP_PATHS["runtime_state"]
 DELIVERED_ROOT = BOOTSTRAP_PATHS["delivered"]
+_CANDIDATE_DATA_DIR = Path(__file__).resolve().parents[1] / "data" / "profile_candidates"
 
 EXECUTED_COMMANDS = {
     "/help",
@@ -40,6 +42,8 @@ EXECUTED_COMMANDS = {
     "/verify",
     "/debug",
     "/test",
+    "/memory",
+    "/trace",
     "/profile",
     "/advice",
     "/reveal",
@@ -59,8 +63,9 @@ def _build_profile_payload(
     source_type: str = "manual_profile",
     source_excerpt: str = "",
     generated_at: str | None = None,
-) -> dict[str, str]:
-    return {
+    signal_phrases: list | None = None,
+) -> dict:
+    payload: dict = {
         "display_name": display_name,
         "source_type": source_type,
         "generated_at": generated_at,
@@ -73,6 +78,9 @@ def _build_profile_payload(
         "reflection": reflection,
         "source_excerpt": source_excerpt,
     }
+    if signal_phrases:
+        payload["signal_phrases"] = signal_phrases
+    return payload
 
 
 def _save_profile_payload(slug: str, payload: dict[str, str]) -> str:
@@ -186,32 +194,14 @@ def _render_profile_resolution(slug: str) -> str:
 
 
 def _get_profile_candidate_source(slug: str) -> dict[str, str] | None:
-    candidates: dict[str, dict[str, str]] = {
-        "chelsea-schoonover": {
-            "display_name": "Chelsea Schoonover",
-            "primary_use_case": "Designing and prototyping agentic AI systems for creative production workflows",
-            "target_audience": "Creative teams, studios, and AI-native creators working with generative systems",
-            "biggest_current_friction": "Translating fragmented frontier AI capabilities into stable, usable production systems",
-            "desired_outcome": "Scalable, productizable AI-native creative tooling and multi-agent workflow systems",
-            "summary": "Chelsea Schoonover is a creative technologist and co-founder of Pinxit Labs focused on agentic AI systems, generative workflows, and AI-native creative production. She bridges frontier AI capabilities and real-world creative execution.",
-            "profile_context": "Background across film, games, virtual production, animation, and applied R&D. Current work centers on orchestration, memory-aware systems, context engineering, and generative pipelines for creative environments.",
-            "reflection": "The core movement is from frontier capability to operational creative infrastructure. The pressure is not lack of ideas, but turning powerful emerging systems into coherent tools that survive real production constraints.",
-            "source_type": "profile",
-        },
-        "jake-mcdonough": {
-            "display_name": "Jake McDonough",
-            "primary_use_case": "Building a self-accountable AI runtime for high-stakes systems with hard-boundary enforcement and forensic logging",
-            "target_audience": "Regulators, auditors, acquirers, enterprise operators, and partners deploying AI in high-consequence settings",
-            "biggest_current_friction": "Translating a complex enforcement runtime into a legible, trusted, adoption-ready platform story",
-            "desired_outcome": "Secure acquisition, strategic partnership, or serious implementation pathway for SAEONYX",
-            "summary": "Jake McDonough is building SAEONYX, a self-accountable AI runtime for high-stakes systems centered on enforced boundaries, forensic traceability, and regulator-visible control.",
-            "profile_context": "Founder-builder focused on hard-boundary AI infrastructure, operational enforcement, telemetry, logging, and fail-safe runtime design for high-consequence environments.",
-            "reflection": "The core movement is from conviction-heavy control architecture toward external trust, legibility, and adoption. The pressure is not whether the runtime matters, but whether others can understand and trust its seriousness quickly enough.",
-            "source_type": "profile",
-        },
-    }
-
-    return candidates.get(slug)
+    candidate_path = _CANDIDATE_DATA_DIR / f"{slug}.json"
+    if not candidate_path.exists():
+        return None
+    try:
+        data = json.loads(candidate_path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None
 
 
 def _build_profile_save_candidate(slug: str) -> dict[str, str] | None:
@@ -230,6 +220,7 @@ def _build_profile_save_candidate(slug: str) -> dict[str, str] | None:
         profile_context=source["profile_context"],
         reflection=source["reflection"],
         source_type=source.get("source_type", "profile"),
+        signal_phrases=source.get("signal_phrases") or None,
     )
 
 
@@ -279,12 +270,9 @@ def _render_reveal() -> str:
 
 
 def _runtime_adapter_for_host(model_host: str) -> str:
-    host_value = str(model_host or "host_unspecified").strip().lower()
-    if host_value == "gpt":
-        return "generic+gpt"
-    if host_value == "grok":
-        return "generic+grok"
-    return "generic+host"
+    """Resolve adapter string from provider name via the registry."""
+    from ..providers.registry import adapter_for
+    return adapter_for(model_host)
 
 
 def set_runtime_host_identity(model_host: str, model_variant: str = "none") -> None:
@@ -510,6 +498,10 @@ def _render_runtime() -> str:
         or "complete"
     )
 
+    ingress_surface = str(
+        (router.runtime_health_state or {}).get("ingress_surface") or "unspecified"
+    ).strip()
+
     return (
         "command: /runtime\n"
         "status: executed\n\n"
@@ -520,6 +512,7 @@ def _render_runtime() -> str:
         f"model_host: {identity['model_host']}\n"
         f"model_variant: {identity['model_variant']}\n"
         f"adapter: {identity['adapter']}\n"
+        f"ingress_surface: {ingress_surface}\n"
         f"timestamp: {_now_iso()}\n"
         f"kernel_profile: {identity['kernel_profile']}\n"
         f"runtime_loop: {identity['runtime_loop']}\n"
@@ -530,6 +523,8 @@ def _render_runtime() -> str:
         f"last_status: {event_state.get('execution_status', '') or 'none'}\n"
         f"packaging_readiness: {packaging_readiness}\n"
         f"execution_readiness: {execution_readiness}\n"
+        f"identity_context_loaded: {str(health_state.get('identity_context_loaded', False)).lower()}\n"
+        f"memory_events_recorded: {_mem_count()}\n"
     )
 
 
@@ -547,7 +542,8 @@ def _render_help() -> str:
         "- /runtime\n"
         "- /verify\n"
         "- /debug\n"
-        "- /test\n\n"
+        "- /test\n"
+        "- /trace\n\n"
         "Short descriptions:\n"
         "- /profile: resolve profile-backed build context for a target\n"
         "- /client: build client-facing artifact outputs for a target\n"
@@ -557,7 +553,8 @@ def _render_help() -> str:
         "- /runtime: display runtime health and execution fingerprint\n"
         "- /verify: run the verification suite\n"
         "- /debug: expose bounded structural diagnostics\n"
-        "- /test: execute sandboxed runtime tests\n\n"
+        "- /test: execute sandboxed runtime tests\n"
+        "- /trace: replay bounded structural view of the last decisive execution path\n\n"
         "Example usage:\n"
         "- /profile chelsea-schoonover\n"
         "- /client chelsea-schoonover\n"
@@ -778,6 +775,101 @@ invalid: /clent test-user
     return "command: /verify\nstatus: executed\n\nSYSTEM VERIFIED\n" + proof_block
 
 
+def _render_memory() -> str:
+    events = _mem_read_all(n=20)
+    total = _mem_count()
+
+    if not events:
+        return (
+            "command: /memory\n"
+            "status: executed\n\n"
+            "MEMORY — /memory · executed\n\n"
+            "total_events: 0\n"
+            "events: none\n"
+        )
+
+    lines = [
+        "command: /memory",
+        "status: executed",
+        "",
+        "MEMORY — /memory · executed",
+        "",
+        f"total_events: {total}",
+        "",
+    ]
+
+    for i, event in enumerate(events, 1):
+        who = event.get("who", [])
+        who_str = ", ".join(who) if isinstance(who, list) else str(who)
+        lines.extend([
+            f"[{i}]",
+            f"  what:  {event.get('what', '')}",
+            f"  when:  {event.get('when', '')}",
+            f"  why:   {event.get('why', '')}",
+            f"  who:   {who_str}",
+            f"  where: {event.get('where', '')}",
+            f"  how:   {event.get('how', '')}",
+            "",
+        ])
+
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def _render_trace() -> str:
+    event_state = router.last_event_state or router.last_route_state or {}
+    handoff_packet = getattr(router, "last_handoff_packet", {}) or {}
+
+    if not event_state:
+        return (
+            "command: /trace\n"
+            "status: executed\n\n"
+            "TRACE — /trace · executed\n\n"
+            "trace_available: false\n"
+            "reason: no_completed_turn\n"
+        )
+
+    state_packet = _state_packet()
+    command_name = str(event_state.get("command_name") or "none").strip() or "none"
+    validation_status = (
+        str(state_packet.get("validation_status") or "none").strip() or "none"
+    )
+    state_packet_mode = str(state_packet.get("mode") or "none").strip() or "none"
+    execution_status = (
+        str(event_state.get("execution_status") or "none").strip() or "none"
+    )
+    blocked_stage = str(event_state.get("blocked_stage") or "none").strip() or "none"
+    active_owner = (
+        str(
+            handoff_packet.get("active_owner")
+            or event_state.get("active_owner")
+            or "none"
+        ).strip()
+        or "none"
+    )
+    delivery_mode = str(handoff_packet.get("delivery_mode") or "none").strip() or "none"
+    artifacts_state = (
+        str(handoff_packet.get("artifacts_state") or "none").strip() or "none"
+    )
+
+    return (
+        "command: /trace\n"
+        "status: executed\n\n"
+        "TRACE — /trace · executed\n\n"
+        "Ingress classification\n"
+        f"- command: {command_name}\n"
+        f"- validation_status: {validation_status}\n"
+        f"- state_packet_mode: {state_packet_mode}\n\n"
+        "Command routing outcome\n"
+        f"- execution_status: {execution_status}\n"
+        f"- blocked_stage: {blocked_stage}\n\n"
+        "Agent ownership\n"
+        f"- active_owner: {active_owner}\n\n"
+        "Delivery routing state\n"
+        f"- delivery_mode: {delivery_mode}\n"
+        f"- artifacts_state: {artifacts_state}\n"
+    )
+
+
 def _render_test(ctx: CommandContext) -> str:
     target = (ctx.args_text or "sandbox").strip().lower() or "sandbox"
     execution_result, outcome = _run_test_scenario(target)
@@ -806,6 +898,10 @@ def command_model_executor(ctx: CommandContext) -> str:
         return _render_debug()
     if ctx.command_name == "/test":
         return _render_test(ctx)
+    if ctx.command_name == "/memory":
+        return _render_memory()
+    if ctx.command_name == "/trace":
+        return _render_trace()
     if ctx.command_name == "/reveal":
         return _render_reveal()
     if ctx.command_name == "/advice":
@@ -1025,13 +1121,37 @@ def handle_user_turn(
     suppress_startup_ack: bool = False,
     artifact_handoff_handler: Callable[[Path], bool] | None = None,
     model_host: str | None = None,
+    ingress_surface: str | None = None,
 ) -> str:
-    resolved_host = (
-        str(model_host or os.environ.get("INNERLIGHT_HOST") or "host_unspecified")
+    # Ingress surface — where this turn entered the system.
+    # Values: "ui" (FastAPI), "mcp" (MCP connector), "api" (future)
+    # Configurable via INNERLIGHT_SURFACE env var; each ingress sets its own.
+    resolved_surface = (
+        str(ingress_surface or os.environ.get("INNERLIGHT_SURFACE") or "unspecified")
         .strip()
         .lower()
     )
+
+    # 5c: model_host is now derived from the policy chain, not a primary input.
+    # Chain: explicit model_host arg → INNERLIGHT_HOST env var → policy default → registry fallback
+    # model_host parameter is kept for backward compatibility and explicit overrides.
+    from ..providers.policy import resolve_provider
+    deployment_default = (
+        str(model_host or os.environ.get("INNERLIGHT_HOST") or "")
+        .strip()
+        .lower()
+    )
+    # For turn-agnostic resolution at ingress (before turn_class is known),
+    # use general_conversation as the baseline — the most conservative policy.
+    # Per-turn policy is applied in _route_conversation() for conversation turns.
+    resolved_host = resolve_provider("general_conversation", deployment_default)
+
     set_runtime_host_identity(resolved_host or "host_unspecified", "none")
+    # Store surface in runtime health state so /runtime and /debug can surface it.
+    if isinstance(router.runtime_health_state, dict):
+        router.runtime_health_state["ingress_surface"] = resolved_surface
+        # Also store deployment_default so policy can reference it per-turn.
+        router.runtime_health_state["deployment_default_provider"] = deployment_default or "host_unspecified"
 
     parts = _split_batch(raw_user_input)
     outputs: list[str] = []
@@ -1098,7 +1218,6 @@ def handle_user_turn(
                 text,
                 artifact_handoff_handler=artifact_handoff_handler,
             ).rstrip()
-
             event_state = router.last_event_state or {}
             _store_ownership_auto_check(
                 command_name=str(event_state.get("command_name") or "/client"),
@@ -1106,16 +1225,13 @@ def handle_user_turn(
                 blocked_stage=str(event_state.get("blocked_stage") or ""),
                 missing_inputs=list(event_state.get("missing") or []),
             )
-
         if text:
             outputs.append(text)
-
     return "\n\n".join(outputs).rstrip() + ("\n" if outputs else "")
 
 
 if __name__ == "__main__":
     import sys
-
     raw_input_text = " ".join(sys.argv[1:]).strip()
     if not raw_input_text:
         raise SystemExit("Usage: python runtime_entrypoint_wired.py '<input>'")

@@ -59,8 +59,10 @@ def _load_store() -> None:
                     if isinstance(event, dict):
                         _store.append(event)
                 except (json.JSONDecodeError, ValueError):
+                    # Skip malformed lines — never crash on bad data.
                     continue
     except Exception:
+        # If file is unreadable for any reason, continue with empty store.
         pass
 
 
@@ -90,11 +92,13 @@ def append(event: dict[str, Any]) -> None:
     record = dict(event)
     _store.append(record)
 
+    # Write-through to persistent store so count() survives subprocess boundaries.
     try:
         _STORE_FILE.parent.mkdir(parents=True, exist_ok=True)
         with _STORE_FILE.open("a", encoding="utf-8") as f:
             f.write(json.dumps(record) + "\n")
     except Exception:
+        # Persistence failure is non-fatal — in-memory store remains authoritative.
         pass
 
 

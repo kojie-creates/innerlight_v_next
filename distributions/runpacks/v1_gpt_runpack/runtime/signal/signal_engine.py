@@ -326,23 +326,37 @@ class SignalEngine:
         top_score = candidates[0].raw_score
         total_candidates = len(candidates)
 
+        # Compute the gap between the top candidate and second for irreducibility.
+        # A wider gap means the top signal is more irreducible.
+        # All candidates below the top are considered reducible if the top is clear.
         second_score = candidates[1].raw_score if total_candidates > 1 else 0.0
-        top_gap = top_score - second_score
+        top_gap = top_score - second_score  # gap from top to runner-up
 
         for idx, candidate in enumerate(candidates):
             rel = candidate.raw_score / top_score if top_score > 0 else 0.0
 
+            # Movement: the top-ranked candidate has strongest direction.
+            # Scores decay for lower-ranked candidates.
             candidate.movement_score = round(rel * 0.9, 3)
 
+            # Persistence: boosted when candidate is the only strong match,
+            # or when prior_signal matches (handled in Read already via raw boost).
             candidate.persistence_score = round(
                 rel * (1.0 if total_candidates == 1 else 0.8), 3
             )
 
+            # Irreducibility: the top candidate is irreducible when it clearly
+            # dominates (large gap to runner-up). Lower-ranked candidates are
+            # reducible when the top candidate is clear.
             if total_candidates == 1:
+                # Only one candidate — fully irreducible.
                 irreducibility = 1.0
             elif idx == 0:
+                # Top candidate: irreducibility scales with gap to second.
+                # At gap=0 → 0.35 (below threshold); at gap=top_score → 1.0.
                 irreducibility = 0.35 + 0.65 * (top_gap / max(top_score, 0.01))
             else:
+                # Non-top candidates: reducible — this signal is not dominant.
                 irreducibility = max(0.35 - 0.1 * idx, 0.0)
 
             candidate.irreducibility_score = round(min(irreducibility, 1.0), 3)
@@ -359,6 +373,17 @@ class SignalEngine:
     ) -> tuple[Optional[SignalCandidate], bool]:
         """
         Collapse to exactly one dominant signal.
+
+        Rules:
+          - Only candidates that pass all three self-evaluation tests qualify.
+          - If exactly one qualifying candidate exists, it is dominant.
+          - If multiple qualifying candidates exist, the top scorer is dominant
+            only when its evaluation_score exceeds the second by _CLARITY_MARGIN.
+          - If no candidate qualifies, or the margin is insufficient,
+            clarification is required.
+
+        Returns:
+            (dominant_candidate, clarification_needed)
         """
         qualifying = [c for c in candidates if c.passes_self_evaluation]
 
@@ -368,6 +393,7 @@ class SignalEngine:
         if len(qualifying) == 1:
             return qualifying[0], False
 
+        # Multiple qualifying candidates — check clarity margin.
         qualifying.sort(key=lambda c: c.evaluation_score, reverse=True)
         top = qualifying[0]
         second = qualifying[1]
@@ -376,6 +402,7 @@ class SignalEngine:
         if margin >= _CLARITY_MARGIN:
             return top, False
 
+        # Margin insufficient — clarification required.
         return None, True
 
     # ------------------------------------------------------------------
@@ -390,11 +417,25 @@ class SignalEngine:
     ) -> str:
         """
         Determine the appropriate response type for the dominant signal.
+
+        Response types (spec Section 9):
+          clarify  — ask one question (only when signal not yet clear)
+          reflect  — short restatement of the signal
+          resolve  — clear directional response
+
+        Rules:
+          - If this is the first clear read of the signal (no prior context),
+            prefer reflect — restate before resolving.
+          - If prior_signal matches and signal has persisted, resolve.
+          - Clarify is only returned from the collapse step, not here.
         """
         if prior_signal is not None and prior_signal == dominant.category:
+            # Signal persisted through clarification — resolve.
             return "resolve"
 
         if dominant.evaluation_score >= 0.75:
+            # High confidence on first read — resolve directly.
             return "resolve"
 
+        # Default: reflect first.
         return "reflect"

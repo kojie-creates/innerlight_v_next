@@ -51,21 +51,33 @@ class SelectionPolicy:
 # Add new rules here only. Nothing else needs to change.
 
 _POLICY: dict[str, SelectionPolicy] = {
+    # Commands execute deterministically through the runtime.
+    # No model invocation required or desired.
     "command": SelectionPolicy(
         turn_class="command",
         model_required=False,
         preferred_provider=None,
     ),
+
+    # System queries inject live OS context before the handler.
+    # Model is not strictly required — handler decides — but if a model
+    # call does occur, prefer no specific provider (defer to deployment).
     "system_query": SelectionPolicy(
         turn_class="system_query",
         model_required=False,
         preferred_provider=None,
     ),
+
+    # Command followup turns inject last-command context before the handler.
+    # Same pattern as system_query — model not strictly required.
     "command_followup": SelectionPolicy(
         turn_class="command_followup",
         model_required=False,
         preferred_provider=None,
     ),
+
+    # General conversation always requires model invocation.
+    # No specific provider preference — defer to deployment default.
     "general_conversation": SelectionPolicy(
         turn_class="general_conversation",
         model_required=True,
@@ -115,6 +127,9 @@ def preferred_provider_for(turn_class: str) -> str | None:
 def resolve_provider(turn_class: str, deployment_default: str) -> str:
     """
     Full resolution: policy preference → deployment default → 'host_unspecified'.
+
+    This is the canonical fallback chain. Use this when you need a concrete
+    provider string rather than an optional.
 
     Args:
         turn_class:         The classified turn type.

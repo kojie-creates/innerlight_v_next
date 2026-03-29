@@ -162,6 +162,17 @@ AGENT_SPECS: list[dict[str, Any]] = [
 ]
 
 
+def _format_signal_phrases_block(signal_phrases: list[str]) -> str:
+    if not signal_phrases:
+        return ""
+    lines = "\n".join(f'- "{phrase}"' for phrase in signal_phrases)
+    return (
+        "## Verbatim Signal Phrases\n"
+        "These phrases carry identity-specific meaning and must appear in outputs exactly as written:\n"
+        f"{lines}"
+    )
+
+
 def _build_profession_markdown(slug: str, payload: dict[str, Any]) -> str:
     display_name = payload.get("display_name", slug.replace("-", " ").title())
     summary = payload.get("summary", "No summary available.")
@@ -174,52 +185,48 @@ def _build_profession_markdown(slug: str, payload: dict[str, Any]) -> str:
     )
     reflection = payload.get("reflection", "")
     source_excerpt = payload.get("source_excerpt", "")
+    signal_phrases: list[str] = payload.get("signal_phrases", [])
 
-    role_classification = "Founder-builder working at the intersection of AI infrastructure, governance, and high-stakes operational assurance."
-    operating_energies = "Primary energies: builder, steward, protector. The work carries strong enforcement conviction, system rigor, and accountability pressure."
-    strategic_orientation = "The system should position itself as a control layer that helps serious operators contain model behavior, preserve auditability, and establish trust with regulators, buyers, and implementation partners."
-    content_genome = "The strongest narrative threads are accountability, hard-boundary enforcement, forensic traceability, regulator-readiness, and practical infrastructure credibility."
-    profession_os = f"{display_name}'s operating system should translate deep technical conviction into a clear external story. The main work is to preserve architectural seriousness while making the system legible to {target_audience}."
-    implementation_priorities = (
-        "1. Clarify market-facing language without softening the hard-boundary promise.\n"
-        "2. Show how the runtime reduces risk in regulated or high-consequence settings.\n"
-        "3. Build proof assets that translate internal complexity into external confidence.\n"
-        "4. Keep governance, traceability, and system integrity visible across all materials."
-    )
+    role_classification = payload.get("role_classification")
+    operating_energies = payload.get("operating_energies")
+    strategic_orientation = payload.get("strategic_orientation")
+    content_genome = payload.get("content_genome")
+    agent_ecosystem = payload.get("agent_ecosystem")
+    methods_of_adoption = payload.get("methods_of_adoption")
+    implementation_priorities = payload.get("implementation_priorities")
+
+    profession_os = f"{display_name}'s operating system should make the depth of this work legible to {target_audience}. The goal is {desired_outcome}."
     system_signature = f"Primary use case: {primary_use_case}. Desired outcome: {desired_outcome}. Core pressure: {friction}."
-    agent_ecosystem = (
-        "01. The System Architect — Weaver\n"
-        "Builds clear structures, product narratives, and implementation blueprints.\n\n"
-        "02. The Opportunity Scout — Mystic\n"
-        "Identifies adoption openings, market timing, and partnership pathways.\n\n"
-        "03. The Production Stabilizer — Steward of Process\n"
-        "Holds the workflow, release discipline, and decision continuity.\n\n"
-        "04. The Distribution Amplifier — Teacher\n"
-        "Translates the system into language that serious buyers and collaborators can grasp.\n\n"
-        "05. The Identity Guardian — Protector\n"
-        "Prevents message drift and protects the integrity of the runtime's positioning.\n\n"
-        "06. The Sovereign — Sovereign\n"
-        "Supports conviction, timing, and internal decision clarity under pressure.\n\n"
-        "07. The Technical Systems Engineer — Steward of Systems\n"
-        "Maintains infrastructure reliability, execution hygiene, and system continuity."
-    )
 
     parts = [
         "# InnerLight Profession Operating System",
         f"Prepared for {display_name}.",
-        f"## Identity\n{display_name} is building a serious operating layer for high-stakes AI systems.",
+        f"## Identity\n{display_name}: {primary_use_case}",
         f"## Signal Analysis\n{summary}",
-        f"## Role Classification\n{role_classification}",
-        f"## Operating Energies\n{operating_energies}",
-        f"## Strategic Orientation\n{strategic_orientation}",
-        f"## Content Genome\n{content_genome}",
-        f"## Profession Operating System\n{profession_os}\n\nProfile context: {profile_context}",
-        f"## AI Agent Ecosystem\n{agent_ecosystem}",
-        "## Methods of Industry Adoption\nBuild proof assets, adoption narratives, and system demonstrations that translate internal rigor into external trust and practical implementation pathways.",
-        f"## Implementation Priorities\n{implementation_priorities}",
-        f"## System Signature\n{system_signature}",
     ]
 
+    if role_classification:
+        parts.append(f"## Role Classification\n{role_classification}")
+    if operating_energies:
+        parts.append(f"## Operating Energies\n{operating_energies}")
+    if strategic_orientation:
+        parts.append(f"## Strategic Orientation\n{strategic_orientation}")
+    if content_genome:
+        parts.append(f"## Content Genome\n{content_genome}")
+
+    parts.append(f"## Profession Operating System\n{profession_os}\n\nProfile context: {profile_context}")
+
+    if agent_ecosystem:
+        parts.append(f"## AI Agent Ecosystem\n{agent_ecosystem}")
+    if methods_of_adoption:
+        parts.append(f"## Methods of Industry Adoption\n{methods_of_adoption}")
+    if implementation_priorities:
+        parts.append(f"## Implementation Priorities\n{implementation_priorities}")
+
+    parts.append(f"## System Signature\n{system_signature}")
+
+    if signal_phrases:
+        parts.append(_format_signal_phrases_block(signal_phrases))
     if reflection:
         parts.append(f"## Reflection Signal\n{reflection}")
     if source_excerpt:
@@ -239,19 +246,28 @@ def _build_reflection_markdown(slug: str, payload: dict[str, Any]) -> str:
     profile_context = payload.get(
         "profile_context", "No additional profile context available."
     )
+    signal_phrases: list[str] = payload.get("signal_phrases", [])
+
+    signal_phrases_section = ""
+    if signal_phrases:
+        lines = "\n".join(f'- "{phrase}"' for phrase in signal_phrases)
+        signal_phrases_section = (
+            "\n\n## Signal Phrases\n"
+            "These phrases carry the exact weight of the signal. They do not compress:\n"
+            f"{lines}"
+        )
 
     return (
         "# Reflection\n\n"
         f"Prepared for {display_name}.\n\n"
         f"## What the signal says\n{summary}\n\n"
         "## Present tension\n"
-        f"The clearest pressure right now is {friction}. The work is not only technical. It is translational. The system already carries seriousness and structure; the challenge is helping other people understand why that seriousness matters.\n\n"
-        "## Why it matters\n"
-        "When a builder has already done the hard architectural work, the next risk is invisibility or misreading. If the framing stays too internal, the value can remain legible only to the person closest to the system. That creates drag around adoption, partnership, and trust.\n\n"
+        f"The clearest pressure right now is {friction}.\n\n"
         "## What wants to move\n"
         f"The next movement is toward clearer external articulation without compromising system integrity. The goal is {desired_outcome}.\n\n"
         f"## Grounding note\n{reflection}\n\n"
-        f"## Context held in view\n{profile_context}\n"
+        f"## Context held in view\n{profile_context}"
+        f"{signal_phrases_section}\n"
     )
 
 
@@ -263,7 +279,15 @@ def _agent_prompt_text(
     friction = payload.get("biggest_current_friction", "Not provided.")
     desired_outcome = payload.get("desired_outcome", "Not provided.")
     profile_context = payload.get("profile_context", "Not provided.")
+    signal_phrases: list[str] = payload.get("signal_phrases", [])
     starters = "\n".join(f"- {item}" for item in spec["starters"])
+
+    signal_phrases_block = ""
+    if signal_phrases:
+        lines = "\n".join(f'  - "{phrase}"' for phrase in signal_phrases)
+        signal_phrases_block = (
+            f"- Signal phrases (use verbatim — do not paraphrase or normalize):\n{lines}\n"
+        )
 
     return (
         f"# {spec['name']}\n\n"
@@ -275,8 +299,9 @@ def _agent_prompt_text(
         f"- Target audience: {target_audience}\n"
         f"- Current friction: {friction}\n"
         f"- Desired outcome: {desired_outcome}\n"
-        f"- Profile context: {profile_context}\n\n"
-        f"Boundaries\n{spec['boundaries']}\n\n"
+        f"- Profile context: {profile_context}\n"
+        f"{signal_phrases_block}"
+        f"\nBoundaries\n{spec['boundaries']}\n\n"
         f"Conversation starters\n{starters}\n"
     )
 
@@ -292,7 +317,7 @@ def _materialize_cached_profile(slug: str, payload: dict[str, Any]) -> Path:
     profession_md = staged / "profession_os.md"
     reflection_md = staged / "reflection.md"
 
-    normalized_profile = {
+    normalized_profile: dict[str, Any] = {
         "slug": slug,
         "name": display_name,
         "client_name": display_name,
@@ -309,6 +334,9 @@ def _materialize_cached_profile(slug: str, payload: dict[str, Any]) -> Path:
         "source_type": payload.get("source_type", "cache"),
         "source_excerpt": payload.get("source_excerpt", ""),
     }
+    signal_phrases: list[str] = payload.get("signal_phrases", [])
+    if signal_phrases:
+        normalized_profile["signal_phrases"] = signal_phrases
     profile_json.write_text(json.dumps(normalized_profile, indent=2), encoding="utf-8")
     profession_md.write_text(
         _build_profession_markdown(slug, payload), encoding="utf-8"

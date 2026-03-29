@@ -4,10 +4,38 @@
 
 ---
 
+### 2026-03-29 — Align GPT hybrid handoff inner guard to Claude for full shim parity
+
+**source:** qa_advisory
+**status:** done
+**closed_at:** 2026-03-29
+**closed_by:** Product Steward (truth_cleared_final_report — `_hybrid_artifact_handoff` in `runtime/host_shims/gpt/gpt_host_wrapper.py` updated to add `_is_file_capable_environment()` inner guard matching Claude shim structure exactly: comment "Chat-only environments: do not simulate delivery.", deferred import from `.gpt_artifact_handoff`, and `if not _is_file_capable_environment(delivery_mode): return False` before the `visible_path` check at lines 94–97; GPT behavior unchanged — chat-only modes were already blocked at outer `finalize_client_handoff` boundary; no state mutations; no delivery expansion; QA PASS on all nine checks; RTK truth_cleared_final_report; shim structure now fully parallel at the advisory seam identified by QA in the prior pass)
+
+---
+
+### 2026-03-29 — Complete host_router audit for GPT host selection parity
+
+**source:** blocker_followup
+**status:** done
+**closed_at:** 2026-03-29
+**closed_by:** Product Steward (truth_cleared_final_report — full audit of `host_router.py`, `runtime_entrypoint_wired.py` (step 5c), `runtime/diagnostics/host_environment.py`, and `runtime/providers/policy.py` completed; findings: `runtime_model_host` defaults to `"host_unspecified"` (not `"claude"`); ingress chain resolves empty string to `"host_unspecified"` — no host assumption; all four turn classes in `policy.py` have `preferred_provider=None` — no hardcoded provider preference; `host_environment.py` is pure env-var-driven with no host-name branching; truth promotion in `_validate_client_delivery()` and `_create_delivery_bundle()` is structural file-existence only — no host-specific logic; no hidden `"claude"` assumptions found anywhere in host selection, readiness derivation, or handoff truth promotion; no implementation required; all success criteria satisfied)
+
+---
+
+### 2026-03-29 — Audit GPT runpack for host-shim parity coverage
+
+**source:** blocker_followup
+**status:** done
+**closed_at:** 2026-03-29
+**closed_by:** Product Steward (truth_cleared_final_report — manifest audit complete: `gpt_runpack_v1.md` correctly declares both `runtime/host_shims/gpt/gpt_artifact_handoff.py` and `runtime/host_shims/gpt/gpt_host_wrapper.py` under `## Host-specific overlay`; parity requirement IS applicable — shims are in the runpack delivery scope; built runpack at `distributions/runpacks/v1_gpt_runpack/` confirmed stale — both shim files predate all GPT parity Engineering changes; gap is packaging staleness only, not a structural or manifest gap; no silent exclusion — manifest and source are correct; runpack rebuild required to propagate shim fixes to GPT deployment path; Distribution Packager triggered as next step)
+
+---
+
 ### 2026-03-29 — Align GPT host path to Claude parity and audit host selection default
 
 **source:** system_observation
 **status:** open
+**partial_completion_note:** Three shim-layer changes are truth-cleared (bootstrap help text, `gpt_artifact_handoff.py` capability detection, `gpt_host_wrapper.py` delivery_mode pass-through, and `_hybrid_artifact_handoff` inner guard). Full item closure pending resolution of two follow-up items: `host_router.py` audit and GPT runpack host-shim parity coverage audit (see open items above).
 **goal:** Ensure GPT reaches the same seamless end-to-end behavior as Claude across profile ingress, save, `/client` execution, packaging, and artifact handoff; confirm host selection is explicit and intentional rather than silently biased by the current default `innerlight_host = "claude"`.
 
 **tasks:**

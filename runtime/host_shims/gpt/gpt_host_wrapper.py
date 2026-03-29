@@ -91,6 +91,11 @@ def _hybrid_artifact_handoff(bundle_path: Path) -> bool:
 
         delivery_mode = _extract_delivery_mode_from_router()
 
+        # Chat-only environments: do not simulate delivery.
+        from .gpt_artifact_handoff import _is_file_capable_environment
+        if not _is_file_capable_environment(delivery_mode):
+            return False
+
         if delivery_mode == "visible_path":
             _mark_successful_handoff(delivery_mode)
             return True

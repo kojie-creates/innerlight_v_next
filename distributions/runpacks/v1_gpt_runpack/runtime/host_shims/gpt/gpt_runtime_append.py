@@ -5,24 +5,15 @@ GPT-local runtime append layer for InnerLight.
 
 Purpose:
 - append GPT-local kernel snapshot data to existing /runtime output
-- append GPT execution proof to distinguish live execution from simulation
 - preserve the current runtime contract
 - let the new support layer prove itself before promotion
 """
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
-from ...entry.execution_proof import run_execution_proof
 from .gpt_runtime_snapshot import build_runtime_snapshot
-
-# STATE_ROOT derived from __file__ location.
-# gpt_runtime_append.py lives at: runtime/host_shims/gpt/
-# parents[3] from this file resolves to the runpack root,
-# consistent with how runtime_entrypoint_wired.py computes RUNTIME_ROOT.
-_STATE_ROOT = Path(__file__).resolve().parents[3] / "runtime_state"
 
 
 def append_runtime_snapshot(
@@ -30,7 +21,7 @@ def append_runtime_snapshot(
     router: Any,
 ) -> str:
     """
-    Append GPT-local snapshot data and execution proof to an existing /runtime payload.
+    Append GPT-local snapshot data to an existing /runtime payload.
 
     This is intentionally additive:
     - does not replace current runtime output
@@ -79,43 +70,6 @@ def append_runtime_snapshot(
                 "",
                 "GPT SNAPSHOT NOTES",
                 *([f"- {item}" for item in notes] if notes else ["- none"]),
-            ]
-        )
-
-    # Execution proof block — appended last.
-    # Invokes run_execution_proof() via the shared execution_proof module.
-    # A confirmed state with a valid nonce and timestamp is only producible
-    # by real Python execution (file write + hash + readback cycle).
-    # Fails gracefully: any exception yields proof_state: unavailable
-    # and leaves all preceding output intact.
-    try:
-        proof = run_execution_proof(_STATE_ROOT)
-        # Extract timestamp from proof filename: proof_{nonce}_{timestamp}.txt
-        ts = "none"
-        if proof.proof_path:
-            try:
-                stem = Path(proof.proof_path).stem  # proof_{nonce}_{timestamp}
-                parts = stem.split("_", 2)
-                ts = parts[2] if len(parts) == 3 else "none"
-            except Exception:
-                ts = "none"
-        appended.extend(
-            [
-                "",
-                "GPT EXECUTION PROOF",
-                f"- execution_state: {proof.state}",
-                f"- nonce: {proof.nonce[:8]}",
-                f"- timestamp: {ts}",
-                f"- sha256: {proof.sha256[:16] if proof.sha256 else 'none'}",
-            ]
-        )
-    except Exception as exc:
-        appended.extend(
-            [
-                "",
-                "GPT EXECUTION PROOF",
-                "- execution_state: unavailable",
-                f"- reason: {' '.join(str(exc).split()[:10])}",
             ]
         )
 

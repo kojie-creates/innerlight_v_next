@@ -5,6 +5,11 @@ Purpose:
 - complete native attachment handoff for /client in the GPT host path
 - preserve shared builder truth
 - upgrade /client from blocked -> executed only after real handoff succeeds
+
+GPT-specific handoff rules:
+- in file-capable GPT environments, support real file handoff
+- in chat-only GPT environments, do not simulate delivery
+- capability must be detected, not assumed
 """
 
 from __future__ import annotations
@@ -17,6 +22,33 @@ import re
 _ATTACHMENT_BLOCKED_STAGE = "blocked_stage: artifact_handoff"
 _STATUS_BLOCKED = "status: blocked"
 _STATUS_EXECUTED = "status: executed"
+
+# Delivery modes that indicate a file-capable GPT environment.
+_FILE_CAPABLE_DELIVERY_MODES = {
+    "visible_path",
+    "host_attachment",
+    "download_link",
+}
+
+# Delivery modes that indicate a chat-only GPT environment.
+_CHAT_ONLY_DELIVERY_MODES = {
+    "none",
+    "chat_only",
+    "",
+}
+
+
+def _is_file_capable_environment(delivery_mode: str) -> bool:
+    """
+    Detect whether the GPT host environment supports real file handoff.
+
+    Returns True only for known file-capable delivery modes.
+    Returns False for chat-only environments and unknown modes.
+
+    Capability is detected, not assumed.
+    Unknown delivery modes are treated as not file-capable.
+    """
+    return delivery_mode.strip().lower() in _FILE_CAPABLE_DELIVERY_MODES
 
 
 def _extract_delivery_bundle_path(output_text: str) -> str:
@@ -55,7 +87,18 @@ def finalize_client_handoff(
     output_text: str,
     *,
     artifact_handoff_handler: Callable[[Path], bool] | None = None,
+    delivery_mode: str = "",
 ) -> str:
+    """
+    Finalize /client artifact handoff for the GPT host.
+
+    GPT-specific behavior:
+    - if the environment is chat-only, return the blocked output unchanged
+      (do not simulate delivery)
+    - if the environment is file-capable, attempt real handoff via handler
+    - if no handler is provided in a file-capable environment, the blocked
+      output is returned unchanged (handoff cannot complete without a handler)
+    """
     text = output_text or ""
 
     if not _has_artifact_handoff_block(text):
@@ -69,6 +112,11 @@ def finalize_client_handoff(
     if not bundle_path.exists() or not bundle_path.is_file():
         return text
 
+    # Chat-only environment: do not simulate delivery.
+    if not _is_file_capable_environment(delivery_mode):
+        return text
+
+    # File-capable environment: real handoff requires a handler.
     if artifact_handoff_handler is None:
         return text
 

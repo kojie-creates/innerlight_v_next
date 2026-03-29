@@ -38,6 +38,17 @@ def map_friction(
             "friction_signal": "missing_diagnostics",
         }
 
+    # Idle / empty status — system is between turns, not in an error state.
+    # Empty string, "none", "idle", and "conversation" all mean the same thing:
+    # the runtime is at rest. This must resolve before the executed/blocked
+    # checks so idle state is never misclassified as unknown.
+    if not status or status in {"none", "idle", "conversation"}:
+        return {
+            "friction_type": "none",
+            "friction_owner": "none",
+            "friction_signal": "idle",
+        }
+
     if status == "executed":
         return {
             "friction_type": "none",

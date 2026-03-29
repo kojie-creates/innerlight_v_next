@@ -22,7 +22,27 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
+from runtime.signal.signal_engine import SignalContext, SignalEngine
+
 JSONDict = dict[str, Any]
+
+# Module-level engine instance — stateless; safe to share across calls.
+_signal_engine = SignalEngine()
+
+
+# Turn classification values — derived inline during mediation.
+# No contract expansion required; derivation is OS-state-driven only.
+TURN_CLASS_COMMAND_FOLLOWUP = "command_followup"
+TURN_CLASS_SYSTEM_QUERY = "system_query"
+TURN_CLASS_GENERAL = "general_conversation"
+
+# Keywords that signal the user is asking about InnerLight OS state.
+# Pattern-based and OS-vocabulary-anchored, not NLP inference.
+_SYSTEM_QUERY_TOKENS: frozenset[str] = frozenset({
+    "runtime", "debug", "verify", "innerlight", "host",
+    "adapter", "fingerprint", "kernel", "ingress", "router",
+    "your state", "system state", "what host", "what model",
+})
 
 
 @dataclass
@@ -44,6 +64,15 @@ class MediationContext:
     # Step 3: OS-level persona constraints
     persona_constraints: JSONDict = field(default_factory=dict)
 
+    # Turn classification — derived inline, OS-state-driven.
+    # Values: command_followup | system_query | general_conversation
+    turn_class: str = TURN_CLASS_GENERAL
+
+    # Step 5: Signal pipeline output.
+    # Populated only for general_conversation turns (signal engine scope).
+    # Must not be exposed to the user or included in response text.
+    signal_context: Optional[SignalContext] = None
+
     # Sentinel: confirms mediation was applied (replaces bare passthrough marker)
     mediation_applied: bool = True
 
@@ -63,6 +92,7 @@ class ConversationMediator:
         *,
         runtime_health_state: Optional[JSONDict] = None,
         host_environment: Optional[JSONDict] = None,
+        prior_signal: Optional[str] = None,
     ) -> MediationContext:
         """
         Execute the full mediation pipeline and return a MediationContext.
@@ -76,9 +106,12 @@ class ConversationMediator:
                        not modified by mediation).
             runtime_health_state: Current OS runtime health dict from HostRouter.
             host_environment: Resolved host environment dict from HostRouter.
+            prior_signal: The signal category from the previous clarification
+                          turn, if one occurred.  Forwarded to SignalEngine for
+                          persistence scoring.  None when no prior signal.
 
         Returns:
-            MediationContext with all three mediation steps applied.
+            MediationContext with all mediation steps applied.
         """
         health = runtime_health_state or {}
         env = host_environment or {}
@@ -93,6 +126,17 @@ class ConversationMediator:
 
         # Step 3 — OS Persona Constraints
         ctx = self._apply_persona_constraints(ctx, env)
+
+        # Step 4 — Turn Classification (inline, OS-state-driven)
+        # Derives turn_class from runtime state and input tokens.
+        # No NLP inference. No model involvement. Pure OS-state pattern match.
+        ctx = self._classify_turn(ctx, raw_input, health)
+
+        # Step 5 — Signal Pipeline (general_conversation turns only)
+        # Signal engine scope: non-command conversational input.
+        # system_query and command_followup turns are not signal-processed.
+        if ctx.turn_class == TURN_CLASS_GENERAL:
+            ctx = self._run_signal_pipeline(ctx, raw_input, prior_signal=prior_signal)
 
         return ctx
 
@@ -194,4 +238,97 @@ class ConversationMediator:
         constraints["os_identity"] = "InnerLight"
 
         ctx.persona_constraints = constraints
+        return ctx
+
+    # ------------------------------------------------------------------
+    # Step 4: Turn Classification
+    # ------------------------------------------------------------------
+
+    def _classify_turn(
+        self,
+        ctx: MediationContext,
+        raw_input: str,
+        health: JSONDict,
+    ) -> MediationContext:
+        """
+        Derive turn_class from OS state and input token patterns.
+
+        Classification rules (evaluated in priority order):
+
+        1. command_followup
+           A command recently executed successfully (last_successful_command is
+           non-empty in runtime health state).  The turn is contextually
+           downstream of that command.
+
+        2. system_query
+           The user's input contains OS-vocabulary tokens that indicate they
+           are asking about InnerLight runtime state, host identity, or system
+           behavior.  Detection is token-based, not NLP inference.
+
+        3. general_conversation
+           Default.  No OS-state trigger matched.
+
+        Contract rules:
+        - Classification is determined by OS state only.
+        - Model must not infer or override turn_class.
+        - No token matching against user intent — only against OS vocabulary.
+        """
+        # Rule 1: system_query — OS vocabulary token match takes first priority.
+        # A question about system state is always a system_query, even after a command.
+        # This must run before command_followup so post-command OS questions are
+        # not misclassified as followups.
+        normalised = raw_input.lower()
+        for token in _SYSTEM_QUERY_TOKENS:
+            if token in normalised:
+                ctx.turn_class = TURN_CLASS_SYSTEM_QUERY
+                return ctx
+
+        # Rule 2: command_followup — prior command context is available.
+        # Only applies when the input does not signal OS-state intent.
+        last_cmd = str(health.get("last_successful_command") or "").strip()
+        if last_cmd:
+            ctx.turn_class = TURN_CLASS_COMMAND_FOLLOWUP
+            return ctx
+
+        # Rule 3: general_conversation — default.
+        ctx.turn_class = TURN_CLASS_GENERAL
+        return ctx
+
+    # ------------------------------------------------------------------
+    # Step 5: Signal Pipeline
+    # ------------------------------------------------------------------
+
+    def _run_signal_pipeline(
+        self,
+        ctx: MediationContext,
+        raw_input: str,
+        *,
+        prior_signal: Optional[str] = None,
+    ) -> MediationContext:
+        """
+        Run the InnerLight Signal Processing Pipeline for general_conversation turns.
+
+        Calls SignalEngine.process() and attaches the resulting SignalContext
+        to the MediationContext.  The SignalContext must be forwarded to the
+        response layer before model generation.
+
+        Scope boundary (from signal_engine.py):
+          - Governs non-command conversational input only.
+          - Does not expose signal logic, archetype labels, or mechanics to user.
+          - Does not blend signals or produce multi-branch responses.
+          - Does not call the model; does not generate response text.
+
+        Args:
+            ctx:           In-progress MediationContext (turn_class already set).
+            raw_input:     The raw non-command user message.
+            prior_signal:  Signal category from the previous clarification turn,
+                           or None when no prior signal is available.
+
+        Returns:
+            MediationContext with signal_context populated.
+        """
+        ctx.signal_context = _signal_engine.process(
+            raw_input,
+            prior_signal=prior_signal,
+        )
         return ctx
