@@ -4,6 +4,81 @@
 
 ---
 
+### 2026-03-29 — Investigate `/runtime` Output Divergence Across Environments
+
+**source:** live_runtime_gap
+**status:** done
+**owner:** Architecture / MCP Integration
+**goal:**
+- Determine why `/runtime` appears to differ across Claude and GPT environments even when `/debug` shows identical core runtime state
+**success_criteria:**
+- Confirm whether compared Claude and GPT runs were on the same build/revision
+- Compare `/runtime` formatter/render path across both environments
+- Verify whether either client wrapper enriches, truncates, or remaps `/runtime` output
+- Confirm whether header/banner text can resolve from an internal handler name instead of the public command name in any branch
+- Run `/verify` across both environments and determine whether divergence is isolated to `/runtime` presentation
+- Produce a final root-cause conclusion categorized as one of: formatter divergence, wrapper behavior, build mismatch, or other confirmed cause
+**constraints:**
+- Do not assume GPT-only host resolution failure without evidence
+- Treat matching `/debug` output as current source-of-truth for core runtime parity
+- Do not diagnose host identity resolution as root cause unless supported by direct output
+- Scope investigation to presentation/rendering, wrapper behavior, and version/build parity unless new evidence appears
+**closed_at:** 2026-03-29
+**closed_by:** Product Steward (qa_pass — `_render_runtime()` hardcodes `INNERLIGHT RUNTIME — /runtime · executed`; no source or runpack code path produces `/runtime-truth-keeper`; Claude and GPT host wrappers append runtime snapshot blocks through structurally identical logic; `/verify` output is identical across hosts; root-cause conclusion: observed divergence is not produced by the current codebase and is most likely wrapper behavior or build mismatch rather than formatter/runtime divergence)
+
+---
+
+### 2026-03-29 — Add per-call host propagation to MCP runtime tools
+
+**source:** live_runtime_gap
+**status:** done
+**owner:** Architecture / MCP Integration
+**goal:**
+- Ensure InnerLight host identity is resolved consistently per request across all MCP invocation surfaces by passing an explicit host signal on each call, rather than relying on process-scoped environment state or context-dependent fallback behavior
+**tasks:**
+- Audit MCP tool entrypoints to identify where host identity is currently omitted
+- Add optional `host` parameter to runtime-executing MCP tools: `runtime_status`, `verify_runtime`, `debug_runtime`, and any client-executing tool such as `/client`
+- Validate allowed host values: `claude`, `gpt`, `grok`
+- Pass the selected host through to bootstrap as explicit `--host <value>`
+- Preserve truthful behavior when no host is passed: report `host_unspecified`, do not silently collapse to Claude or GPT
+- Verify runtime output remains transparent and accurate for the current call: `model_host`, `adapter`, snapshot blocks
+- Confirm host identity resolves consistently across different caller surfaces using the same MCP server process
+- Document the fallback rule explicitly if `host` is omitted
+**files_to_review:**
+- `innerlight_mcp.py`
+- `innerlight_bootstrap.py`
+- `runtime/entry/runtime_entrypoint_wired.py`
+- `runtime/router/host_router.py`
+- Any MCP tool registration surface that invokes runtime commands
+**success_criteria:**
+- The same MCP server process can truthfully serve Claude, GPT, and neutral calls without sticky host bleed
+- `/runtime` reports `model_host: claude` and `adapter: generic+claude` when called with `host=claude`
+- `/runtime` reports `model_host: gpt` and `adapter: generic+gpt` when called with `host=gpt`
+- `/runtime` reports `model_host: host_unspecified` and `adapter: generic+host` when no host is passed
+- `/verify`, `/debug`, and client-executing calls follow the same host-resolution behavior
+- No caller surface depends on inherited process env alone for correct host identity
+**constraints:**
+- No command registry changes
+- No new public slash commands
+- Preserve locked shared-runtime vs host-layer truth model
+- Do not infer host from assistant identity unless that signal is explicitly available in the request path
+- No silent default to Claude or GPT when host is absent
+**closed_at:** 2026-03-29
+**closed_by:** Product Steward (already_satisfied — all success criteria covered by existing closed item "Add per-call host parameter to MCP runtime tools" which confirmed: per-call `host` parameter on all 6 runtime-executing MCP tools, validation against allowed hosts, `host_unspecified` fallback when omitted, no sticky host bleed across calls, live proof of correct `model_host`/`adapter` resolution per caller; no new implementation required)
+
+---
+
+### 2026-03-29 — Add per-call host parameter to MCP runtime tools
+
+**source:** architecture_decision
+**status:** done
+**closed_at:** 2026-03-29
+**closed_by:** Product Steward (truth_cleared_final_report — `innerlight_mcp.py` updated with per-call `host: str = ""` parameter on all 6 runtime-executing tools: `runtime_status`, `verify_runtime`, `debug_runtime`, `trace_runtime`, `client_run`, `profile_run`; `run_innerlight_command` accepts `host` per-call, validates against `_ALLOWED_HOSTS = {"gpt", "claude", "grok", ""}`, resolves per-call arg → `INNERLIGHT_HOST` env fallback → `host_unspecified`; `--host` only appended to bootstrap cmd when `resolved_host` is truthy; `INNERLIGHT_HOST` default changed from `"claude"` to `""`; live proof in same session: `runtime_status()` → `run-20260329T150622Z` `model_host: gpt` / `runtime_status(host="claude")` → `run-20260329T150639Z` `model_host: claude` — same server, no cross-call bleed; `memory_status` excluded per scope; no command registry changes; no new slash commands; QA PASS on all nine checks; RTK truth_cleared_final_report)
+
+**owner:** Architecture / MCP Integration
+
+---
+
 ### 2026-03-29 — Align GPT hybrid handoff inner guard to Claude for full shim parity
 
 **source:** qa_advisory
@@ -34,8 +109,9 @@
 ### 2026-03-29 — Align GPT host path to Claude parity and audit host selection default
 
 **source:** system_observation
-**status:** open
-**partial_completion_note:** All code and package parity work is complete and truth-cleared: bootstrap help text updated; `gpt_artifact_handoff.py` capability detection aligned; `gpt_host_wrapper.py` delivery_mode pass-through and `_hybrid_artifact_handoff` inner guard added; `host_router.py` audit confirmed clean (no hidden `"claude"` assumptions, `"host_unspecified"` fallback, fully host-neutral policy table); built runpack rebuilt — both GPT shim files confirmed identical to source. One success criterion remains unverified: *"GPT completes the same end-to-end flow as Claude with no manual assist"* — that is a behavioral claim requiring a live GPT-path execution run producing `status: executed`. Closure held pending that live verification.
+**status:** done
+**closed_at:** 2026-03-29
+**closed_by:** Product Steward (truth_cleared_final_report — all success criteria satisfied: (1) bootstrap help text updated to include `"claude"` as valid `--host` option; (2) `gpt_artifact_handoff.py` capability detection aligned to Claude shim — `_FILE_CAPABLE_DELIVERY_MODES`, `_CHAT_ONLY_DELIVERY_MODES`, `_is_file_capable_environment()`, `delivery_mode` param, chat-only guard; (3) `gpt_host_wrapper.py` `delivery_mode` pass-through and `_hybrid_artifact_handoff` inner guard added; (4) `host_router.py` audit confirmed clean — no hidden `"claude"` assumptions, `"host_unspecified"` fallback, fully host-neutral policy table; (5) `innerlight_mcp.py` hardcoded `"claude"` default removed — host now driven by `INNERLIGHT_HOST` env var only; (6) `innerlight_bootstrap.py` strengthened — `resolved_host` resolves to `"host_unspecified"` instead of `""`, silent `or not resolved_host` GPT catch removed, each host branch now explicit; (7) GPT runpack rebuilt — both shim files confirmed identical to source; (8) live GPT-path proof run confirmed: `model_host: gpt`, `adapter: generic+gpt`, `status: executed`, `ingress_surface: mcp` — run-20260329T145051Z; no hidden Claude dependency remains; host selection is explicit, stable, and intentional; shared runtime truth model unchanged)
 **goal:** Ensure GPT reaches the same seamless end-to-end behavior as Claude across profile ingress, save, `/client` execution, packaging, and artifact handoff; confirm host selection is explicit and intentional rather than silently biased by the current default `innerlight_host = "claude"`.
 
 **tasks:**
