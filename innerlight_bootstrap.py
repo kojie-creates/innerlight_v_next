@@ -142,4 +142,5 @@ def main() -> int:
         return 2
 
 
-if __name__ == "__ma
+if __name__ == "__main__":
+    sys.exit(main())
