@@ -231,6 +231,42 @@ Architecture / Runtime
 
 ---
 
+### 2026-03-29 — Signal Fidelity: Preserve verbatim phrases through rendering pipeline
+
+**source:** live_output_gap
+**status:** open
+**depends_on:** Phase 8 complete ✅
+
+**goal:**
+Ensure identity-dense phrases in a profile survive the rendering transformation verbatim — not summarized, not normalized, not restated.
+
+**tasks:**
+
+- add `signal_phrases` field to profile candidate JSON schema
+- pass `signal_phrases` through `_build_profile_payload` to the rendering context
+- inject verbatim constraint into the agent rendering prompt: phrases in `signal_phrases` must appear exactly as written
+- update `jake-mcdonough.json` candidate with the three identified phrases
+
+**success_criteria:**
+
+- "I built SAEONYX anyway." appears in Jake's profession_os output
+- "kills itself if it crosses a red line" appears in Jake's profession_os output
+- "Cancer Genomics" appears meaningfully (not buried or dropped)
+- all other output remains clean, structured, truthful
+- no hallucination introduced
+
+**constraints:**
+
+- minimal change surface only
+- no new roles, no new architecture layer
+- signal_phrases is additive — absence of field must not break existing profiles (Kojie, Chelsea)
+- do not touch theme, delivery, or schema validation logic
+
+**owner:**
+Engineering / Signal Fidelity
+
+---
+
 ### 2026-03-28 — Phase 8: Introduce MCP-Based Packet Transport\*\*
 
 **source:** system_build

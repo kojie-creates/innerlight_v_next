@@ -63,8 +63,9 @@ def _build_profile_payload(
     source_type: str = "manual_profile",
     source_excerpt: str = "",
     generated_at: str | None = None,
-) -> dict[str, str]:
-    return {
+    signal_phrases: list | None = None,
+) -> dict:
+    payload: dict = {
         "display_name": display_name,
         "source_type": source_type,
         "generated_at": generated_at,
@@ -77,6 +78,9 @@ def _build_profile_payload(
         "reflection": reflection,
         "source_excerpt": source_excerpt,
     }
+    if signal_phrases:
+        payload["signal_phrases"] = signal_phrases
+    return payload
 
 
 def _save_profile_payload(slug: str, payload: dict[str, str]) -> str:
@@ -216,6 +220,7 @@ def _build_profile_save_candidate(slug: str) -> dict[str, str] | None:
         profile_context=source["profile_context"],
         reflection=source["reflection"],
         source_type=source.get("source_type", "profile"),
+        signal_phrases=source.get("signal_phrases") or None,
     )
 
 

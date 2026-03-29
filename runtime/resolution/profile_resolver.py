@@ -162,6 +162,17 @@ AGENT_SPECS: list[dict[str, Any]] = [
 ]
 
 
+def _format_signal_phrases_block(signal_phrases: list[str]) -> str:
+    if not signal_phrases:
+        return ""
+    lines = "\n".join(f'- "{phrase}"' for phrase in signal_phrases)
+    return (
+        "## Verbatim Signal Phrases\n"
+        "These phrases carry identity-specific meaning and must appear in outputs exactly as written:\n"
+        f"{lines}"
+    )
+
+
 def _build_profession_markdown(slug: str, payload: dict[str, Any]) -> str:
     display_name = payload.get("display_name", slug.replace("-", " ").title())
     summary = payload.get("summary", "No summary available.")
@@ -174,6 +185,7 @@ def _build_profession_markdown(slug: str, payload: dict[str, Any]) -> str:
     )
     reflection = payload.get("reflection", "")
     source_excerpt = payload.get("source_excerpt", "")
+    signal_phrases: list[str] = payload.get("signal_phrases", [])
 
     role_classification = "Founder-builder working at the intersection of AI infrastructure, governance, and high-stakes operational assurance."
     operating_energies = "Primary energies: builder, steward, protector. The work carries strong enforcement conviction, system rigor, and accountability pressure."
@@ -220,6 +232,8 @@ def _build_profession_markdown(slug: str, payload: dict[str, Any]) -> str:
         f"## System Signature\n{system_signature}",
     ]
 
+    if signal_phrases:
+        parts.append(_format_signal_phrases_block(signal_phrases))
     if reflection:
         parts.append(f"## Reflection Signal\n{reflection}")
     if source_excerpt:
@@ -239,6 +253,16 @@ def _build_reflection_markdown(slug: str, payload: dict[str, Any]) -> str:
     profile_context = payload.get(
         "profile_context", "No additional profile context available."
     )
+    signal_phrases: list[str] = payload.get("signal_phrases", [])
+
+    signal_phrases_section = ""
+    if signal_phrases:
+        lines = "\n".join(f'- "{phrase}"' for phrase in signal_phrases)
+        signal_phrases_section = (
+            "\n\n## Signal Phrases\n"
+            "These phrases carry the exact weight of the signal. They do not compress:\n"
+            f"{lines}"
+        )
 
     return (
         "# Reflection\n\n"
@@ -251,7 +275,8 @@ def _build_reflection_markdown(slug: str, payload: dict[str, Any]) -> str:
         "## What wants to move\n"
         f"The next movement is toward clearer external articulation without compromising system integrity. The goal is {desired_outcome}.\n\n"
         f"## Grounding note\n{reflection}\n\n"
-        f"## Context held in view\n{profile_context}\n"
+        f"## Context held in view\n{profile_context}"
+        f"{signal_phrases_section}\n"
     )
 
 
@@ -263,7 +288,15 @@ def _agent_prompt_text(
     friction = payload.get("biggest_current_friction", "Not provided.")
     desired_outcome = payload.get("desired_outcome", "Not provided.")
     profile_context = payload.get("profile_context", "Not provided.")
+    signal_phrases: list[str] = payload.get("signal_phrases", [])
     starters = "\n".join(f"- {item}" for item in spec["starters"])
+
+    signal_phrases_block = ""
+    if signal_phrases:
+        lines = "\n".join(f'  - "{phrase}"' for phrase in signal_phrases)
+        signal_phrases_block = (
+            f"- Signal phrases (use verbatim — do not paraphrase or normalize):\n{lines}\n"
+        )
 
     return (
         f"# {spec['name']}\n\n"
@@ -275,8 +308,9 @@ def _agent_prompt_text(
         f"- Target audience: {target_audience}\n"
         f"- Current friction: {friction}\n"
         f"- Desired outcome: {desired_outcome}\n"
-        f"- Profile context: {profile_context}\n\n"
-        f"Boundaries\n{spec['boundaries']}\n\n"
+        f"- Profile context: {profile_context}\n"
+        f"{signal_phrases_block}"
+        f"\nBoundaries\n{spec['boundaries']}\n\n"
         f"Conversation starters\n{starters}\n"
     )
 
@@ -292,7 +326,7 @@ def _materialize_cached_profile(slug: str, payload: dict[str, Any]) -> Path:
     profession_md = staged / "profession_os.md"
     reflection_md = staged / "reflection.md"
 
-    normalized_profile = {
+    normalized_profile: dict[str, Any] = {
         "slug": slug,
         "name": display_name,
         "client_name": display_name,
@@ -309,6 +343,9 @@ def _materialize_cached_profile(slug: str, payload: dict[str, Any]) -> Path:
         "source_type": payload.get("source_type", "cache"),
         "source_excerpt": payload.get("source_excerpt", ""),
     }
+    signal_phrases: list[str] = payload.get("signal_phrases", [])
+    if signal_phrases:
+        normalized_profile["signal_phrases"] = signal_phrases
     profile_json.write_text(json.dumps(normalized_profile, indent=2), encoding="utf-8")
     profession_md.write_text(
         _build_profession_markdown(slug, payload), encoding="utf-8"
