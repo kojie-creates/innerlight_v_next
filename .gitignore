@@ -4,6 +4,8 @@
 *.session
 .DS_STORE
 
-# Profile candidate files — written at runtime, not tracked in git
+# Runtime-generated files — not tracked in git
 runtime/data/profile_candidates/
 runtime_state/
+artifacts/delivered/
+staged/
