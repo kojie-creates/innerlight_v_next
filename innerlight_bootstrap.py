@@ -43,6 +43,8 @@ PROJECT_ROOT = Path(__file__).resolve().parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from runtime.entry.host_validation import validate_host  # noqa: E402
+
 
 def _load_runtime_handler(host: str | None = None) -> tuple[Callable[[str], str], str]:
     """
@@ -98,7 +100,15 @@ def _load_runtime_handler(host: str | None = None) -> tuple[Callable[[str], str]
 
 
 def run_innerlight(user_input: str, host: str | None = None) -> str:
-    handler, _source = _load_runtime_handler(host=host)
+    validation = validate_host(host)
+    if not validation.valid:
+        return (
+            "command: system\n"
+            "status: blocked\n"
+            "reason: host_validation_failed\n"
+            f"detail: {validation.reason}"
+        )
+    handler, _source = _load_runtime_handler(host=validation.host)
     result = handler(user_input)
     return result if isinstance(result, str) else str(result)
 

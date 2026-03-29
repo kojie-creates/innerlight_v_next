@@ -21,6 +21,18 @@ The Bridge Packet is the interface between the Claude host layer (`innerlight_mc
 
 ## 2. Input Contract
 
+### Common Optional Input Fields
+
+The following optional field applies to all runtime-executing MCP tools: `runtime_status`, `verify_runtime`, `debug_runtime`, `trace_runtime`, `client_run`, and `profile_run`.
+
+| Field  | Type   | Required | Description                                                                 |
+|--------|--------|----------|-----------------------------------------------------------------------------|
+| `host` | string | no       | Host identity to use for this call (e.g. `claude`, `gpt`, `grok`). When omitted, the MCP server reports `host_unspecified`. Do not fabricate a value. |
+
+The behavioral rule for when and how to pass `host` is owned by `canonical/adapters/generic_adapter.md` § **MCP Host Propagation Rule**.
+
+---
+
 ### Tool: `client_run`
 
 Input fields:
@@ -28,12 +40,12 @@ Input fields:
 | Field | Type   | Required | Description                                        |
 |-------|--------|----------|----------------------------------------------------|
 | `slug` | string | yes      | Profile slug identifying the target client (e.g. `kojie-montanez`) |
+| `host` | string | no       | See Common Optional Input Fields above             |
 
 Rules:
 
 - `slug` must be non-empty after stripping whitespace
 - `slug` must match an available profile in `runtime/data/profile_candidates/`
-- No other input fields are defined for `client_run`
 
 ---
 
@@ -107,3 +119,14 @@ It does not govern:
 - command routing rules (see `canonical/router/command_router.md`)
 - command registry authority (see `canonical/commands/command_registry.md`)
 - artifact lifecycle (see `canonical/schemas/artifact_lifecycle.md`)
+- host propagation behavior (see `canonical/adapters/generic_adapter.md` § MCP Host Propagation Rule)
+
+---
+
+## 8. Host Propagation Contract
+
+This schema declares `host` as an optional input field on runtime-executing MCP tools (see Section 2).
+
+**Authority boundary:** This schema owns the field declaration only. The behavioral rule — when to pass `host`, what values are valid, what the fallback is when `host` is omitted — is owned exclusively by `canonical/adapters/generic_adapter.md` § **MCP Host Propagation Rule**.
+
+Do not duplicate the behavioral rule here. Changes to host propagation behavior are made in `generic_adapter.md`, not in this schema.
