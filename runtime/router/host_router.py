@@ -1886,4 +1886,3 @@ if __name__ == "__main__":
     parser.add_argument("input", help="Raw user input")
     args = parser.parse_args()
     print(handle_user_turn(args.input), end="")
-                                                 
