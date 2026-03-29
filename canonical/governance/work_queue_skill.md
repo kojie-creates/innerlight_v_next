@@ -52,6 +52,7 @@ This skill does not:
 - modify queue status directly
 - inspect `handoff_packets/` or prior-run artifacts
 - infer work items from sources other than `work_queue.md`
+- close runtime comparison items without raw paired evidence from both environments in the same session (see `canonical/governance/validation_layer_rules.md` Section 8)
 
 ---
 

@@ -114,3 +114,48 @@ The validation layer does not:
 - classify signals
 - perform structural design
 - implement changes
+
+---
+
+## 8. Evidence-Gated Closure Discipline for Runtime Comparisons
+
+When a work item involves comparing runtime behavior across hosts, connectors, or environments, the following rules govern closure.
+
+### 8.1 Minimum Evidence for Closure
+
+A runtime comparison item may only be closed when raw paired outputs from both environments have been captured in the same session and are directly referenced in the closure note.
+
+Summarized claims, reported results from prior sessions, or secondhand descriptions of output do not satisfy the evidence requirement.
+
+### 8.2 Forbidden Closure Language Without Paired Evidence
+
+The following terms must not appear in closure notes unless raw paired outputs are present and referenced:
+
+- "resolved"
+- "fixed"
+- "fully evidenced closure"
+- "identical"
+
+If paired evidence is not available, the closure note must use qualifying language such as "claim pending verification," "reported but not directly verified," or "evidence incomplete."
+
+### 8.3 Contradictory Observation Rule
+
+Any still-live contradictory observation blocks closure until reconciled. A contradictory observation is any directly captured output that conflicts with the claimed conclusion. The contradiction must be resolved by new direct evidence, not by reinterpretation of the existing summary.
+
+### 8.4 Closure Language Separation
+
+Closure notes must explicitly distinguish between three categories:
+
+- Reported summary: what a prior role or session claimed
+- Likely interpretation: what the evidence suggests but does not prove
+- Directly evidenced conclusion: what raw outputs in the current session confirm
+
+These categories must not be blended. A closure note that presents a reported summary as though it were a directly evidenced conclusion is a truth violation.
+
+### 8.5 Status Downgrade When Evidence Is Missing
+
+When Product Steward, QA Tester, or Runtime Truth Keeper encounters a comparison item where direct paired evidence is missing, the item must not receive clean closure. Instead, the status or closure note must include an explicit qualifying marker such as `claim_pending_verification` indicating that the conclusion has not been directly verified.
+
+### 8.6 Scope
+
+These rules apply to any work item that compares runtime output, behavior, or state across two or more hosts, environments, connectors, or build versions. They do not apply to single-environment implementation items or items that do not involve cross-environment comparison claims.

@@ -4,6 +4,43 @@
 
 ---
 
+### 2026-03-29 — Enforce evidence-gated closure discipline for runtime comparisons
+
+**source:** validation_failure
+**status:** done
+**owner:** Product Steward / Validation Layer
+**goal:**
+- Prevent closure language from outrunning direct evidence when comparing runtime behavior across hosts, connectors, or environments
+**tasks:**
+- Define the minimum evidence required to close any runtime divergence item
+- Require raw paired outputs for comparison claims involving "identical," "resolved," or "fixed"
+- Distinguish explicitly between: reported summary, likely interpretation, and directly evidenced conclusion
+- Add a rule that any still-live contradictory observation blocks closure
+- Document forbidden closure language when evidence is incomplete: "resolved," "fixed," "fully evidenced closure," "identical"
+- Require Product Steward and validation roles to downgrade status to `claim_pending_verification` or equivalent note when direct evidence is missing
+- Review recent runtime comparison items and correct any closure notes that exceeded evidence
+**files_to_review:**
+- `work_queue.md`
+- `canonical/governance/validation_layer_rules.md`
+- `canonical/governance/truth_boundary.md`
+- `canonical/governance/work_queue_skill.md`
+- Any guidance used for QA / RTK closure language
+**success_criteria:**
+- Runtime comparison tickets cannot close on summarized claims alone
+- Raw paired evidence is required for "resolved" or "identical" conclusions
+- Any active contradictory observation prevents closure until reconciled
+- Closure language is visibly separated from interpretation and summary
+- Future queue notes do not overstate confidence beyond available evidence
+**constraints:**
+- No command registry changes
+- No new public commands
+- Preserve existing validation chain
+- Do not retroactively declare certainty where evidence was never captured
+**closed_at:** 2026-03-29
+**closed_by:** Product Steward (truth_cleared_final_report — Section 8 "Evidence-Gated Closure Discipline for Runtime Comparisons" added to `canonical/governance/validation_layer_rules.md` with six subsections: 8.1 minimum evidence for closure requiring raw paired outputs, 8.2 forbidden closure language without paired evidence, 8.3 contradictory observation rule blocking closure, 8.4 closure language separation into reported summary / likely interpretation / directly evidenced conclusion, 8.5 status downgrade to `claim_pending_verification` when direct evidence is missing, 8.6 scope limited to cross-environment comparison items; `canonical/governance/work_queue_skill.md` boundary updated to reference Section 8; WQ-001 closure note corrected to separate initial interpretation from subsequent direct evidence with run IDs; existing Sections 1-7 unchanged; `truth_boundary.md` unchanged; no command registry changes; validation chain preserved; QA PASS on all nine checks; RTK truth_cleared_final_report)
+
+---
+
 ### 2026-03-29 — Investigate `/runtime` Output Divergence Across Environments
 
 **source:** live_runtime_gap
@@ -24,7 +61,7 @@
 - Do not diagnose host identity resolution as root cause unless supported by direct output
 - Scope investigation to presentation/rendering, wrapper behavior, and version/build parity unless new evidence appears
 **closed_at:** 2026-03-29
-**closed_by:** Product Steward (qa_pass — `_render_runtime()` hardcodes `INNERLIGHT RUNTIME — /runtime · executed`; no source or runpack code path produces `/runtime-truth-keeper`; Claude and GPT host wrappers append runtime snapshot blocks through structurally identical logic; `/verify` output is identical across hosts; root-cause conclusion: observed divergence is not produced by the current codebase and is most likely wrapper behavior or build mismatch rather than formatter/runtime divergence)
+**closed_by:** Product Steward (qa_pass, corrected per Section 8 evidence-gated closure discipline — initial closure was based on code inspection and operator-pasted GPT output from a separate session, not raw paired outputs; initial conclusion: "most likely wrapper behavior or build mismatch" was correctly framed as interpretation; direct evidence captured subsequently: live paired `/runtime` calls via same MCP server (`host=claude` run-20260329T162102Z, `host=gpt` run-20260329T162103Z) confirmed identical structure with correct host-specific fields, no `/runtime-truth-keeper` header, no missing sections; `/verify` paired run also confirmed identical output; directly evidenced conclusion: divergence is not present in current codebase or current MCP server behavior; original GPT output was from a prior session whose build version was not captured)
 
 ---
 
