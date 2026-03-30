@@ -375,6 +375,17 @@ class HostRouter:
             ),
         }
 
+        # WQ-018: surface capability_gate result in runtime_health_state for /runtime and /debug.
+        self.runtime_health_state["provider_capability_gate"] = (
+            {
+                "allowed": _cap_gate_result.allowed,
+                "tier": _cap_gate_result.tier,
+                "reason": _cap_gate_result.reason if not _cap_gate_result.allowed else "",
+            }
+            if _cap_gate_result
+            else {"allowed": True, "tier": "skipped", "reason": ""}
+        )
+
         # Decision policy — explicit routing based on turn_class.
         # Each class routes to a named path. Paths may produce similar output
         # today but are structurally distinct for future differentiation.
