@@ -785,7 +785,7 @@ class HostRouter:
         # Argument grammar validation.
         # Commands that define no argument grammar must reject trailing args.
         # Only /profile, /client, and /advice accept freeform args_text.
-        _ARGS_PERMITTED = {"/profile", "/client", "/advice"}
+        _ARGS_PERMITTED = {"/profile", "/client", "/advice", "/memory"}
         if command_name not in _ARGS_PERMITTED and args_text.strip():
             result = RouteResult(
                 mode="command",
@@ -1933,19 +1933,4 @@ def demo_model_executor(ctx: CommandContext) -> str:
             "runtime_loop: host_router\n"
             "verify_suite: pending\n"
             "command_layer: active\n"
-            "multi_agent_execution: disabled\n"
-        )
-
-    return f"command: {ctx.command_name}\nstatus: blocked\nreason: no_demo_executor_for_command\n"
-
-
-if __name__ == "__main__":
-    import argparse
-    from runtime_entrypoint_wired import handle_user_turn
-
-    parser = argparse.ArgumentParser(
-        description="Run the canonical InnerLight wired entrypoint."
-    )
-    parser.add_argument("input", help="Raw user input")
-    args = parser.parse_args()
-    print(handle_user_turn(args.input), end="")
+            "mul
