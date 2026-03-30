@@ -94,14 +94,19 @@ _REGISTRY: dict[str, ProviderRecord] = {
             "response_guard",
         }),
     ),
-    # --- Tier: registry_only ---
-    # Registered for future use; no host shim present
+    # --- Tier: partial ---
+    # Partial shim: host_wrapper + response_guard; no artifact_handoff or kernel_state
     "gemini": ProviderRecord(
         provider="gemini",
         adapter="generic+gemini",
-        tier="registry_only",
-        capabilities=frozenset(),
+        tier="partial",
+        capabilities=frozenset({
+            "host_wrapper",
+            "response_guard",
+        }),
     ),
+    # --- Tier: registry_only ---
+    # Registered for future use; no host shim present
     "copilot": ProviderRecord(
         provider="copilot",
         adapter="generic+copilot",
