@@ -17,13 +17,13 @@ MCP surface is determined by the INNERLIGHT_SURFACE environment variable.
 Bridge contract (bridge_packet_schema.md §6) requires the MCP server to set
 INNERLIGHT_SURFACE=mcp before invoking the runtime subprocess.
 
-Valid host values: claude, gpt, grok
+Valid host values: claude, gpt, grok, gemini
 """
 
 import os
 from dataclasses import dataclass
 
-VALID_HOSTS: frozenset[str] = frozenset({"claude", "gpt", "grok"})
+VALID_HOSTS: frozenset[str] = frozenset({"claude", "gpt", "grok", "gemini"})
 _MCP_SURFACE = "mcp"
 
 
