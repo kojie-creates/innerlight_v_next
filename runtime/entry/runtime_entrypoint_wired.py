@@ -32,6 +32,7 @@ from .execution_proof import run_execution_proof
 from .hook_dispatcher import fire_pre_model_hook, fire_post_turn_hook
 from ..memory.memory_store import count as _mem_count
 from ..memory.memory_access import bounded_query as _mem_bounded_query
+from ..memory.memory_retrieval import query as _mem_query
 
 @dataclass
 class TurnResult:
@@ -811,16 +812,48 @@ invalid: /clent test-user
     return "command: /verify\nstatus: executed\n\nSYSTEM VERIFIED\n" + proof_block
 
 
-def _render_memory() -> str:
-    events = _mem_bounded_query()
+def _parse_memory_filters(args_text: str) -> dict:
+    """
+    Parse optional dimension filter tokens from /memory args.
+
+    Supported tokens: who:<value>  where:<value>  how:<value>
+    Tokens are space-separated and case-sensitive.
+    Unknown tokens are silently ignored — additive, no breaking change.
+    """
+    filters: dict = {}
+    for token in (args_text or "").split():
+        if ":" in token:
+            key, _, value = token.partition(":")
+            if key in {"who", "where", "how"} and value:
+                filters[key] = value
+    return filters
+
+
+def _render_memory(args_text: str = "") -> str:
+    filters = _parse_memory_filters(args_text)
     total = _mem_count()
 
+    if filters:
+        # Filtered path — use memory_retrieval.query() with parsed dimensions (WQ-021).
+        events = _mem_query(
+            who=filters.get("who"),
+            where=filters.get("where"),
+            how=filters.get("how"),
+        )
+        filter_summary = "  ".join(f"{k}:{v}" for k, v in filters.items())
+    else:
+        # Unfiltered path — governed Tier 2 cap via bounded_query() (WQ-020).
+        events = _mem_bounded_query()
+        filter_summary = ""
+
     if not events:
+        filter_note = f"filter: {filter_summary}\n" if filter_summary else ""
         return (
             "command: /memory\n"
             "status: executed\n\n"
             "MEMORY — /memory · executed\n\n"
-            "total_events: 0\n"
+            f"total_events: {total}\n"
+            f"{filter_note}"
             "events: none\n"
         )
 
@@ -831,8 +864,11 @@ def _render_memory() -> str:
         "MEMORY — /memory · executed",
         "",
         f"total_events: {total}",
-        "",
+        f"showing: {len(events)}",
     ]
+    if filter_summary:
+        lines.append(f"filter: {filter_summary}")
+    lines.append("")
 
     for i, event in enumerate(events, 1):
         who = event.get("who", [])
@@ -935,7 +971,7 @@ def command_model_executor(ctx: CommandContext) -> str:
     if ctx.command_name == "/test":
         return _render_test(ctx)
     if ctx.command_name == "/memory":
-        return _render_memory()
+        return _render_memory(ctx.args_text)
     if ctx.command_name == "/trace":
         return _render_trace()
     if ctx.command_name == "/reveal":
