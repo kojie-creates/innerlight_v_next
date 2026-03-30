@@ -107,6 +107,12 @@ _REGISTRY: dict[str, ProviderRecord] = {
     ),
     # --- Tier: registry_only ---
     # Registered for future use; no host shim present
+    "llama": ProviderRecord(
+        provider="llama",
+        adapter="generic+llama",
+        tier="registry_only",
+        capabilities=frozenset(),
+    ),
     "copilot": ProviderRecord(
         provider="copilot",
         adapter="generic+copilot",

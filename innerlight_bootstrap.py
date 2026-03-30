@@ -101,6 +101,18 @@ def _load_runtime_handler(host: str | None = None) -> tuple[Callable[[str], str]
                 "runtime_entrypoint_wired.handle_user_turn",
             )
 
+    if resolved_host == "llama":
+        os.environ["INNERLIGHT_HOST"] = "llama"
+        try:
+            from runtime.host_shims.llama.llama_host_wrapper import process_user_turn
+
+            return process_user_turn, "llama_host_wrapper.process_user_turn"
+        except Exception:
+            return (
+                lambda user_input: handle_user_turn(user_input, model_host="llama"),
+                "runtime_entrypoint_wired.handle_user_turn",
+            )
+
     os.environ["INNERLIGHT_HOST"] = resolved_host
     return (
         lambda user_input: handle_user_turn(
