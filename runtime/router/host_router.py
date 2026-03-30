@@ -1465,6 +1465,9 @@ class HostRouter:
             "last_successful_status": "",
             "last_meaningful_status": "",
             "last_state_packet": {},
+            # WQ-018: pre-initialized so /runtime and /debug always show the field.
+            # Overwritten on every conversation turn by _route_conversation().
+            "provider_capability_gate": {"allowed": True, "tier": "not_yet_evaluated", "reason": ""},
         }
 
     def _update_runtime_health_state(
