@@ -21,7 +21,8 @@ from typing import Any, Callable, Optional
 from datetime import datetime, timezone
 from ..diagnostics.friction_mapper import map_friction
 from ..diagnostics.handoff_packet import build_handoff_packet
-from ..memory.memory_store import create_event as _mem_create_event, append as _mem_append, count as _mem_count, read_all as _mem_read_all
+from ..memory.memory_store import create_event as _mem_create_event, append as _mem_append, count as _mem_count
+from ..memory.memory_access import bounded_query as _mem_bounded_query
 
 try:
     from pypdf import PdfReader
@@ -577,8 +578,10 @@ class HostRouter:
         """
         enriched_input = raw_input
 
-        # Build memory context block from persistent store.
-        memory_events = _mem_read_all(n=20)
+        # Build memory context block via governed Tier 2 path (WQ-020).
+        # bounded_query() enforces the Tier 2 injection cap (20 events) through
+        # memory_access, per canonical/schemas/memory_tier_definitions.md.
+        memory_events = _mem_bounded_query()
         if memory_events:
             memory_lines = ["[INNERLIGHT MEMORY CONTEXT]"]
             for event in memory_events:

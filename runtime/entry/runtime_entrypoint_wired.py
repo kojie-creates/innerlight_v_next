@@ -30,7 +30,8 @@ from ..router.host_router import HostRouter, CommandContext
 from ..resolution.profile_resolver import profile_resolver
 from .execution_proof import run_execution_proof
 from .hook_dispatcher import fire_pre_model_hook, fire_post_turn_hook
-from ..memory.memory_store import count as _mem_count, read_all as _mem_read_all
+from ..memory.memory_store import count as _mem_count
+from ..memory.memory_access import bounded_query as _mem_bounded_query
 
 @dataclass
 class TurnResult:
@@ -811,7 +812,7 @@ invalid: /clent test-user
 
 
 def _render_memory() -> str:
-    events = _mem_read_all(n=20)
+    events = _mem_bounded_query()
     total = _mem_count()
 
     if not events:
