@@ -509,6 +509,10 @@ def _render_debug() -> str:
         f"- signal: {friction['friction_signal']}\n"
         "Ownership auto-check\n"
         f"{ownership_lines}\n\n"
+        "Provider capability gate\n"
+        f"- allowed: {(health_state.get('provider_capability_gate') or {}).get('allowed', 'skipped')}\n"
+        f"- tier: {(health_state.get('provider_capability_gate') or {}).get('tier', 'skipped')}\n"
+        f"- reason: {(health_state.get('provider_capability_gate') or {}).get('reason', '') or 'none'}\n\n"
     )
 
 
@@ -555,6 +559,7 @@ def _render_runtime() -> str:
         f"execution_readiness: {execution_readiness}\n"
         f"identity_context_loaded: {str(health_state.get('identity_context_loaded', False)).lower()}\n"
         f"memory_events_recorded: {_mem_count()}\n"
+        f"provider_capability_gate: {(health_state.get('provider_capability_gate') or {}).get('allowed', 'skipped')}\n"
     )
 
 
