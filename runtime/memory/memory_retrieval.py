@@ -81,7 +81,7 @@ def query(
         results.append(event)
 
     if limit is not None:
-        results = results[:limit]
+        results = results[-limit:]
 
     return results
 
