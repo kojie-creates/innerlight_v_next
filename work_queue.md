@@ -1,999 +1,630 @@
 # Work Queue
 
-## Open
-
----
-
-### WQ-005 · 2026-03-29 — Command Routing / Unify Pre-Model Entry
-
-**source:** maturity_map_audit (Command Routing row — Runtime: partial, Authority: missing)
-**status:** closed
-**closed:** 2026-03-29
-**resolution:** truth-cleared — per-host prefix guards removed from GPT and Grok wrappers; all hosts now enter through handle_user_turn_structured()
-**signal:** implementation
-**priority:** P1
-**phase:** 1 of 2
-**owner:** Engineering
-**supporting_roles:** Architect, QA
-**goal:**
-- Centralize routing into one pre-model entry path used by all hosts
-**success_criteria:**
-- All command-bearing requests traverse the same routing surface before any host/model execution
-- Slash-prefix dispatch is handled by a single canonical router, not per-host wrapper logic
-- Command registry is validated before model interpretation begins
-**target_files:**
-- `runtime/entry/runtime_entrypoint_wired.py`
-- `runtime/host_shims/claude/claude_host_wrapper.py`
-- `runtime/host_shims/gpt/gpt_host_wrapper.py`
-- `runtime/host_shims/grok/grok_host_wrapper.py`
-- `canonical/router/command_router.md` (spec reference)
-- `canonical/commands/command_registry.md` (registry reference)
-**constraints:**
-- Do not break existing host wrapper command detection until unified path is proven
-- Preserve all existing command behavior
-- Spec in `command_router.md` is the design authority
-
----
-
-### WQ-006 · 2026-03-29 — Command Routing / Enforce Router Authority
-
-**source:** maturity_map_audit (Command Routing row — Authority: missing)
-**status:** closed
-**closed:** 2026-03-29
-**resolution:** truth-cleared — execution lock (`_command_mode_active` + try/finally) and no-fallback guard added to `host_router.py` per command_router.md section 11
-**signal:** implementation
-**priority:** P1
-**phase:** 2 of 2 (requires WQ-005)
-**owner:** Engineering
-**supporting_roles:** QA, Runtime Truth Keeper
-**goal:**
-- Make router validation authoritative — invalid commands, mode drift, and registry misses are blocked pre-model
-**success_criteria:**
-- Invalid commands return `invalid_command` status before reaching model
-- Once command mode is entered, no conversational fallback is permitted
-- Registry misses produce explicit rejection, not silent fallthrough
-- Mode-lock enforcement prevents mid-execution reinterpretation
-**target_files:**
-- Unified router module (created in WQ-005)
-- `canonical/commands/command_registry.md` (validation source)
-- Mode-state / runtime state guard
-- Error / blocked-stage response logic
-**constraints:**
-- Depends on WQ-005 completion
-- Authority enforcement must match the 23-section spec in `command_router.md`
-
----
-
-### WQ-012 · 2026-03-29 — Memory System / Implement Retrieval Layer
-
-**source:** maturity_map_audit (Memory System row — Runtime: partial, Authority: missing)
-**status:** closed
-**closed:** 2026-03-29
-**resolution:** truth-cleared — retrieval layer added via `memory_retrieval.py`; `query()` supports `who`, `where`, `how`, `when` range; `get_all_events()` added to `memory_store.py`; write path (`append()`, `count()`, `read_all()`) unchanged
-**signal:** implementation
-**priority:** P1
-**phase:** 1 of 2
-**owner:** Engineering
-**supporting_roles:** Architect
-**goal:**
-- Add semantic/query retrieval to existing memory write path
-**success_criteria:**
-- Memory events can be queried by supported dimensions (`who`, `where`, `how`, `when` range)
-- Retrieval returns results predictably and consistently
-- Existing write path (`append()`, `count()`, `read_all()`) is unchanged
-**target_files:**
-- `runtime/memory/memory_store.py`
-- `canonical/schemas/memory_event_schema.md` (schema reference)
-- `canonical/schemas/memory_tier_definitions.md` (tier reference)
-- New: retrieval API / query module
-**constraints:**
-- Append-only store must remain append-only
-- Do not modify memory event schema
-- Retrieval is additive, not a replacement for `read_all()`
-
----
-
-### WQ-013 · 2026-03-29 — Memory System / Enforce Query and Access Boundaries
-
-**source:** maturity_map_audit (Memory System row — Authority: missing)
-**status:** closed
-**closed:** 2026-03-29
-**resolution:** truth-cleared — access control layer added via `memory_access.py`; `bounded_query()` hard-caps retrieval at `TIER_2_INJECTION_CAP = 20`; cap is non-bypassable by callers; authority sourced from `memory_tier_definitions.md`
-**signal:** implementation
-**priority:** P1
-**phase:** 2 of 2 (requires WQ-012)
-**owner:** Engineering
-**supporting_roles:** QA, Runtime Truth Keeper
-**goal:**
-- Govern what memory can be retrieved and when
-**success_criteria:**
-- Retrieval follows defined access rules, filters, and injection boundaries
-- Kernel injection boundary (Tier 2, capped at 20 events) is not bypassed by retrieval
-- Query results respect defined access constraints
-**target_files:**
-- Retrieval module (created in WQ-012)
-- `canonical/schemas/memory_tier_definitions.md` (boundary reference)
-- Access control / permissions layer (new)
-- Kernel injection boundary module
-**constraints:**
-- Depends on WQ-012 completion
-- Must not expand Tier 2 injection cap without explicit governance change
-
----
-
-### WQ-015 · 2026-03-29 — Execution / Verification / Automate Evidence-Gated Closure
-
-**source:** maturity_map_audit (Execution/Verification row — Authority: partial)
-**status:** open
-**signal:** implementation
-**priority:** P1
-**phase:** 2 of 2 (requires WQ-014)
-**owner:** Engineering
-**supporting_roles:** Runtime Truth Keeper, QA
-**goal:**
-- Block completion claims without proof — closure status cannot resolve to complete without system-validated evidence
-**success_criteria:**
-- Work item closure requires system-validated evidence, not manual operator confirmation alone
-- Section 8 evidence-gated closure discipline is enforced programmatically
-- Completion status transition is gated by truth-validation handoff
-**target_files:**
-- `canonical/governance/validation_layer_rules.md` (Section 8 — rule reference)
-- Work queue status resolver / closure gate (new)
-- Verification result consumer (new)
-- Runtime Truth Keeper integration
-**constraints:**
-- Section 8 rules are the authority — implementation must match, not reinterpret
-- Must not weaken existing manual enforcement while automating
-
----
-
-### WQ-014 · 2026-03-29 — Execution / Verification / Activate Runtime Hooks
-
-**source:** maturity_map_audit (Execution/Verification row — Runtime: partial)
-**status:** open
-**signal:** implementation
-**priority:** P2
-**phase:** 1 of 2
-**owner:** Engineering
-**supporting_roles:** QA
-**goal:**
-- Make execution hooks operational in runtime flow — critical execution stages consistently trigger verification hooks
-**success_criteria:**
-- Pre-execution and post-execution hooks fire at defined lifecycle checkpoints
-- Verifier agent is triggered automatically, not only on `/verify` command
-- Hook results are recorded and available for downstream validation
-**target_files:**
-- `runtime/agents/verifier.py` (verifier agent)
-- `runtime/entry/runtime_entrypoint_wired.py` (execution loop)
-- `canonical/governance/execution_hooks.md` (spec reference)
-- Hook dispatcher (new)
-**constraints:**
-- Hooks must be stateless (per governance spec)
-- Do not modify verifier agent's existing validation checks
-
----
-
-### WQ-010 · 2026-03-29 — Provider Layer / Normalize Capability Tiers
-
-**source:** maturity_map_audit (Provider Layer row — Runtime: partial, Authority: partial)
-**status:** open
-**signal:** structural_design
-**priority:** P2
-**phase:** 1 of 2
-**owner:** Architect
-**supporting_roles:** Engineering
-**goal:**
-- Define provider readiness tiers consistently
-**success_criteria:**
-- Every provider is classified as `implemented`, `partial`, or `registry_only` with explicit capability surface
-- Classification is stored in provider metadata, not inferred
-- Capability tiers are queryable by selection policy
-**target_files:**
-- `runtime/providers/registry.py`
-- `runtime/providers/policy.py`
-- Provider config / manifest files
-- `distributions/manifests/` (runpack declarations)
-**constraints:**
-- Do not remove existing provider records
-- Tier classification must be evidence-based (matches audit findings)
-
----
-
-### WQ-011 · 2026-03-29 — Provider Layer / Enforce Capability Gating
-
-**source:** maturity_map_audit (Provider Layer row — Authority: partial)
-**status:** open
-**signal:** implementation
-**priority:** P2
-**phase:** 2 of 2 (requires WQ-010)
-**owner:** Engineering
-**supporting_roles:** QA
-**goal:**
-- Prevent providers from receiving unsupported work
-**success_criteria:**
-- Routing/selection only permits actions inside declared provider capability boundaries
-- Unsupported capability requests produce explicit rejection, not silent failure
-- Selection policy respects tier classification from WQ-010
-**target_files:**
-- `runtime/providers/policy.py` (selection logic)
-- `runtime/providers/registry.py` (capability records)
-- Capability filter / gating module (new)
-- Fallback / block logic
-**constraints:**
-- Depends on WQ-010 completion
-- Must not break existing 3-host routing for Claude, GPT, Grok
-
----
-
-### WQ-008 · 2026-03-29 — MCP Invocation / Formalize Canonical Contract
-
-**source:** maturity_map_audit (MCP Invocation row — Spec: partial, Authority: partial)
-**status:** open
-**signal:** structural_design
-**priority:** P2
-**phase:** 1 of 2
-**owner:** Architect
-**supporting_roles:** Engineering
-**goal:**
-- Formalize host propagation as canonical contract language without duplicating truth
-**success_criteria:**
-- Spec language clearly states required host propagation behavior and ownership boundary
-- Rule remains in `generic_adapter.md` (per prior Architect decision) but is referenced by contract-level language
-- No duplication across adapter and schema layers
-**target_files:**
-- `canonical/adapters/generic_adapter.md` (current rule location, lines 323-337)
-- `canonical/schemas/bridge_packet_schema.md` (reference, not duplication)
-- Architecture/governance docs referencing invocation behavior
-**constraints:**
-- Prior Architect decision (keep in `generic_adapter.md`) is the authority
-- Do not duplicate the rule into transport or schema docs
-- If rule set grows beyond single-rule scope, escalate to create `mcp_invocation_contract.md`
-
----
-
-### WQ-009 · 2026-03-29 — MCP Invocation / Enforce Required Host Validation
-
-**source:** maturity_map_audit (MCP Invocation row — Authority: partial)
-**status:** open
-**signal:** implementation
-**priority:** P2
-**phase:** 2 of 2 (requires WQ-008)
-**owner:** Engineering
-**supporting_roles:** QA
-**goal:**
-- Reject MCP calls that omit required host identity
-**success_criteria:**
-- Tool execution cannot proceed on missing/invalid `host` argument when host adapter is active
-- Validation occurs at MCP bridge / invocation layer before runtime dispatch
-- `host_unspecified` fallback is preserved only when no host adapter is active
-**target_files:**
-- MCP bridge / invocation function (runtime-side)
-- Tool argument normalization layer
-- Runtime validation guard
-- Host adapter wrapper call sites
-**constraints:**
-- Depends on WQ-008 for contract-level authority
-- Do not change `innerlight_mcp.py` (MCP server stays unchanged)
-- Preserve `host_unspecified` fallback for adapterless contexts
-
----
-
-### WQ-007 · 2026-03-29 — Build / Artifact System / Maintain Verified Complete
-
-**source:** maturity_map_audit (Build/Artifact row — all columns aligned, verified complete)
-**status:** open
-**signal:** validation
-**priority:** P3
-**phase:** ongoing
-**owner:** QA
-**supporting_roles:** Engineering
-**goal:**
-- Preserve current alignment — no regression in build lifecycle, renderer behavior, theme compliance, or handoff validation
-**success_criteria:**
-- Build lifecycle states (staged → rendered → packaged → handed_off → user_visible) remain intact
-- All 3 renderers produce correct output
-- Theme compliance checks pass
-- Handoff validation catches delivery failures
-- No regression across any of the above
-**target_files:**
-- `runtime/build/render_client_package.py`
-- `canonical/builder/artifact_builder.md`
-- `canonical/schemas/artifact_lifecycle.md`
-- `canonical/themes/pdf_theme_reference.md`
-- Packaging / zip builder
-- Artifact handoff validator
-**constraints:**
-- No new feature work — maintenance and regression prevention only
-- Changes require QA pass before merge
-
----
-
-### 2026-03-29 — Determine authoritative placement for MCP host propagation rule
-
-**source:** WQ-004 follow-up (architectural question surfaced during implementation)
-**status:** done
-**owner:** Architecture
-**signal:** structural_design
-**goal:**
-- Determine the correct canonical location for the MCP Host Propagation Rule that governs caller-side `host` argument passing on MCP tool calls
-**context:** The rule currently lives in `canonical/adapters/generic_adapter.md` (lines 323-337). It was placed there during WQ-004 before the structural question was formally answered. No authoritative caller-side invocation contract for host-bearing MCP tools exists elsewhere in the repo. Searched: `bridge_packet_schema.md` (defines only `client_run` input, no `host` field), `transport_boundary.md` (governs transport behavior, not caller arguments), `host_capability_contract.md` (explicitly excludes model behavior and runtime identity fields), `host_wrapper_spec.md`, both host adapters.
-**options_identified:**
-1. Expand `bridge_packet_schema.md` to cover all runtime-executing tools and add `host` as an input field
-2. Keep in `generic_adapter.md` as a caller-facing behavioral rule (current state)
-3. Create new `canonical/schemas/mcp_invocation_contract.md` dedicated to caller-side MCP argument passing
-**tasks:**
-- Route through Architect role to determine which option preserves authority boundaries
-- Implement the chosen placement
-- Verify no orphaned or duplicate rules exist after migration (if rule moves)
-**success_criteria:**
-- One canonical location owns the MCP host propagation rule
-- The chosen location is consistent with the authority boundaries of surrounding documents
-- No duplicate rules across adapter and schema layers
-**constraints:**
-- Do not duplicate the rule in multiple locations
-- Architectural decision must be made before implementation
-- The functional behavior of the rule does not change — only its authoritative home
-**closed_at:** 2026-03-29
-**closed_by:** Product Steward (Architect decision: Option 2 — keep rule in `generic_adapter.md`. Rationale: the MCP Host Propagation Rule is a caller-side behavioral constraint on model behavior, which falls within `generic_adapter.md`'s declared scope of "shared runtime constraints." `bridge_packet_schema.md` governs data shape, not caller behavior — adding behavioral instructions there crosses its scope boundary (Section 7). A new dedicated document for a single rule adds structural overhead without proportional value. No file changes required — rule is already in the correct location. No duplicate or orphaned rules exist. If future MCP invocation rules accumulate beyond adapter scope, a dedicated `mcp_invocation_contract.md` becomes warranted.)
-
----
-
-### 2026-03-29 — Pass `host=gpt` in GPT MCP runtime calls
-
-**source:** live_runtime_observation
-**status:** done
-**owner:** Architecture / Shared Adapter Layer
-**goal:**
-- Ensure all host surfaces pass their declared `model_host` on MCP tool calls via a shared rule in `generic_adapter.md`, rather than per-host Custom GPT instructions
-**root_cause:** No MCP host propagation rule existed in the shared adapter layer; GPT Custom GPT had no instruction to pass `host` on tool calls; MCP server correctly returned `host_unspecified` per fallback rule
-**fix_applied:** Added "MCP Host Propagation Rule" section to `canonical/adapters/generic_adapter.md` — requires any caller to read its `model_host` from its host adapter and pass it as `host` on every MCP tool call that accepts the parameter; host-agnostic, applies equally to Claude, GPT, and Grok
-**tasks:**
-- ~~Investigate where the fix belongs~~ — corrected from "GPT Custom GPT instructions" to "shared generic_adapter.md"
-- ~~Add MCP Host Propagation Rule to generic_adapter.md~~ — done
-- GPT Custom GPT must pick up the updated generic_adapter.md (operator action: update runpack or re-upload adapter)
-- Verify `/runtime` returns `model_host: gpt` and `adapter: generic+gpt` with full GPT snapshot blocks
-- Verify shared runtime behavior remains unchanged when host is omitted (still returns `host_unspecified`)
-- Confirm no change to Claude or other host surfaces
-- Confirm GPT snapshot sections appear: `GPT LOCAL SNAPSHOT`, `GPT KERNEL STATE`, `GPT HOST PROBE RESULTS`, `GPT SNAPSHOT NOTES`
-- Run live paired comparison per Section 8 evidence-gated closure discipline
-**success_criteria:**
-- GPT `/runtime` output shows `model_host: gpt`, `adapter: generic+gpt`, and all four GPT snapshot blocks
-- Shared runtime remains host-neutral when no host is passed
-- Claude surface is unaffected
-- Live paired comparison confirms parity (per Section 8 evidence-gated closure discipline)
-**constraints:**
-- No changes to `innerlight_mcp.py` or `innerlight_bootstrap.py`
-- Rule lives in shared adapter, not per-host config
-- Do not infer host from assistant identity — pass it explicitly from declared adapter value
-**closed_at:** 2026-03-29
-**closed_by:** Product Steward (Section 8 evidence-gated closure — live paired `/runtime` output captured in same session from both hosts via same MCP server; Claude output confirmed `model_host: claude`, `adapter: generic+claude`, all four CLAUDE snapshot blocks present; GPT output confirmed `model_host: gpt`, `adapter: generic+gpt`, all four GPT snapshot blocks present (`GPT LOCAL SNAPSHOT`, `GPT KERNEL STATE`, `GPT HOST PROBE RESULTS`, `GPT SNAPSHOT NOTES`); both hosts resolved identity from per-call `host` parameter per MCP Host Propagation Rule in `generic_adapter.md`; no changes to `innerlight_mcp.py` or `innerlight_bootstrap.py`; rule lives in shared adapter layer, not per-host config; constraints satisfied)
-**follow_up_resolved:** Architectural question answered — Architect confirmed `generic_adapter.md` as the correct authority for caller-side MCP behavioral rules (see work item "Determine authoritative placement for MCP host propagation rule", closed 2026-03-29).
-
----
-
-### 2026-03-29 — Enforce evidence-gated closure discipline for runtime comparisons
-
-**source:** validation_failure
-**status:** done
-**owner:** Product Steward / Validation Layer
-**goal:**
-- Prevent closure language from outrunning direct evidence when comparing runtime behavior across hosts, connectors, or environments
-**tasks:**
-- Define the minimum evidence required to close any runtime divergence item
-- Require raw paired outputs for comparison claims involving "identical," "resolved," or "fixed"
-- Distinguish explicitly between: reported summary, likely interpretation, and directly evidenced conclusion
-- Add a rule that any still-live contradictory observation blocks closure
-- Document forbidden closure language when evidence is incomplete: "resolved," "fixed," "fully evidenced closure," "identical"
-- Require Product Steward and validation roles to downgrade status to `claim_pending_verification` or equivalent note when direct evidence is missing
-- Review recent runtime comparison items and correct any closure notes that exceeded evidence
-**files_to_review:**
-- `work_queue.md`
-- `canonical/governance/validation_layer_rules.md`
-- `canonical/governance/truth_boundary.md`
-- `canonical/governance/work_queue_skill.md`
-- Any guidance used for QA / RTK closure language
-**success_criteria:**
-- Runtime comparison tickets cannot close on summarized claims alone
-- Raw paired evidence is required for "resolved" or "identical" conclusions
-- Any active contradictory observation prevents closure until reconciled
-- Closure language is visibly separated from interpretation and summary
-- Future queue notes do not overstate confidence beyond available evidence
-**constraints:**
-- No command registry changes
-- No new public commands
-- Preserve existing validation chain
-- Do not retroactively declare certainty where evidence was never captured
-**closed_at:** 2026-03-29
-**closed_by:** Product Steward (truth_cleared_final_report — Section 8 "Evidence-Gated Closure Discipline for Runtime Comparisons" added to `canonical/governance/validation_layer_rules.md` with six subsections: 8.1 minimum evidence for closure requiring raw paired outputs, 8.2 forbidden closure language without paired evidence, 8.3 contradictory observation rule blocking closure, 8.4 closure language separation into reported summary / likely interpretation / directly evidenced conclusion, 8.5 status downgrade to `claim_pending_verification` when direct evidence is missing, 8.6 scope limited to cross-environment comparison items; `canonical/governance/work_queue_skill.md` boundary updated to reference Section 8; WQ-001 closure note corrected to separate initial interpretation from subsequent direct evidence with run IDs; existing Sections 1-7 unchanged; `truth_boundary.md` unchanged; no command registry changes; validation chain preserved; QA PASS on all nine checks; RTK truth_cleared_final_report)
-
----
-
-### 2026-03-29 — Investigate `/runtime` Output Divergence Across Environments
-
-**source:** live_runtime_gap
-**status:** done
-**owner:** Architecture / MCP Integration
-**goal:**
-- Determine why `/runtime` appears to differ across Claude and GPT environments even when `/debug` shows identical core runtime state
-**success_criteria:**
-- Confirm whether compared Claude and GPT runs were on the same build/revision
-- Compare `/runtime` formatter/render path across both environments
-- Verify whether either client wrapper enriches, truncates, or remaps `/runtime` output
-- Confirm whether header/banner text can resolve from an internal handler name instead of the public command name in any branch
-- Run `/verify` across both environments and determine whether divergence is isolated to `/runtime` presentation
-- Produce a final root-cause conclusion categorized as one of: formatter divergence, wrapper behavior, build mismatch, or other confirmed cause
-**constraints:**
-- Do not assume GPT-only host resolution failure without evidence
-- Treat matching `/debug` output as current source-of-truth for core runtime parity
-- Do not diagnose host identity resolution as root cause unless supported by direct output
-- Scope investigation to presentation/rendering, wrapper behavior, and version/build parity unless new evidence appears
-**closed_at:** 2026-03-29
-**closed_by:** Product Steward (qa_pass, corrected per Section 8 evidence-gated closure discipline — initial closure was based on code inspection and operator-pasted GPT output from a separate session, not raw paired outputs; initial conclusion: "most likely wrapper behavior or build mismatch" was correctly framed as interpretation; direct evidence captured subsequently: live paired `/runtime` calls via same MCP server (`host=claude` run-20260329T162102Z, `host=gpt` run-20260329T162103Z) confirmed identical structure with correct host-specific fields, no `/runtime-truth-keeper` header, no missing sections; `/verify` paired run also confirmed identical output; directly evidenced conclusion: divergence is not present in current codebase or current MCP server behavior; original GPT output was from a prior session whose build version was not captured)
-
----
-
-### 2026-03-29 — Add per-call host propagation to MCP runtime tools
-
-**source:** live_runtime_gap
-**status:** done
-**owner:** Architecture / MCP Integration
-**goal:**
-- Ensure InnerLight host identity is resolved consistently per request across all MCP invocation surfaces by passing an explicit host signal on each call, rather than relying on process-scoped environment state or context-dependent fallback behavior
-**tasks:**
-- Audit MCP tool entrypoints to identify where host identity is currently omitted
-- Add optional `host` parameter to runtime-executing MCP tools: `runtime_status`, `verify_runtime`, `debug_runtime`, and any client-executing tool such as `/client`
-- Validate allowed host values: `claude`, `gpt`, `grok`
-- Pass the selected host through to bootstrap as explicit `--host <value>`
-- Preserve truthful behavior when no host is passed: report `host_unspecified`, do not silently collapse to Claude or GPT
-- Verify runtime output remains transparent and accurate for the current call: `model_host`, `adapter`, snapshot blocks
-- Confirm host identity resolves consistently across different caller surfaces using the same MCP server process
-- Document the fallback rule explicitly if `host` is omitted
-**files_to_review:**
-- `innerlight_mcp.py`
-- `innerlight_bootstrap.py`
-- `runtime/entry/runtime_entrypoint_wired.py`
-- `runtime/router/host_router.py`
-- Any MCP tool registration surface that invokes runtime commands
-**success_criteria:**
-- The same MCP server process can truthfully serve Claude, GPT, and neutral calls without sticky host bleed
-- `/runtime` reports `model_host: claude` and `adapter: generic+claude` when called with `host=claude`
-- `/runtime` reports `model_host: gpt` and `adapter: generic+gpt` when called with `host=gpt`
-- `/runtime` reports `model_host: host_unspecified` and `adapter: generic+host` when no host is passed
-- `/verify`, `/debug`, and client-executing calls follow the same host-resolution behavior
-- No caller surface depends on inherited process env alone for correct host identity
-**constraints:**
-- No command registry changes
-- No new public slash commands
-- Preserve locked shared-runtime vs host-layer truth model
-- Do not infer host from assistant identity unless that signal is explicitly available in the request path
-- No silent default to Claude or GPT when host is absent
-**closed_at:** 2026-03-29
-**closed_by:** Product Steward (already_satisfied — all success criteria covered by existing closed item "Add per-call host parameter to MCP runtime tools" which confirmed: per-call `host` parameter on all 6 runtime-executing MCP tools, validation against allowed hosts, `host_unspecified` fallback when omitted, no sticky host bleed across calls, live proof of correct `model_host`/`adapter` resolution per caller; no new implementation required)
-
----
-
-### 2026-03-29 — Add per-call host parameter to MCP runtime tools
-
-**source:** architecture_decision
-**status:** done
-**closed_at:** 2026-03-29
-**closed_by:** Product Steward (truth_cleared_final_report — `innerlight_mcp.py` updated with per-call `host: str = ""` parameter on all 6 runtime-executing tools: `runtime_status`, `verify_runtime`, `debug_runtime`, `trace_runtime`, `client_run`, `profile_run`; `run_innerlight_command` accepts `host` per-call, validates against `_ALLOWED_HOSTS = {"gpt", "claude", "grok", ""}`, resolves per-call arg → `INNERLIGHT_HOST` env fallback → `host_unspecified`; `--host` only appended to bootstrap cmd when `resolved_host` is truthy; `INNERLIGHT_HOST` default changed from `"claude"` to `""`; live proof in same session: `runtime_status()` → `run-20260329T150622Z` `model_host: gpt` / `runtime_status(host="claude")` → `run-20260329T150639Z` `model_host: claude` — same server, no cross-call bleed; `memory_status` excluded per scope; no command registry changes; no new slash commands; QA PASS on all nine checks; RTK truth_cleared_final_report)
-
-**owner:** Architecture / MCP Integration
-
----
-
-### 2026-03-29 — Align GPT hybrid handoff inner guard to Claude for full shim parity
-
-**source:** qa_advisory
-**status:** done
-**closed_at:** 2026-03-29
-**closed_by:** Product Steward (truth_cleared_final_report — `_hybrid_artifact_handoff` in `runtime/host_shims/gpt/gpt_host_wrapper.py` updated to add `_is_file_capable_environment()` inner guard matching Claude shim structure exactly: comment "Chat-only environments: do not simulate delivery.", deferred import from `.gpt_artifact_handoff`, and `if not _is_file_capable_environment(delivery_mode): return False` before the `visible_path` check at lines 94–97; GPT behavior unchanged — chat-only modes were already blocked at outer `finalize_client_handoff` boundary; no state mutations; no delivery expansion; QA PASS on all nine checks; RTK truth_cleared_final_report; shim structure now fully parallel at the advisory seam identified by QA in the prior pass)
-
----
-
-### 2026-03-29 — Complete host_router audit for GPT host selection parity
-
-**source:** blocker_followup
-**status:** done
-**closed_at:** 2026-03-29
-**closed_by:** Product Steward (truth_cleared_final_report — full audit of `host_router.py`, `runtime_entrypoint_wired.py` (step 5c), `runtime/diagnostics/host_environment.py`, and `runtime/providers/policy.py` completed; findings: `runtime_model_host` defaults to `"host_unspecified"` (not `"claude"`); ingress chain resolves empty string to `"host_unspecified"` — no host assumption; all four turn classes in `policy.py` have `preferred_provider=None` — no hardcoded provider preference; `host_environment.py` is pure env-var-driven with no host-name branching; truth promotion in `_validate_client_delivery()` and `_create_delivery_bundle()` is structural file-existence only — no host-specific logic; no hidden `"claude"` assumptions found anywhere in host selection, readiness derivation, or handoff truth promotion; no implementation required; all success criteria satisfied)
-
----
-
-### 2026-03-29 — Audit GPT runpack for host-shim parity coverage
-
-**source:** blocker_followup
-**status:** done
-**closed_at:** 2026-03-29
-**closed_by:** Product Steward (truth_cleared_final_report — manifest audit complete: `gpt_runpack_v1.md` correctly declares both `runtime/host_shims/gpt/gpt_artifact_handoff.py` and `runtime/host_shims/gpt/gpt_host_wrapper.py` under `## Host-specific overlay`; parity requirement IS applicable — shims are in the runpack delivery scope; built runpack at `distributions/runpacks/v1_gpt_runpack/` confirmed stale — both shim files predate all GPT parity Engineering changes; gap is packaging staleness only, not a structural or manifest gap; no silent exclusion — manifest and source are correct; runpack rebuild required to propagate shim fixes to GPT deployment path; Distribution Packager triggered as next step)
-
----
-
-### 2026-03-29 — Align GPT host path to Claude parity and audit host selection default
-
-**source:** system_observation
-**status:** done
-**closed_at:** 2026-03-29
-**closed_by:** Product Steward (truth_cleared_final_report — all success criteria satisfied: (1) bootstrap help text updated to include `"claude"` as valid `--host` option; (2) `gpt_artifact_handoff.py` capability detection aligned to Claude shim — `_FILE_CAPABLE_DELIVERY_MODES`, `_CHAT_ONLY_DELIVERY_MODES`, `_is_file_capable_environment()`, `delivery_mode` param, chat-only guard; (3) `gpt_host_wrapper.py` `delivery_mode` pass-through and `_hybrid_artifact_handoff` inner guard added; (4) `host_router.py` audit confirmed clean — no hidden `"claude"` assumptions, `"host_unspecified"` fallback, fully host-neutral policy table; (5) `innerlight_mcp.py` hardcoded `"claude"` default removed — host now driven by `INNERLIGHT_HOST` env var only; (6) `innerlight_bootstrap.py` strengthened — `resolved_host` resolves to `"host_unspecified"` instead of `""`, silent `or not resolved_host` GPT catch removed, each host branch now explicit; (7) GPT runpack rebuilt — both shim files confirmed identical to source; (8) live GPT-path proof run confirmed: `model_host: gpt`, `adapter: generic+gpt`, `status: executed`, `ingress_surface: mcp` — run-20260329T145051Z; no hidden Claude dependency remains; host selection is explicit, stable, and intentional; shared runtime truth model unchanged)
-**goal:** Ensure GPT reaches the same seamless end-to-end behavior as Claude across profile ingress, save, `/client` execution, packaging, and artifact handoff; confirm host selection is explicit and intentional rather than silently biased by the current default `innerlight_host = "claude"`.
-
-**tasks:**
-- review all host selection paths where `innerlight_host` is set, inferred, defaulted, or overridden
-- audit all code paths for hardcoded or implicit `"claude"` assumptions
-- verify GPT adapter resolution matches Claude-path behavior where architecture is shared
-- confirm GPT uses the same closed-loop profile ingress path now that MCP-side profile writing removed the manual bridge
-- validate GPT host wrapper behavior against the locked shared-runtime vs host-layer truth model
-- check `/runtime`, `/verify`, `/debug`, and `/client` routing under GPT host selection
-- verify packaging, delivery confirmation, and artifact handoff promotion behave correctly when GPT is selected
-- confirm GPT runpack and canonical declarations still fully support the intended host path
-
-**files_to_review:**
-- `runtime/router/host_router.py`
-- `runtime/entry/runtime_entrypoint_wired.py`
-- `innerlight_mcp.py`
-- `canonical/schemas/host_capability_contract.md`
-- `canonical/schemas/packaging_readiness_states.md`
-- `canonical/schemas/artifact_lifecycle.md`
-- `canonical/schemas/bridge_packet_schema.md`
-- `canonical/schemas/runtime_terminology.md`
-- `distributions/manifests/gpt_runpack_v1.md`
-- `work_queue.md`
-
-**success_criteria:**
-- GPT completes the same end-to-end flow as Claude with no manual assist
-- no hidden Claude-specific dependency remains in the GPT path
-- host selection is explicit, stable, and intentional
-- shared runtime truth remains host-neutral
-- host-layer promotion of artifact handoff occurs only after real user-visible delivery confirmation
-
-**constraints:**
-- do not modify command registry
-- no new public commands
-- preserve locked shared-runtime vs host-layer truth model
-- no architecture expansion beyond host selection and parity alignment
-
-**owner:** Architecture / Runtime Integration
-
----
-
-### 2026-03-29 — Template bleed: domain framework sections in ProfessionOS hardcoded to AI/founder archetype
-
-**source:** live_output_gap
-**status:** done
-**closed_at:** 2026-03-29
-**closed_by:** Product Steward (truth_cleared_final_report — batch test (laurie-snyder, diana-montanez) confirmed template bleed across Identity, Role Classification, Operating Energies, Strategic Orientation, Content Genome, AI Agent Ecosystem, Implementation Priorities, and Methods of Industry Adoption sections; routed through full role chain: Product Steward (structural_design) → Architect → Engineering → QA → RTK; Architect constraints: Identity derives from `{display_name}: {primary_use_case}`, all seven framework sections read from `payload.get()` with `None` fallback and conditionally included only when truthy, Profession OS text domain-neutral, "Why it matters" reflection section removed, Present tension trimmed to friction only; Engineering implemented in `runtime/resolution/profile_resolver.py` only — `_build_profession_markdown()` and `_build_reflection_markdown()` — no adjacent files modified; QA PASS on all nine checks: no drift into smarter defaults, no hidden expansion, no new assumptions; RTK truth_cleared_final_report: all execution and delivery claims supported by file evidence; system now speaks only where it has signal — sparse profiles stay sparse, domain-true profiles stay domain-true, no profile inherits another's narrative)
-**depends_on:** Signal Fidelity complete ✅
-
----
-
-### 2026-03-29 — Runpack manifest alignment: declare governance files from Phases 2–8
-
-**source:** system_observation
-**status:** done
-**closed_at:** 2026-03-29
-**closed_by:** Product Steward (truth_cleared_final_report — scope expanded during Product Steward review to include all undeclared canonical files, not only governance/; `distributions/manifests/gpt_runpack_v1.md` updated with 26 newly declared files across three directories: 16 governance files added under new `## Shared core — canonical governance` section (bridge_packet.md, command_skill_boundary.md, context_discipline.md, escalation_rules.md, execution_hooks.md, execution_layer_rules.md, execution_permissions.md, governance_router.md, queue_rules.md, regression_tracker.md, support_layer_rules.md, transport_boundary.md, truth_boundary.md, validation_authority.md, validation_layer_rules.md, work_queue_skill.md); 7 schema files added inline to existing `## Shared core — canonical` section (artifact_lifecycle.md, bridge_packet_schema.md, host_capability_contract.md, memory_event_schema.md, memory_tier_definitions.md, packaging_readiness_states.md, runtime_terminology.md); 3 identity files added under new `## Shared core — canonical identity` section (IDENTITY.md, SOUL.md, USER.md); all 26 files confirmed present at declared paths via file system verification — ALL PRESENT; no phantom entries; existing manifest entries and sections unchanged; no runtime code modified; no canonical files modified; QA PASS on all nine checks; RTK truth_cleared_final_report; manifest is now fully authoritative for future distribution)
-**depends_on:** Phase 8 complete ✅
-
----
-
-### 2026-03-28 — Implement MCP-layer artifact handoff delivery\*\*
-
-**source:** system_observation
-**status:** done
-**closed_at:** 2026-03-28
-**closed_by:** Product Steward (already_satisfied — `_finalize_client_handoff` in `innerlight_mcp.py` confirmed as the real MCP-layer delivery implementation; it extracts `delivery_bundle` path from runtime output, copies zip to `~/Desktop` (Mac-visible), rewrites `status: blocked` → `status: executed`, and returns `delivery_path` in the result dict; `run_innerlight_command` already sets `INNERLIGHT_SURFACE=mcp` via env; Desktop delivery confirmed working by operator — zip appeared on Mac Desktop during chelsea-schoonover breadth test; a runtime-level change to `runtime_entrypoint_wired.py` was attempted and reverted after discovering it conflicted with `_finalize_client_handoff`'s guard check; no code changes required — implementation was already present and functioning; `present_files` surfacing available as a Claude-layer action post-response using mounted `artifacts/delivered/` path)
-
----
-
-### 2026-03-28 — Phase 1: Validate Single-Path Execution Loop\*\*
-
-**source:** system_build
-**status:** done
-**closed_at:** 2026-03-28
-**closed_by:** Product Steward (already_satisfied — all three success criteria satisfied by live session evidence; `client_run(slug="kojie-montanez")` executed as single bounded MCP call (Bridge Packet); structured JSON result captured: `status: executed`, `delivery_path: /Users/felixmontanez/Desktop/kojie-montanez.zip`; single-path execution confirmed — direct MCP call → runtime subprocess → result, no branching, no parallel reasoning, no speculative steps; live `/runtime` confirmed `ingress_surface: mcp`, `execution_readiness: complete`, `status: executed`; operator confirmed "the system has already completed one clean loop"; no new system components, schema expansion, or additional agents introduced; no Engineering, QA, or RTK chain required)
-
----
-
-### 2026-03-28 — Phase 2: Formalize Governance Surface\*\*
-
-**source:** system_build
-**status:** done
-**closed_at:** 2026-03-28
-**closed_by:** Product Steward (truth_cleared_final_report — six governance artifacts created: `canonical/governance/governance_router.md` (work item selection authority, canonical signal names, routing rules, execution modes), `canonical/governance/queue_rules.md` (queue layer rules, status values, stale artifact exclusion), `canonical/governance/support_layer_rules.md` (Product Steward + Architect bounded rules, cross-layer authority), `canonical/governance/execution_layer_rules.md` (Engineering bounded rules, scope constraint, blocker reporting), `canonical/governance/validation_layer_rules.md` (QA Tester + RTK + Distribution Packager bounded rules, pass/fail routing), `canonical/schemas/bridge_packet_schema.md` (MCP tool call input/output contract: slug input, ok/command/status/raw_output/delivery_path/timestamp_utc/runtime_host/source output fields, artifact handoff upgrade logic, INNERLIGHT_SURFACE=mcp declaration); all files grounded in actual repo structure — `canonical/governance/` placement consistent with existing `canonical/commands/`, `canonical/schemas/`, `canonical/router/` subdirectory pattern; no .py files modified; command_registry.md and command_router.md untouched; Engineering QA PASS on all nine checks; RTK truth_cleared_final_report confirmed by file presence verification; all success criteria satisfied)
-**depends_on:** Phase 1 complete ✅
-
----
-
----
-
-### 2026-03-28 — Phase 3: Separate Commands vs Skills\*\*
-
-**source:** system_build
-**status:** done
-**closed_at:** 2026-03-28
-**closed_by:** Product Steward (truth_cleared_final_report — `canonical/governance/command_skill_boundary.md` created; defines: what a command is (slash-prefixed, registry-registered, user/operator-invokable), what a skill is (no slash prefix, not in registry, system-invoked only), stack placement (skills subordinate to command surface, ASCII diagram), invocation rules (commands via operator, skills via system call site only), non-overlap rules (mutual exclusion from property sets, derivable without reading command registry), four named skill placeholders (Bridge Packet, Truth Boundary, Work Queue, Regression Tracker — names and bounded scope only, no behavior, no invocation paths, explicit Phase 4 deferral), "What Skills Are Not" section (no shadow commands, no new entrypoints, no workflow authorities, no executable specs); `canonical/commands/command_registry.md` untouched; no .py files modified; no new commands added; QA PASS on all nine checks; RTK truth_cleared_final_report confirmed by file presence and content verification; all success criteria satisfied — commands stable and canonical, skills bounded and non-overlapping)
-**depends_on:** Phase 2 complete ✅
-
----
-
-**constraints:**
-
-- do not modify command registry
-- no new public commands
-
----
-
-**owner:**
-Architecture
-
----
-
----
-
-### 2026-03-28 — Phase 4: Implement Support Role Layer\*\*
-
-**source:** system_build
-**status:** done
-**closed_at:** 2026-03-28
-**closed_by:** Product Steward (truth_cleared_final_report — four skill definition files created in canonical/governance/ per Path B placement decision (canonical/skills/ rejected as ungrounded; SYSTEM_LAYERS.md confirmed stale; governance/ used as already-established directory): bridge_packet.md (scope: structured data contract between MCP host and runtime; 8 sections; authority: bridge_packet_schema.md), truth_boundary.md (scope: constraint surface for validating claims against evidence; 8 sections; authority: validation_layer_rules.md), work_queue_skill.md (scope: governance surface for work item selection and routing; 8 sections; includes disambiguation note from root work_queue.md; authority: queue_rules.md + governance_router.md), regression_tracker.md (scope: record of behavioral regressions across execution runs; 8 sections; authority: validation_layer_rules.md); all scope declarations verbatim from command_skill_boundary.md placeholder table; no executable behavior; no new directories; no .py files modified; command_registry.md untouched; SYSTEM_LAYERS.md untouched; QA PASS with one borderline observation (invocation sections include general "when" context — not blocking, not a false claim, deferred to RTK); RTK truth_cleared_final_report confirmed "when" language accurate and evidence-grounded; all success criteria satisfied — roles defined as bounded structured artifacts, no free-form communication between roles)
-**depends_on:** Phase 3 complete ✅
-
----
-
-**goal:**
-Operationalize support roles as bounded functions
-
----
-
-**tasks:**
-
-- implement:
-  - Bridge Packet role
-  - Truth Boundary role
-  - Work Queue role
-  - Regression Tracker role
-
-- ensure roles operate via structured artifacts only
-
----
-
-**success_criteria:**
-
-- roles produce consistent outputs
-- no free-form communication between roles
-
----
-
-**constraints:**
-
-- no expansion beyond defined roles
-- no conversational agent behavior
-
----
-
-**owner:**
-Engineering / Support Layer
-
----
-
----
-
-### 2026-03-28 — Phase 5: Add Permissions, Hooks, and Stop Rules\*\*
-
-**source:** system_build
-**status:** done
-**closed_at:** 2026-03-28
-**closed_by:** Product Steward (truth_cleared_final_report — three execution governance documents created in canonical/governance/: execution_permissions.md (7 sections — permitted operations, prohibited operations, valid/invalid input conditions; authority: execution_layer_rules.md + governance_router.md), execution_hooks.md (8 sections — pre-execution hook conditions, pre-execution rejection, post-execution hook conditions, post-execution rejection, determinism requirement stating no runtime_entrypoint_wired.py inspection required or permitted; authority: execution_permissions.md + execution_layer_rules.md + governance_router.md), escalation_rules.md (8 sections — unexpected_output trigger, buffer threshold 2 occurrences per work_queue.md Phase 5 spec verbatim, escalation action route to Product Steward, reset condition on new clean packet, "what escalation is not" closes Python/runtime drift paths; authority: execution_layer_rules.md + governance_router.md — self-referential citation corrected per Orin's flag); no Python code in any file; no runtime files modified; no new directories; execution_layer_rules.md untouched; command_registry.md untouched; authority chain has no loops; QA PASS on all nine checks; RTK truth_cleared_final_report confirmed escalation parameters trace to work queue item verbatim and self-reference corrected; all success criteria satisfied — invalid inputs blocked before execution via hook governance, unexpected output escalates after threshold of 2)
-**depends_on:** Phase 4 complete ✅
-
----
-
-**goal:**
-Introduce execution governance controls
-
----
-
-**tasks:**
-
-- define permission boundaries for execution layer
-- implement hooks:
-  - pre-execution validation
-  - post-execution validation
-
-- implement escalation rule:
-  - unexpected_output (buffered, 2 occurrences)
-
----
-
-**success_criteria:**
-
-- invalid inputs blocked before execution
-- unexpected output triggers escalation after threshold
-
----
-
-**constraints:**
-
-- no change to runtime validation logic
-- hooks must be deterministic
-
----
-
-**owner:**
-Engineering / Runtime Governance
-
----
-
----
-
-### 2026-03-28 — Phase 6: Enforce Context and Cost Discipline\*\*
-
-**source:** system_build
-**status:** done
-**closed_at:** 2026-03-28
-**closed_by:** Product Steward (truth_cleared_final_report — `canonical/governance/context_discipline.md` created (8 sections): Name, Scope, Allowed Execution Inputs (Bridge Packet + current observed state — most recent cycle only), Excluded Execution Inputs (full conversation history, prior cycle outputs beyond immediate, session memory, accumulated cross-cycle data, prior reasoning, external sources not named in packet inputs), Compactness Requirement (each cycle receives only allowed inputs; no carry-forward without new packet; blocker required if task uncompletable without expanding input surface), Unnecessary Context Expansion (defines violation conditions; surfaces as violation not silent absorption), What Context Discipline Is Not (not a memory system, not a schema field, not a data structure, not a runtime change, not a compression algorithm or filter — framed as restriction on input not accumulation management), Authority (execution_permissions.md + execution_layer_rules.md + governance_router.md — no self-citation); all claims grounded in pre-existing authority — allowed inputs trace to execution_permissions.md permitted operations, exclusions trace to prohibited operations and packet-as-only-authorized-source rule, blocker requirement traces to execution_layer_rules.md; no Python code; no schema fields added; no memory mechanisms introduced; no new directories; no .py files modified; QA PASS on all nine checks; RTK truth_cleared_final_report confirmed all five claims grounded in external authority; all success criteria satisfied — compact context enforced as governance restriction, no runtime changes required)
-**depends_on:** Phase 5 complete ✅
-
----
-
-**goal:**
-Ensure minimal context usage and controlled token cost
-
----
-
-**tasks:**
-
-- enforce compact context usage
-- restrict execution inputs to:
-  - Bridge Packet
-  - current observed state only
-
-- avoid replaying full conversation history
-
----
-
-**success_criteria:**
-
-- reduced token usage per execution loop
-- no unnecessary context expansion
-
----
-
-**constraints:**
-
-- no change to runtime schema
-- no external memory systems added
-
----
-
-**owner:**
-Engineering / Runtime
-
----
-
-### 2026-03-28 — Phase 7: Align Internal Validation Layer\*\*
-
-**source:** system_build
-**status:** done
-**closed_at:** 2026-03-28
-**closed_by:** Product Steward (truth_cleared_final_report — `canonical/governance/validation_authority.md` created (7 sections): Name, Scope, Validation as Terminal Authority (validation layer is final authority on implementation outcome; no upstream role may override, reverse, or reframe a validation result; Engineering does not self-validate; failed items route back through declared path — re-routing permitted, reclassifying the verdict prohibited), Support Layer Validation Boundary (support layer may not inject framing that reinterprets a result, may not route around QA Tester or RTK, may not reclassify blocked as executed without new validation cycle; receive-and-re-queue path permitted), Outcome Vocabulary Alignment (pass = executed, fail = blocked per bridge_packet_schema.md Section 4 vocabulary; no new status terms permitted), What Validation Authority Is Not (not a new layer, not a duplicate truth engine, not an additional step, not a runtime constraint, not a prohibition on re-submission), Authority (validation_layer_rules.md + governance_router.md + bridge_packet_schema.md — no self-citation); all claims grounded in pre-existing authority — terminal authority claim traces to governance_router.md role chain sequence and validation_layer_rules.md role definitions, support layer prohibitions trace to support_layer_rules.md Section 4 and chain architecture, outcome vocabulary traces to bridge_packet_schema.md Section 4 verbatim, RTK singularity traces to validation_layer_rules.md Section 3; no Python code; no existing files modified; no new directories; no new validation roles or steps; QA PASS on all ten checks; RTK truth_cleared_final_report confirmed all five claims grounded in external authority; all success criteria satisfied — runtime validation is final authority, no duplicate validation logic introduced, soft override path explicitly closed)
-**depends_on:** Phase 6 complete ✅
-
-**goal:**
-Ensure runtime validation remains authoritative and separate
-
-**tasks:**
-
-- confirm verifier role remains pass/fail only
-- ensure support layer does not override runtime validation
-- validate alignment with blocked/executed state model
-
-**success_criteria:**
-
-- runtime validation is final authority
-- no duplicate validation logic introduced
-
-**constraints:**
-
-- no modification to verifier behavior
-- no additional validation layers
-
-**owner:**
-Architecture / Runtime
-
----
-
-### 2026-03-29 — Signal Fidelity: Preserve verbatim phrases through rendering pipeline
-
-**source:** live_output_gap
-**status:** done
-**closed_at:** 2026-03-29
-**closed_by:** Product Steward (truth_cleared_final_report — `signal_phrases` field added to `runtime/data/profile_candidates/jake-mcdonough.json` and `runtime_state/profiles/jake-mcdonough.json` (cache) with three phrases: "I built SAEONYX anyway.", "kills itself if it crosses a red line", "Cancer Genomics"; `profile_resolver.py` updated: `_format_signal_phrases_block()` helper added; `_build_profession_markdown` reads `signal_phrases` from payload and appends `## Verbatim Signal Phrases` section; `_build_reflection_markdown` reads `signal_phrases` and appends `## Signal Phrases` section; `_agent_prompt_text` reads `signal_phrases` and injects verbatim constraint block into client context; `_materialize_cached_profile` conditionally includes `signal_phrases` in normalized_profile JSON when present; `runtime_entrypoint_wired.py` updated: `_build_profile_payload` accepts `signal_phrases: list | None = None` optional param and includes in returned dict; `_build_profile_save_candidate` passes `signal_phrases` from source; field is additive — profiles without it continue to work unchanged; staged/jake-mcdonough cleared on Mac; live `/client jake-mcdonough` run confirmed; Mac outputs uploaded and verified: all three phrases present verbatim in `profession_os.md` lines 64–66 and `reflection.md` lines 25–27; `signal_phrases` array present in staged `profile.json`; QA PASS on all nine checks; RTK truth_cleared_final_report; all success criteria satisfied; all constraints respected — zero architecture impact, zero command surface change, zero runtime behavior change)
-**depends_on:** Phase 8 complete ✅
-
----
-
-### 2026-03-28 — Phase 8: Introduce MCP-Based Packet Transport\*\*
-
-**source:** system_build
-**status:** done
-**closed_at:** 2026-03-28
-**closed_by:** Product Steward (truth_cleared_final_report — `canonical/governance/transport_boundary.md` created (8 sections): Name, Scope, What the Transport Automates (packet submission and result retrieval only; bounded to bridge_packet_schema.md field contract; only permitted transformation is artifact handoff upgrade per schema Section 5), What the Transport Excludes (Judgment, Framing, Validation, Conversational bridging, Hidden state accumulation, Governance decisions — all six exclusions defined with grounded rationale), Bulk-Case Readiness Criteria (stateless per call, no cross-call accumulation, clean packet per invocation, no shared execution state, bounded output per call — all derivable from existing bridge_packet_schema.md + context_discipline.md without new mechanisms), Optimization Boundary (permitted: latency/reliability/delivery confirmation improvements; prohibited: content interpretation, persistent state, second transport path, model-to-model communication, schema expansion, governance at transport edge; closure rule: out-of-boundary work requires new work item through full role chain), What Transport Boundary Is Not (not a routing layer, not a governance engine at edge, not a new MCP tool, not a memory mechanism, not a schema change), Authority (bridge_packet_schema.md + governance_router.md + validation_authority.md + context_discipline.md — no self-citation); all five RTK claims grounded in pre-existing authority — transport automation claim traces to bridge_packet_schema.md field contract, validation exclusion traces to validation_authority.md Section 3, bulk-case readiness traces to bridge_packet_schema.md + context_discipline.md, role chain routing rule traces to governance_router.md Section 7, transport-outside-chain claim traces to governance_router.md role list; no Python code; no existing files modified; no new directories; no new MCP tools; QA PASS on all ten checks; RTK truth_cleared_final_report; Orin's four guardrails confirmed held: no conversational bridging, no hidden state, no governance at transport edge, no free-form model-to-model interaction; roadmap closed on purpose)
-**depends_on:** Phase 7 complete ✅
-
-**goal:**
-Automate Bridge Packet transfer between systems
-
-**tasks:**
-
-- implement MCP-based transport for:
-  - packet submission
-  - result retrieval
-
-- ensure only structured packets are transmitted
-
-**success_criteria:**
-
-- packets move between systems without manual copy/paste
-- no free-form model-to-model interaction
-
-**constraints:**
-
-- no conversational bridging
-- maintain strict packet boundaries
-
-**owner:**
-Engineering / Integration
-
----
-
-### 2026-03-28 — Breadth test: confirm /client pipeline repeatable across second profile
-
-**status:** done
-**closed_at:** 2026-03-28
-**closed_by:** Product Steward (truth_cleared — `reportlab` confirmed absent from MCP venv; installed via `/Users/felixmontanez/Desktop/InnerLight-MCP/.venv/bin/python3 -m pip install reportlab` (4.4.10); `chelsea-schoonover` profile candidate created on Mac at `runtime/data/profile_candidates/chelsea-schoonover.json`; profile hydrated via `/profile chelsea-schoonover --save`; `/client chelsea-schoonover` run end-to-end: PDF render stage passed — `profession_os.pdf` and `reflection.pdf` created, bundle zipped at `artifacts/delivered/chelsea-schoonover.zip`; blocked at `artifact_handoff` with `detail: delivery_bundle_created_but_not_user_visible_in_host` — same blocker as `kojie-montanez`; breadth test success criteria satisfied: render pipeline confirmed repeatable across profiles; host-surfacing blocker is systemic, not profile-specific; host-layer surfacing deferred per prior architectural decision)
-
----
-
-### 2026-03-28 — Restore innerlight_bootstrap.py after failed pypdf implementation attempt
-
-**status:** done
-**closed_at:** 2026-03-28
-**closed_by:** Product Steward (truth_cleared_final_report — `innerlight_bootstrap.py` restored at `innerlight_v_next/innerlight_bootstrap.py` and `distributions/runpacks/v1_gpt_runpack/innerlight_bootstrap.py` from user-supplied valid copy (4119 bytes each, confirmed non-empty, `Path(__file__).resolve().parent` placement logic correct for root-level locations); `runtime/entry/innerlight_bootstrap.py` untouched; `host_router.py` and renderer logic untouched; `requirements.txt` restoration blocked — 0 bytes, no valid source copy recoverable (no git history, no non-server copy); blocker surfaced as new open item; bootstrap restoration success criteria satisfied; requirements.txt tracked separately)
-
----
-
-### 2026-03-28 — Restore requirements.txt after failed pypdf implementation attempt
-
-**status:** done
-**closed_at:** 2026-03-28
-**closed_by:** Product Steward (not_applicable — user confirmed requirements.txt had no prior content; 0 bytes is the correct prior state; nothing to restore)
-
----
-
-### 2026-03-28 — Restore pypdf availability for /client PDF theme compliance
-
-**status:** done
-**closed_at:** 2026-03-28
-**closed_by:** Product Steward (truth_cleared_final_report — active MCP runtime Python identified as venv at `/Users/felixmontanez/Desktop/InnerLight-MCP/.venv`; root cause confirmed as pip3/python3.13 interpreter mismatch — framework Python had pypdf, venv did not; pypdf installed via `/Users/felixmontanez/Desktop/InnerLight-MCP/.venv/bin/python3 -m pip install pypdf`; import confirmed ok in venv; MCP restarted; live `/client kojie-montanez` run no longer returns `blocked_stage: pdf_theme_compliance`; new blocker surfaced: `blocked_stage: artifact_handoff`, `detail: delivery_bundle_created_but_not_user_visible_in_host`; recorded exactly, no speculative fixes applied; all success criteria satisfied; new blocker tracked as open item)
-
----
-
-### 2026-03-28 — Verify /client build-path integrity after reset
-
-**status:** done
-**closed_at:** 2026-03-28
-**closed_by:** Product Steward (already_satisfied — all success criteria satisfied by live evidence gathered during pypdf fix session: `host_router.py` confirmed active and processing commands via live MCP run; `/client kojie-montanez` run through live MCP/runtime path with exact status captured: `blocked_stage: artifact_handoff`, `detail: delivery_bundle_created_but_not_user_visible_in_host`; pypdf issue confirmed as real venv divergence, not stale Mac/PC divergence — now resolved; no speculative fixes applied)
-
----
-
-### 2026-03-28 — Surface /client delivery bundle through MCP host handoff
-
-**status:** done
-**closed_at:** 2026-03-28
-**closed_by:** Product Steward (already_satisfied — build outputs confirmed user-visible through existing mounted `innerlight_v_next` repo; `artifacts/delivered/kojie-montanez/` contains `profession_os.pdf` (5.6K), `reflection.pdf` (3.5K), `profession_os.md`, `reflection.md`, `profile.json`, and `agent_prompts/` dir — all accessible via Cowork file surfacing without new delivery mechanism; ZIP-specific handoff not required for functional user delivery; shared runtime truth rules unchanged; no renderer or build-path logic modified; host-layer delivery functionally satisfied through mounted repo path)
-
----
-
-### 2026-03-28 — Expose /client over MCP connector
-
-**status:** done
-**closed_at:** 2026-03-28
-**closed_by:** Product Steward (truth_cleared_final_report — `client_run(slug: str)` tool registered in `innerlight_mcp.py` with `@mcp.tool()` decorator; slug validated before command construction; constructs `/client {slug}` and routes through `run_innerlight_command()` via `prefix_allowed` check on `cmd_root`; response format matches all existing tools; `/client` command logic in `runtime_entrypoint_wired.py` untouched; file replaced on Mac and MCP restarted by user; QA PASS on all nine checks; RTK truth_cleared_final_report; live call verification recommended in new session)
-
----
-
-### 2026-03-28 — Expose /trace over MCP connector
-
-**status:** done
-**closed_at:** 2026-03-28
-**closed_by:** Product Steward (truth_cleared_final_report — `trace_runtime()` tool registered in `innerlight_mcp.py` with `@mcp.tool()` decorator; no args; calls `run_innerlight_command("/trace")` via `exact_allowed` set; response format matches `debug_runtime` and `runtime_status`; `/trace` command logic in `runtime_entrypoint_wired.py` untouched; file replaced on Mac and MCP restarted by user; QA PASS on all nine checks; RTK truth_cleared_final_report; live call verification recommended in new session; exhibit path is now operational: `client_run` → blocked path → `trace_runtime` → saved artifact)
-
----
-
-### 2026-03-27 — Externalize profile candidate data from runtime_entrypoint_wired.py
-
-**status:** done
-**closed_at:** 2026-03-27
-**closed_by:** Product Steward (already_satisfied — end state confirmed present in current source-of-truth files without requiring implementation; `_CANDIDATE_DATA_DIR` declared at line 37 of `runtime_entrypoint_wired.py` pointing to `runtime/data/profile_candidates/`; `_get_profile_candidate_source()` reads data-driven JSON files; no hardcoded inline payloads present; candidate files `chelsea-schoonover.json` and `jake-mcdonough.json` confirmed present with full payloads; all success criteria satisfied; no Engineering, QA, or RTK chain triggered)
-
----
-
-### 2026-03-27 — Clarify packaging_readiness conditional state
-
-**status:** done
-**closed_at:** 2026-03-28
-**closed_by:** Product Steward (truth_cleared — derivation path traced from `_runtime_health_defaults()` boot default through `_update_runtime_health_state()` host probe evaluation gate; `conditional` confirmed as correct canonical idle truth for any session where no `/client` command has run and `_probe_client_capabilities()` has not fired; `ready` is only set when `host_probe_results` contains truthy `file_creation` + `pdf_rendering` + `package_creation`; all three success criteria satisfied: derivation path traced, valid states defined, reporting confirmed truthful; canonical state definition written to `canonical/schemas/packaging_readiness_states.md` covering both valid states, full derivation path, operator guidance table, and constraints; no code changes required — reporting was already correct; operator ambiguity removed via documentation)
-
----
-
-### 2026-03-27 — Close manifest and runpack truth gap
-
-**status:** done
-**closed_at:** 2026-03-28
-**closed_by:** Product Steward (truth_cleared — full reconciliation run against all 35 manifest-declared files; all confirmed present in runpack; one undeclared required file found: `runtime/memory/memory_store.py` — imported by both `host_router.py` and `runtime_entrypoint_wired.py`, added during memory layer implementation but never declared in manifest; `gpt_runpack_v1.md` updated to declare `runtime/memory/memory_store.py`; intentional bootstrap duplicate (`innerlight_bootstrap.py` at runpack root = MCP working entry point; `runtime/entry/innerlight_bootstrap.py` = in-package copy) documented explicitly in manifest packaging rules; `__init__.py` policy documented — structural files not individually enumerated, covered by packaging rule; truth gap report written to `distributions/manifests/gpt_runpack_v1_truth_gap_report.md`; manifest is now authoritative)
-
----
-
-### 2026-03-27 — Rebuild GPT runpack from current manifest
-
-**status:** done
-**closed_at:** 2026-03-28
-**closed_by:** Product Steward (already_satisfied — live directory inspection confirmed all three previously-flagged missing directories are present and fully populated: `runtime/identity/` contains `identity_loader.py` + `__init__.py`; `runtime/providers/` contains `registry.py` + `policy.py` + `__init__.py`; `runtime/signal/` contains `signal_engine.py` + `__init__.py`; all existing runpack contents intact; manifest and runpack confirmed in sync as part of ticket 2 reconciliation; no rebuild required; distribution-packager handoff not triggered)
-
----
-
-### 2026-03-27 — Introduce RuntimeStateUpdate parameter object in host_router.py
-
-**status:** done
-**closed_at:** 2026-03-27
-**closed_by:** Product Steward (truth_cleared_final_report — RuntimeStateUpdate dataclass added to runtime/router/host_router.py at line 70 with all 10 runtime identity fields (runtime_fingerprint, runtime_build, runtime_run_id, runtime_model_host, runtime_adapter, runtime_kernel_profile, runtime_loop, verify_suite, command_layer, multi_agent_execution), all defaulting to ""; \_finalize_route_state and \_update_runtime_health_state signatures updated to accept runtime_state: RuntimeStateUpdate | None = None replacing the 10 individual kwargs; both functions resolve via rs = runtime_state or RuntimeStateUpdate(); internal call updated to pass runtime_state=rs; all 6 external call sites require no changes — none passed runtime identity kwargs; behavior is preserved; adding a new runtime identity field now requires a single-location update in RuntimeStateUpdate; QA PASS on all checks; RTK truth_cleared_final_report; only host_router.py modified)
-
----
-
-### 2026-03-27 — Define host capability contract
-
-**status:** done
-**closed_at:** 2026-03-27
-**closed_by:** Product Steward (truth_cleared_final_report — canonical/schemas/host_capability_contract.md written; all six capability fields declared (file_creation, pdf_rendering, package_creation, delivery_mode, delivery_access_confirmed, attachment_handoff); attachment_handoff declared as not-yet-probed placeholder; packaging_readiness gate documented and separated from capability fields; contract boundary section clarifies scope; cross-references to packaging_readiness_states.md and runtime_terminology.md accurate; no runtime code modified; QA PASS; RTK truth_cleared_final_report)
-
----
-
-### 2026-03-27 — Add artifact lifecycle model
-
-**status:** done
-**closed_at:** 2026-03-27
-**closed_by:** Product Steward (truth_cleared_final_report — canonical/schemas/artifact_lifecycle.md written; all five states defined (staged, rendered, packaged, handed_off, user_visible); each state has observable trigger, evidence fields, prior state, and next state; all triggers map to real functions in host_router.py (\_execute_client, profile_json_path, \_create_delivery_bundle, \_update_handoff_packet, delivery_access_confirmed); stalled/blocked lifecycle table included; packaging_readiness vs lifecycle distinction declared explicitly; no runtime code modified; QA PASS; RTK truth_cleared_final_report)
-
----
-
-### 2026-03-27 — Unify runtime and debug state terminology
-
-**status:** done
-**closed_at:** 2026-03-27
-**closed_by:** Product Steward (truth*cleared_final_report — canonical/schemas/runtime_terminology.md written; all 10 runtime identity fields mapped with internal name, display alias, and source; runtime* prefix stripping by \_runtime_identity() documented explicitly; StatePacket.command vs handoff_packet.command_name divergence declared with canonical name selected (command_name); execution/readiness state fields, last command fields, debug-only fields, and handoff packet fields all declared; Resolved Divergences section included; no code changes required or made; QA PASS; RTK truth_cleared_final_report)
-
----
-
-### 2026-03-27 — Formalize memory tier definitions
-
-**status:** done
-**closed_at:** 2026-03-27
-**closed_by:** Product Steward (truth_cleared_final_report — canonical/schemas/memory_tier_definitions.md written; three tiers declared: Tier 1 session runtime memory (\_store list), Tier 2 kernel injection memory (INNERLIGHT MEMORY CONTEXT block), Tier 3 persistent memory (\_STORE_FILE JSONL); each tier has scope, persistence behavior, visibility, operator surface, and constraints; tier relationship flow documented (Tier 3→1 via \_load_store(), Tier 1→2 via read_all(), Tier 1→3 via append() write-through); visibility summary table included; "What Memory Is Not" section explicitly distinguishes memory from signals, logs, profile data, and handoff packets; no runtime code modified; QA PASS; RTK truth_cleared_final_report)
-
----
-
-### 2026-03-27 — Add lightweight MCP-facing health endpoint
-
-**status:** done
-**closed_at:** 2026-03-27
-**closed_by:** Product Steward (truth_cleared_final_report — Architect identified `runtime/entry/health.py` as correct placement mirroring `execution_proof.py` pattern; Engineering created module with single exported `check_health() -> str` function returning `ok/service/bridge` fields, zero runtime layer imports, independently importable without triggering router initialization; QA PASS on all nine checks; RTK truth_cleared_final_report; all four success criteria satisfied: lightweight endpoint exists, server-up vs command execution truth distinguishable, externally callable, no sensitive internal state exposed; all three constraints respected; no other files modified)
-
----
-
-### 2026-03-27 — Build bounded trace and replay validation surface
-
-**status:** done
-**closed_at:** 2026-03-27
-**closed_by:** Product Steward (truth_cleared_final_report — Architect placed `/trace` as a new developer slash command in `runtime_entrypoint_wired.py` mirroring `/runtime`/`/debug`/`/memory` pattern, deriving from `last_event_state` + `last_handoff_packet` only; Engineering: registered `/trace` in `command_registry.md` and `innerlight_schemas.md`, added `_render_trace()` with four structural sections (Ingress classification, Command routing outcome, Agent ownership, Delivery routing state), added to `EXECUTED_COMMANDS`, wired in `command_model_executor()`, updated `/help` output; `no_completed_turn` fallback when no prior turn exists; no new state collection, no new persistence, no private reasoning or raw dumps exposed; file restore of truncated `runtime_entrypoint_wired.py` was prerequisite blocker resolved before implementation; QA PASS on all nine checks; RTK truth_cleared_final_report; all four success criteria satisfied; all three constraints respected)
+## WQ-025 — Multi-provider stabilization baseline
+
+- **date:** 2026-03-30
+- **status:** closed
+- **closed_date:** 2026-03-30
+- **resolution:** All 5 live providers verified clean — `/verify` confirmed with unique execution proof on each: claude (e8a5ad2c), gpt (4a6261dc), grok (01836f1c), gemini (89059fd0), llama (8a8b6516). Zero regressions. Registry tiers match observed shim behavior: claude/gpt → implemented; grok/gemini/llama → partial. Baseline frozen at 2026-03-30T02:41Z. Provider Layer stable at 4 of 5 runtime-class denominator live.
+- **priority:** P1
+- **signal:** validation
+- **owner:** QA / Runtime Truth Keeper
+- **goal:**
+  - Run `/runtime`, `/debug`, `/verify` across all 5 live providers (Claude, GPT, Grok, Gemini, Llama); confirm registry tiers match reality; record current state as the verified stable provider baseline
+- **success_criteria:**
+  - All 5 providers return clean `/runtime`, `/debug`, `/verify` results
+  - Registry tier for each provider matches observed shim behavior
+  - No regressions from Gemini + Llama landing
+  - Baseline recorded in resolution
+- **constraints:**
+  - Observation only — no implementation changes
+  - Any regression found must be reported explicitly, not silently fixed
+
+## WQ-026 — DeepSeek go/no-go decision
+
+- **date:** 2026-03-30
+- **status:** closed
+- **closed_date:** 2026-03-30
+- **resolution:** Decision: Option A — keep deferred. DeepSeek remains in the runtime-class denominator as a deferred future provider. No implementation ticket opened. Rationale: architecture fully proven across 5 live providers; DeepSeek adds no new structural capability at this stage — it would land as partial via the same shim pattern; governance constraints from WQ-024 unchanged; implementing now is expansion not closure. Provider Layer active baseline locked at Claude/GPT/Grok/Gemini/Llama (WQ-025). DeepSeek re-entry condition: governance constraints lift or a specific product need requires it.
+- **priority:** P2
+- **signal:** structural_design
+- **owner:** Architect / Product Steward
+- **goal:**
+  - Decide whether to implement DeepSeek and complete the Provider Layer denominator, or formally defer it and treat Provider Layer as complete for active runtime-class providers
+- **success_criteria:**
+  - Explicit go or no-go decision recorded
+  - If go: WQ created with implementation scope
+  - If no-go: Provider Layer declared complete at 4 of 5 with rationale
+- **constraints:**
+  - Decision must be evidence-based — not aspirational
+  - Do not open a build ticket without a credible implementation path
+
+## WQ-024 — Constrained provider classification review
+
+- **date:** 2026-03-30
+- **status:** closed
+- **closed_date:** 2026-03-30
+- **resolution:** Architect decision: (1) Provider Layer denominator = runtime-class providers only — those with a real shim or credible shim path; product-boundary-constrained providers excluded. (2) Copilot → registry_only preserved, excluded from runtime maturity denominator — no independent Copilot API surface exists; blocker is Microsoft product boundary, not InnerLight engineering gap. (3) DeepSeek → registry_only preserved, included in denominator as deferred runtime-class provider — OpenAI-compatible API exists, shim is technically feasible, governance constraints defer but do not disqualify. (4) No new tier values added to registry.py — existing 3-tier model sufficient; classification lives in maturity map and WQ resolution. (5) Runtime-class denominator = 5: claude, gpt, grok, gemini (WQ-022), deepseek (deferred) + llama (WQ-023, on registration). WQ-022 and WQ-023 each advance numerator by 1 when verified.
+- **priority:** P2
+- **signal:** structural_design
+- **owner:** Architect
+- **goal:**
+  - Decide how Copilot and DeepSeek should be classified in the Provider Layer given current connector limitations
+- **context:**
+  - Both providers appear constrained by product boundaries rather than InnerLight engineering gaps
+  - Treating them as straightforward implementation-ready providers muddies the Provider Layer maturity denominator
+  - Need an honest classification decision before WQ-022 / WQ-023 can use a clean denominator baseline
+- **scope:**
+  - Review Copilot limitations
+  - Review DeepSeek limitations
+  - Decide whether each should remain `registry_only`, move to a constrained-provider class, or be excluded from the runtime maturity denominator
+  - Clarify whether the Provider Layer row measures all registered providers or only viable runtime-class providers
+- **inputs:**
+  - `runtime/providers/registry.py`
+  - Provider maturity map definition
+  - Observed connector limitations for Copilot / DeepSeek
+- **success_criteria:**
+  - Classification decision recorded for Copilot and DeepSeek
+  - Provider Layer denominator explicitly defined
+  - Registry and maturity-map interpretation aligned
+- **constraints:**
+  - Do not force either provider into `implemented` or `partial` without real runtime support
+  - Do not muddy runtime-class provider meaning
+  - Keep the Provider Layer denominator honest
+
+## WQ-022 — Gemini provider runtime support
+
+- **date:** 2026-03-30
+- **status:** closed
+- **closed_date:** 2026-03-30
+- **resolution:** Gemini host shim built at `runtime/host_shims/gemini/` (wrapper + response_guard); `"gemini"` added to `VALID_HOSTS` in `host_validation.py`; gemini branch added to `_load_runtime_handler()` in `innerlight_bootstrap.py`; registry promoted from `registry_only` to `partial` with capabilities `{host_wrapper, response_guard}`; verified live — `/runtime` returns `model_host: gemini` / `adapter: generic+gemini`, `/debug` executed, `/verify` confirmed with execution proof written.
+- **priority:** P2
+- **signal:** implementation
+- **owner:** Engineering
+- **goal:**
+  - Move Gemini from `registry_only` to live runtime provider support
+- **context:**
+  - Gemini is a viable runtime-class provider and a real candidate for completing the remaining Provider Layer runtime gap
+  - Blocked on WQ-024 completing denominator definition first
+- **scope:**
+  - Add Gemini host shim / wrapper
+  - Wire bootstrap / provider selection path
+  - Update `registry.py` tier/capabilities to match actual live support
+  - Verify `/runtime`, `/debug`, `/verify`
+  - Confirm capability gate behavior on supported turns
+- **inputs:**
+  - `runtime/providers/registry.py`
+  - `runtime/providers/policy.py`
+  - `runtime/providers/capability_gate.py`
+  - Bootstrap / host shim loading path
+  - Existing Claude / GPT / Grok shim patterns
+- **success_criteria:**
+  - Gemini resolves without fallback on a live runtime path
+  - `/runtime` reports correct `model_host` and adapter
+  - `/debug` and `/verify` succeed
+  - Capability gate allows supported turns and blocks unsupported ones explicitly
+  - Registry tier/capabilities match proven runtime behavior
+- **constraints:**
+  - Do not mark Gemini `implemented` until runtime path is live and verified
+  - Do not weaken provider gate rules
+  - Preserve existing Claude / GPT / Grok behavior
+  - Explicit rejection required if Gemini path is incomplete
+
+## WQ-023 — Llama provider runtime support
+
+- **date:** 2026-03-30
+- **status:** closed
+- **closed_date:** 2026-03-30
+- **resolution:** Llama host shim built at `runtime/host_shims/llama/` (wrapper + response_guard); `"llama"` added to `VALID_HOSTS` in `host_validation.py`; llama branch added to `_load_runtime_handler()` in `innerlight_bootstrap.py`; Llama registered in `registry.py` and promoted from `registry_only` to `partial` with capabilities `{host_wrapper, response_guard}`; sovereign/local provider — no model connection in shim, command surface only; verified live — `/runtime` returns `model_host: llama` / `adapter: generic+llama`, `/debug` executed, `/verify` confirmed with execution proof written.
+- **priority:** P2
+- **signal:** implementation
+- **owner:** Engineering
+- **goal:**
+  - Add Llama as a governed runtime-class provider
+- **context:**
+  - Llama is the strongest sovereign/self-hosted provider candidate and fits InnerLight's provider model better than constrained external products
+  - Blocked on WQ-024 completing denominator definition first
+- **scope:**
+  - Add Llama provider record in registry
+  - Implement local/self-hosted shim path
+  - Wire bootstrap / provider selection path
+  - Define tier/capabilities based on actual supported runtime surface
+  - Verify `/runtime`, `/debug`, `/verify`
+  - Confirm provider gate compatibility
+- **inputs:**
+  - `runtime/providers/registry.py`
+  - Bootstrap / host shim loading path
+  - Local model runtime choice (e.g. Ollama-backed or equivalent)
+  - Existing provider shim patterns
+- **success_criteria:**
+  - Llama resolves as a real runtime provider
+  - `/runtime` shows correct provider identity
+  - `/debug` and `/verify` run successfully on supported path
+  - Registry tier/capabilities match actual implementation
+  - Provider gate enforces Llama capability boundaries correctly
+- **constraints:**
+  - Do not fake parity with hosted providers if Llama surface is smaller
+  - Capabilities must reflect actual working support
+  - Preserve existing host behavior
+  - Explicit block required where Llama is not ready
+
+## WQ-020 — Wire bounded_query() into memory injection path
+
+- **date:** 2026-03-30
+- **status:** closed
+- **closed_date:** 2026-03-30
+- **resolution:** Replaced `_mem_read_all(n=20)` with `_mem_bounded_query()` (from `memory_access.bounded_query`) at both callsites — `_handle_general_conversation()` in `host_router.py` and `_render_memory()` in `runtime_entrypoint_wired.py`; direct `read_all` import removed from both files; verified live — `/memory` returns 26 events through governed Tier 2 path with no errors
+- **owner:** Engineering
+- **goal:**
+  - Replace direct `_mem_read_all()` calls in the injection path with `bounded_query()` from `memory_access`, so the Tier 2 cap and governed access layer are actually enforced at runtime
+- **context:**
+  - `memory_access.bounded_query()` is fully implemented with a hard Tier 2 cap (20 events) and declared authority against `canonical/schemas/memory_tier_definitions.md`
+  - `_handle_general_conversation()` in `host_router.py` calls `_mem_read_all(n=20)` directly from `memory_store`, bypassing the governed layer entirely
+  - `_render_memory()` in `runtime_entrypoint_wired.py` also calls `_mem_read_all(n=20)` directly
+  - Zero callsites exist for `bounded_query()` — the access control layer has never been invoked
+- **tasks:**
+  - Replace `_mem_read_all(n=20)` in `_handle_general_conversation()` with `bounded_query()` from `memory_access`
+  - Replace `_mem_read_all(n=20)` in `_render_memory()` with `bounded_query()`
+  - Remove or narrow the direct `memory_store` import in `host_router.py` if `read_all` is no longer needed there
+- **files_to_modify:**
+  - `runtime/router/host_router.py` (injection path)
+  - `runtime/entry/runtime_entrypoint_wired.py` (`_render_memory`)
+- **success_criteria:**
+  - `bounded_query()` is the sole retrieval path for injection and `/memory` display
+  - Direct `_mem_read_all()` calls are removed from both injection and display paths
+  - Tier 2 cap is enforced through `memory_access`, not hardcoded at the callsite
+  - Verified via `/memory` live MCP call returning events through the governed layer
+- **constraints:**
+  - Do not modify `memory_access.py`, `memory_retrieval.py`, or `memory_store.py`
+  - Do not change the Tier 2 cap value
+  - Do not alter the injection block format or context block rendering
+  - Scope to callsite wiring only — no new commands, no new enforcement logic
+
+## WQ-021 — Expose dimension-filtered retrieval via /memory command
+
+- **date:** 2026-03-30
+- **status:** closed
+- **closed_date:** 2026-03-30
+- **resolution:** Extended `_render_memory()` in `runtime_entrypoint_wired.py` to accept `args_text`; added `_parse_memory_filters()` to extract `who`/`where`/`how` tokens; when filters present, calls `memory_retrieval.query()` with parsed dimensions; when no args, preserves `bounded_query()` path; added `/memory` to `_ARGS_PERMITTED` in `host_router.py` so trailing args are not rejected; moved `/memory` to prefix-allowed in MCP allowlist; verified live — `/memory who:Router` executes with filter applied, returns `events: none` (no Router-tagged events in store, correct behavior)
+- **owner:** Engineering
+- **goal:**
+  - Wire `memory_retrieval.query()` into the `/memory` command so the who/where/how/when filter dimensions are actually usable from a command surface, making retrieval inspectable without reading raw store files
+- **context:**
+  - `memory_retrieval.query()` supports four filter dimensions: `who` (agent name), `where` (substring), `how` (substring), `when_from`/`when_to` (ISO 8601 range)
+  - No callsite exists for `memory_retrieval.query()` — the filter layer has never been invoked from any command or MCP surface
+  - `/memory` currently renders the 20 most recent events with no filter support
+  - The MCP `memory_status` tool wraps `/memory` and inherits the same limitation
+- **tasks:**
+  - Extend `/memory` argument parsing to accept optional filter tokens (e.g. `who:<name>`, `where:<value>`, `how:<value>`)
+  - When filter args are present, call `memory_retrieval.query()` with the parsed dimensions instead of `bounded_query()`
+  - When no args are present, preserve current behavior (bounded 20-event display)
+  - Update `_render_memory()` to render filtered results with a filter summary header
+- **files_to_modify:**
+  - `runtime/entry/runtime_entrypoint_wired.py` (`_render_memory`, argument parsing)
+- **success_criteria:**
+  - `/memory who:Router` returns only events where Router is in the who list
+  - `/memory where:mcp` returns only events with mcp in the where field
+  - Unfiltered `/memory` behavior is unchanged
+  - `memory_retrieval.query()` is the callsite for filtered queries
+  - Verified via live MCP call with at least one filter dimension
+- **constraints:**
+  - Do not modify `memory_retrieval.py` or `memory_access.py`
+  - Do not add a new slash command — extend `/memory` only
+  - Do not expose `memory_retrieval.query()` directly from injection paths (injection uses `bounded_query()` only, per WQ-020)
+  - Filter parsing must be additive — no breaking change to unfiltered `/memory`
+
+## WQ-001 — Investigate `/runtime` Output Divergence Across Environments
+
+- **date:** 2026-03-29
+- **status:** closed
+- **closed_date:** 2026-03-29
+- **root_cause:** wrapper behavior — caller surfaces invoking MCP tools without explicit host parameter; now enforced at generic adapter layer via host_required_for_mcp gate
+- **goal:**
+  - Determine why `/runtime` appears to differ across Claude and GPT environments even when `/debug` shows identical core runtime state
+- **success_criteria:**
+  - Confirm whether compared Claude and GPT runs were on the same build/revision
+  - Compare `/runtime` formatter/render path across both environments
+  - Verify whether either client wrapper enriches, truncates, or remaps `/runtime` output
+  - Confirm whether header/banner text can resolve from an internal handler name instead of the public command name in any branch
+  - Run `/verify` across both environments and determine whether divergence is isolated to `/runtime` presentation
+  - Produce a final root-cause conclusion categorized as one of: formatter divergence, wrapper behavior, build mismatch, or other confirmed cause
+- **constraints:**
+  - Do not assume GPT-only host resolution failure without evidence
+  - Treat matching `/debug` output as current source-of-truth for core runtime parity
+  - Do not diagnose host identity resolution as root cause unless supported by direct output
+  - Scope investigation to presentation/rendering, wrapper behavior, and version/build parity unless new evidence appears
+
+## WQ-002 — Add per-call host propagation to MCP runtime tools
+
+- **date:** 2026-03-29
+- **source:** live_runtime_gap
+- **status:** closed
+- **closed_date:** 2026-03-29
+- **resolution:** host parameter present and enforced across all three MCP tools; no-host behavior updated to hard block (host_validation_failed); Grok shim wiring fixed (normal_conversation_handler made optional) — all three hosts verified live
+- **owner:** Architecture / MCP Integration
+- **goal:**
+  - Ensure InnerLight host identity is resolved consistently per request across all MCP invocation surfaces by passing an explicit host signal on each call, rather than relying on process-scoped environment state or context-dependent fallback behavior
+- **tasks:**
+  - Audit MCP tool entrypoints to identify where host identity is currently omitted
+  - Add optional `host` parameter to runtime-executing MCP tools: `runtime_status`, `verify_runtime`, `debug_runtime`, and any client-executing tool such as `/client`
+  - Validate allowed host values: `claude`, `gpt`, `grok`
+  - Pass the selected host through to bootstrap as explicit `--host <value>`
+  - Preserve truthful behavior when no host is passed: block with `host_validation_failed`, do not silently collapse to Claude or GPT
+  - Verify runtime output remains transparent and accurate for the current call: `model_host`, `adapter`, snapshot blocks
+  - Confirm host identity resolves consistently across different caller surfaces using the same MCP server process
+  - Document the enforcement rule explicitly: omitting `host` is a hard block, not a fallback
+- **files_to_review:**
+  - `innerlight_mcp.py`
+  - `innerlight_bootstrap.py`
+  - `runtime/entry/runtime_entrypoint_wired.py`
+  - `runtime/router/host_router.py`
+  - Any MCP tool registration surface that invokes runtime commands
+- **success_criteria:**
+  - The same MCP server process can truthfully serve Claude, GPT, and neutral calls without sticky host bleed
+  - `/runtime` reports `model_host: claude` and `adapter: generic+claude` when called with `host=claude`
+  - `/runtime` reports `model_host: gpt` and `adapter: generic+gpt` when called with `host=gpt`
+  - All tools return `status: blocked` + `reason: host_validation_failed` when no host is passed — silent fallback to any host identity is not permitted
+  - `/verify`, `/debug`, and client-executing calls follow the same host-resolution behavior
+  - No caller surface depends on inherited process env alone for correct host identity
+- **constraints:**
+  - No command registry changes
+  - No new public slash commands
+  - Preserve locked shared-runtime vs host-layer truth model
+  - Do not infer host from assistant identity unless that signal is explicitly available in the request path
+  - No silent default to Claude or GPT when host is absent
+
+## WQ-019 — Wire ClosureGate into post-turn execution flow
+
+- **date:** 2026-03-29
+- **status:** closed
+- **closed_date:** 2026-03-29
+- **resolution:** ClosureGate wired into `handle_user_turn_structured()` in `runtime_entrypoint_wired.py`; reads hook record via `VerificationResultConsumer.get_post_turn(turn_id)`, evaluates gate, writes `closure_verdict_{turn_id}.json` to `STATE_ROOT/hooks/`; fully non-blocking (bare try/except); verified live — two consecutive turns produced `eligible: true`, `basis: queue_rules.md Section 3`, `gap: null`
+- **owner:** Engineering
+- **goal:**
+  - Call `ClosureGate.evaluate()` automatically after post-turn evidence is written, and record the verdict in a machine-readable surface for downstream inspection
+- **context:**
+  - `ClosureGate` is fully implemented in `runtime/entry/closure_gate.py` with three gates (evidence present, verifier called, verdict ok) plus Section 8 cross-env path
+  - `fire_post_turn_hook()` writes hook records with verifier evidence after every command turn
+  - `VerificationResultConsumer` reads those records back as `HookResult`
+  - Currently `ClosureGate` has zero callsites — it is never invoked automatically
+- **tasks:**
+  - Locate `VerificationResultConsumer` and confirm it can read the hook record written by `fire_post_turn_hook()` for the same `turn_id`
+  - After `fire_post_turn_hook()` completes in `runtime_entrypoint_wired.py`, call `VerificationResultConsumer.get_post_turn(turn_id)` and pass the result to `ClosureGate.evaluate()`
+  - Write the `ClosureVerdict` to a machine-readable record (alongside or within the existing hook file, or as a separate verdict file)
+  - Ensure errors in gate evaluation are caught and do not propagate to the turn result
+- **files_to_modify:**
+  - `runtime/entry/runtime_entrypoint_wired.py` (primary — add gate call post-turn)
+  - `runtime/entry/closure_gate.py` (read-only reference)
+  - `runtime/entry/verification_result_consumer.py` (read-only reference)
+- **success_criteria:**
+  - After every command turn, a `ClosureVerdict` is produced and written automatically
+  - `eligible: true` verdicts are recorded when verifier passes
+  - `eligible: false` verdicts carry an explicit `gap` field
+  - Gate evaluation failure does not block or alter the turn result
+  - No manual invocation required
+- **constraints:**
+  - Do not modify `ClosureGate` logic
+  - Do not block turn execution on gate failure
+  - Do not alter existing hook record format
+  - Scope to post-turn wiring only — no new commands, no new public surfaces
+
+## WQ-018 — Surface provider capability gate in runtime/debug output
+
+- **date:** 2026-03-29
+- **status:** closed
+- **closed_date:** 2026-03-30
+- **resolution:** `provider_capability_gate` written to `runtime_health_state` in `_route_conversation()` (host_router.py); pre-initialized in `_runtime_health_defaults()` so field is present from startup; rendered in both `/runtime` (single line) and `/debug` (section with allowed/tier/reason); verified live — `/runtime` returns `provider_capability_gate: True`
+- **owner:** Engineering
+- **goal:**
+  - Expose `mediation_summary.capability_gate` on a runtime-visible audit surface so provider enforcement is inspectable via MCP commands without reading hook files
+- **context:**
+  - `capability_gate` result is populated per turn in `mediation_summary` (host_router.py lines 372–375) and flows into `RouteResult.payload`
+  - It is correctly enforced — blocks with `provider_capability_gate` when a provider lacks a required capability
+  - It is NOT currently surfaced in `/runtime` or `/debug` output — only reachable in hook JSON files
+  - Making it visible completes the audit surface for provider enforcement
+- **tasks:**
+  - Identify where `runtime_health_state` is assembled for `/runtime` and `/debug` output
+  - Add a `provider_capability_gate` field to the runtime health state that captures the last evaluated gate result (allowed/blocked, tier, reason if blocked)
+  - Update it on each mediated turn from `mediation_summary["capability_gate"]`
+  - Verify the field appears in `/runtime` and `/debug` output via live MCP calls
+- **files_to_modify:**
+  - `runtime/router/host_router.py` (write gate result to health state)
+  - `runtime/entry/runtime_entrypoint_wired.py` (verify health state flows to output)
+- **success_criteria:**
+  - `/runtime` or `/debug` output includes a `provider_capability_gate` field after any mediated turn
+  - Field shows `allowed: true` for passing turns and `allowed: false` + `reason` for blocked turns
+  - No change to gate enforcement logic — surfacing only
+  - Verified via live MCP call on at least one host
+- **constraints:**
+  - Do not modify `CapabilityGate` or `capability_gate.py`
+  - Do not alter policy.py turn class mappings
+  - Surfacing only — no new enforcement behavior
+  - No new public slash commands
+
+## WQ-027 — Raw Write Layer
+
+- **date:** 2026-03-30
+- **source:** architecture_decision
+- **status:** closed
+- **closed_date:** 2026-03-30
+- **resolution:** Raw write layer implemented at `memory_core/` (6 files: `__init__`, `types`, `schema`, `pathing`, `immutability`, `writer`). Partition path resolver produces `raw/users/{user_id}/{YYYY-MM}/{session_id}.jsonl`. Canonical event envelope validator enforces all memory_event fields plus routing fields. Append-only JSONL writer returns `WriteResult` with byte offset and sequence. Monotonic sequence assigned inside threading lock with fcntl cross-process lock. Immutability gate blocks delete, overwrite, truncate, and patch. `index_status` is informational only. Verified live — sequence starts at 0, increments without gaps, concurrent writes preserve integrity, partial write surfaced as `RawWriteError`. No existing runtime files modified. QA: PASS. RTK: truth_cleared.
+- **priority:** P1
+- **owner:** Engineering
+- **goal:**
+  - Establish an append-only raw event write layer where durable JSONL append is the only definition of write success.
+- **tasks:**
+  - Implement partition path resolver (`raw/users/{user_id}/{YYYY-MM}/{session_id}.jsonl`)
+  - Implement canonical event envelope validator
+  - Implement append-only JSONL writer with byte offset return
+  - Enforce monotonic per-session sequence inside lock
+  - Implement session-scoped file locking for concurrent writes
+  - Implement immutability gate (no rewrite, no delete, no patch APIs)
+  - Define and return `WriteResult` contract (with informational `index_status`)
+- **files_to_review:**
+  - `memory_core/pathing.py`
+  - `memory_core/schema.py`
+  - `memory_core/writer.py`
+  - `memory_core/immutability.py`
+  - `memory_core/types.py`
+- **success_criteria:**
+  - Events append correctly as one JSON line per event
+  - Sequence starts at 0 and increments without gaps or duplicates
+  - Concurrent writes are serialized and preserve sequence integrity
+  - Partial write failures are surfaced and never repaired in place
+  - No API path allows rewriting raw files
+- **constraints:**
+  - Raw append is the only durability boundary
+  - Raw files are append-only or not touched at all
+  - `index_status` is informational only
+  - Sequence assignment occurs inside lock
+  - No silent repair of corrupted or partial writes
+
+## WQ-028 — Raw Event Index
+
+- **date:** 2026-03-30
+- **source:** architecture_decision
+- **status:** closed
+- **closed_date:** 2026-03-31
+- **resolution:** Already satisfied at scheduler intake. `memory_core/indexer.py` fully implements `index_event()` (synchronous after append, informational — never propagates failure), `rebuild_index()` (deletes and rebuilds from raw JSONL), and `locate_event()` (file_path + byte_offset lookup by event_id). `memory_core/schema.sql` defines `raw_event_index` with all required columns (event_id, session_id, user_id, timestamp, sequence, file_path, byte_offset) and indexes on session, user, timestamp, and session+sequence composite. All success criteria met. No implementation triggered. Closed by Product Steward via scheduler run 2026-03-31.
+- **priority:** P1
+- **owner:** Engineering
+- **goal:**
+  - Enable fast lookup of raw events via a rebuildable SQLite index without changing write success semantics.
+- **tasks:**
+  - Create SQLite `raw_event_index` schema
+  - Implement index writer (initially synchronous after append)
+  - Store `file_path` and `byte_offset` for each event
+  - Support indexing by `event_id`, `session_id`, `user_id`, `timestamp`
+  - Implement full index rebuild from raw JSONL
+- **files_to_review:**
+  - `memory_core/indexer.py`
+  - `memory_core/schema.sql`
+  - `memory_core/writer.py`
+- **success_criteria:**
+  - Any event can be located without scanning JSONL files
+  - Index can be deleted and fully rebuilt from raw
+  - Index updates do not affect raw write success
+  - Byte offsets resolve to correct event positions
+- **constraints:**
+  - Index is derived, never a source of truth
+  - Raw write success cannot depend on index state
+  - Index must be fully rebuildable from raw
+  - No dual-write success coupling (raw + index)
+
+## WQ-029 — Read Path and Session Reconstruction
+
+- **date:** 2026-03-30
+- **source:** architecture_decision
+- **status:** closed
+- **closed_date:** 2026-03-31
+- **resolution:** `memory_core/reader.py` implemented with full read pipeline (index → file → byte offset → decode). `read_event()` locates by event_id via index, reads raw record, raises `CorruptionError` on event_id mismatch or bad JSON, raises `RawReadError` on missing/unreadable file, raises `KeyError` when not indexed. `read_session()` reconstructs full session ordered by sequence ASC, surfaces sequence gaps, session_id mismatches, sequence mismatches, and parse failures in `SessionReconstructionResult.corruption_details` — never silently drops them. `RawReadError` propagates (infrastructure failure). Index used as locator only; raw JSONL is source of truth. No raw mutation. No derived layer. Verified end-to-end via writer → index_event → read_session (3 events, seq 0-2, no corruption) and read_event (all event_ids resolved). QA: PASS. RTK: truth_cleared.
+- **priority:** P1
+- **owner:** Engineering
+- **goal:**
+  - Enable deterministic reconstruction of sessions from raw events using the index.
+- **tasks:**
+  - Implement read pipeline: index → file → byte offset → decode
+  - Build session reconstruction ordered by sequence
+  - Implement corruption detection during read
+  - Surface corruption explicitly (no silent handling)
+- **files_to_review:**
+  - `memory_core/reader.py`
+  - `memory_core/indexer.py`
+- **success_criteria:**
+  - Full session replay works from raw only
+  - Events are returned in correct sequence order
+  - Corrupted sessions are detected and surfaced
+  - No derived layer required for reconstruction
+- **constraints:**
+  - Read path must not mutate raw
+  - Index is used only as locator, not authority
+  - Corruption is surfaced, never repaired in read path
+
+## WQ-030 — Summary Projection (Eager)
+
+- **date:** 2026-03-30
+- **source:** architecture_decision
+- **status:** closed
+- **closed_date:** 2026-03-31
+- **resolution:** Already satisfied at scheduler intake. `memory_core/projections/summary.py` fully implements `on_session_close()` (eager trigger on session close, reads raw events via index, generates deterministic JSON summary with `sort_keys=True`, writes to derived store), `rebuild_summary()` (deletes existing projection and re-triggers from raw — identical content_hash guaranteed by deterministic generation), and `_generate_summary_content()` (deterministic serialization). `memory_core/derived_store.py` implements `derived_projections` SQLite table with all required columns (`projection_id`, `session_id`, `user_id`, `projection_type`, `content`, `derived_from`, `content_hash`, `rebuild_policy`, `version`, `created_at`), `write_projection()` (INSERT OR REPLACE with `derived_from` as JSON array of raw event_ids, `rebuild_policy = "eager"`, versioned), `delete_session_projections()`, and `read_session_projections()`. All success criteria met. No implementation triggered. Closed by Product Steward via scheduler run 2026-03-31.
+- **priority:** P2
+- **owner:** Engineering
+- **goal:**
+  - Introduce the first derived projection (session summary) with eager rebuild on session close.
+- **tasks:**
+  - Create `derived_projections` table
+  - Implement summary generator from raw events
+  - Trigger summary creation on `session_close`
+  - Store `derived_from` event_ids and `content_hash`
+  - Set `rebuild_policy = eager`
+- **files_to_review:**
+  - `memory_core/projections/summary.py`
+  - `memory_core/derived_store.py`
+- **success_criteria:**
+  - Summary is generated automatically on session close
+  - Projection links back to raw event_ids
+  - Deleting derived data and rebuilding produces identical results
+  - Summary is marked rebuildable and versioned
+- **constraints:**
+  - Derived data must always be rebuildable from raw
+  - No derived data is written back into raw
+  - Summary must include `derived_from` linkage
+  - Rebuild policy must be explicitly stored
+
+## WQ-031 — Staleness and Rebuild System
+
+- **date:** 2026-03-30
+- **source:** architecture_decision
+- **status:** closed
+- **closed_date:** 2026-03-31
+- **resolution:** Already satisfied at scheduler intake. `memory_core/staleness.py` fully implements staleness_log table (fresh/stale/rebuilding/failed states), staleness detection via check_staleness() (new_events, version_bump, hash_mismatch), state transitions (mark_stale, mark_rebuilding, mark_fresh, mark_failed, register_fresh), and get_status() for read-time surfacing. `memory_core/rebuilder.py` fully implements handle_staleness() with eager/lazy/warn_stale policy enforcement and rebuild_now() with handler dispatch, state machine transitions, and explicit failure surfacing. Stale projections are never silently treated as fresh. Rebuild does not modify raw events. All success criteria met. Closed by Product Steward via scheduler run 2026-03-31.
+- **priority:** P2
+- **owner:** Engineering
+- **goal:**
+  - Ensure derived projections remain correct through explicit staleness tracking and rebuild logic.
+- **tasks:**
+  - Implement staleness detection (new events, version bump, hash mismatch)
+  - Create `staleness_log` table
+  - Implement rebuild states (fresh, stale, rebuilding, failed)
+  - Implement eager and lazy rebuild mechanisms
+  - Surface stale status on read
+- **files_to_review:**
+  - `memory_core/staleness.py`
+  - `memory_core/rebuilder.py`
+- **success_criteria:**
+  - Projections are marked stale when inputs change
+  - Rebuild updates projections deterministically
+  - Stale projections are never silently treated as fresh
+  - Rebuild failures are logged and surfaced
+- **constraints:**
+  - Stale projections must be visible to callers
+  - Rebuild must not modify raw events
+  - Rebuild must be deterministic given same inputs
+  - Rebuild policy (`eager`, `lazy`, `warn_stale`) must be enforced
+
+## WQ-032 — Causality Enforcement
+
+- **date:** 2026-03-30
+- **source:** architecture_decision
+- **status:** closed
+- **closed_date:** 2026-03-31
+- **resolution:** `memory_core/causality.py` implemented with `emit_retrieval_use()` and `emit_derived_injection()` writing first-class raw events via `writer.append()`. `CausalityViolation` enforces hard failure on missing projection_id, empty derived_from, or boundary bypass via `require_causality()` guard. Causality payload includes `derived_from` event_id linkage for full causal chain reconstruction. No existing files modified. QA: PASS. RTK: truth_cleared.
+- **priority:** P1
+- **owner:** Engineering
+- **goal:**
+  - Ensure all use of derived knowledge is explicitly recorded via causality events.
+- **tasks:**
+  - Implement `retrieval_use` event emission
+  - Implement `derived_injection` event emission
+  - Enforce requirement: no derived usage without causality logging
+  - Integrate causality events into raw write flow
+- **files_to_review:**
+  - `memory_core/causality.py`
+  - `memory_core/writer.py`
+- **success_criteria:**
+  - Every derived retrieval produces a `retrieval_use` event
+  - Every derived injection produces a `derived_injection` event
+  - Missing causality logging results in hard failure
+  - Full causal chain can be reconstructed from raw
+- **constraints:**
+  - Causality events are first-class raw events
+  - No derived usage without logging
+  - No silent bypass of causality system
+
+## WQ-033 — Thread and Pattern Projections
+
+- **date:** 2026-03-30
+- **source:** architecture_decision
+- **status:** closed
+- **closed_date:** 2026-03-31
+- **resolution:** `memory_core/projections/thread.py` implements cross-session thread grouping via `build_thread()` and `rebuild_thread()` — groups events by `thread_id` across sessions scoped to single user_id, uses synthetic `session_id="thread:{thread_id}"`. `memory_core/projections/pattern.py` implements behavior pattern signals via `build_patterns()` and `rebuild_patterns()` — detects recurring `what` field patterns with frequency and session spread, uses synthetic `session_id="patterns:{user_id}"`. Both use `rebuild_policy="lazy"`. Both registered in `rebuilder.py` `_get_rebuild_handler()`. Rebuild produces identical content_hash for both. No cross-user data leakage (queries scoped by `WHERE user_id = ?`). All projections link to raw event_ids via `derived_from`. QA: PASS. RTK: truth_cleared.
+- **priority:** P2
+- **owner:** Engineering
+- **goal:**
+  - Expand derived layer with multi-session reasoning via thread and pattern projections.
+- **tasks:**
+  - Implement thread projection (cross-session grouping)
+  - Implement pattern_signal projection (behavior signals)
+  - Apply `rebuild_policy = lazy` for both
+  - Integrate with staleness and rebuild system
+- **files_to_review:**
+  - `memory_core/projections/thread.py`
+  - `memory_core/projections/pattern.py`
+- **success_criteria:**
+  - Threads correctly span multiple sessions
+  - Pattern signals are derived from event patterns
+  - Lazy rebuild triggers correctly on read
+  - Projections remain fully rebuildable
+- **constraints:**
+  - No cross-user data leakage
+  - All projections must link to raw event_ids
+  - Lazy rebuild must not serve incorrect data silently
+
+## WQ-034 — Vector Layer
+
+- **date:** 2026-03-30
+- **source:** architecture_decision
+- **status:** closed
+- **closed_date:** 2026-03-31
+- **resolution:** `memory_core/vector_manifest.py` implements `vector_manifest` SQLite table with states (valid/invalidated/failed), `write_embedding()`, `invalidate_by_projection()`, `get_valid_embeddings()` (returns only state='valid'), `mark_failed()`, `delete_embedding()`. `memory_core/embedding_pipeline.py` implements `embed_projection()` (reads from derived_store only, never raw), `re_embed_projection()` (invalidate + fresh embed), `invalidate_and_re_embed()`, `embed_user_projections()` (batch with dedup). `CircularEmbeddingError` blocks embedding of retrieval_use/derived_injection types. `source_content_hash` links embeddings to projection state for invalidation detection. No existing files modified. QA: PASS. RTK: truth_cleared.
+- **priority:** P3
+- **owner:** Engineering
+- **goal:**
+  - Enable semantic recall via embeddings derived strictly from projections.
+- **tasks:**
+  - Implement `vector_manifest` table
+  - Build embedding pipeline (from derived only)
+  - Implement invalidation rules on rebuild
+  - Implement re-embedding workflow
+- **files_to_review:**
+  - `memory_core/vector_manifest.py`
+  - `memory_core/embedding_pipeline.py`
+- **success_criteria:**
+  - Embeddings are generated only from derived projections
+  - Rebuild invalidates outdated embeddings
+  - Re-embedding restores valid vector state
+  - Retrieval never uses invalid embeddings
+- **constraints:**
+  - Raw events must never be embedded
+  - Vector layer depends on derived stability
+  - Invalid embeddings must not be used
+  - No circular embedding of retrieval views
+
+## WQ-035 — Semantic Projection Filter Rules
+
+- **date:** 2026-03-31
+- **source:** live_observation
+- **status:** closed
+- **closed_date:** 2026-03-31
+- **resolution:** `memory_core/event_filter.py` implements classifier (not blacklist) with `classify_event()`, `is_semantic()`, `filter_events()`, `FILTER_VERSION="1.0.0"`. Positive criteria: semantic what-patterns, thread_id presence, semantic payload keys. Operational patterns: command execution markers, first-session markers, causality bookkeeping. Integrated into `summary.py` (returns semantic_event_count, operational_event_count, filter_version), `pattern.py` (returns total_events_analyzed=semantic only, operational_events_excluded), and `embedding_pipeline.py` (skips projections with empty derived_from). Version bumped to 2 in both projections. Raw fully preserved — all 5 test events intact after filtering. QA: PASS. RTK: truth_cleared.
+- **priority:** P2
+- **owner:** Engineering
+- **goal:**
+  - Define and implement projection-layer rules that exclude low-signal operational events from summary, pattern, and vector projections while preserving all events in raw.
+- **context:**
+  - First live run revealed that memory is currently dominated by operational verification events (`/verify executed`, `/runtime executed`, status checks). These are truthful but low-signal for semantic memory. The stack faithfully recorded and projected them — the weakness is upstream in event semantics, not in storage or projection infrastructure.
+  - Current event stream mixes two classes: operational events (audit/monitoring value) and semantic events (context reuse / pattern detection value). Only the second class is useful for summary, pattern, and vector projections.
+- **tasks:**
+  - Define an explicit operational event filter: a versioned set of `what` field patterns that identify low-signal operational events
+  - Implement filter application in summary projection (`on_session_close`) — exclude operational events from derived content and `derived_from`
+  - Implement filter application in pattern projection (`build_patterns`) — exclude operational events from pattern detection
+  - Implement filter application in embedding pipeline (`embed_user_projections`) — skip projections derived entirely from operational events
+  - Expose filter rules as a named, importable constant (e.g. `OPERATIONAL_EVENT_PATTERNS`) so rules are auditable and versionable in one place
+- **files_to_review:**
+  - `memory_core/projections/summary.py`
+  - `memory_core/projections/pattern.py`
+  - `memory_core/embedding_pipeline.py`
+  - new: `memory_core/event_filter.py` (filter rules + application logic)
+- **success_criteria:**
+  - Operational events remain fully recorded in raw (no deletion, no rewriting)
+  - Summary projections exclude operational events from content and derived_from
+  - Pattern projections skip operational events during detection
+  - Filter rules are defined in one place, explicitly named, and importable
+  - Rebuilding from the same raw inputs produces the same filtered result (determinism preserved)
+- **constraints:**
+  - No event is deleted, rewritten, or hidden from raw reconstruction
+  - Exclusion happens only in derived/projection logic, never at write time
+  - Filter rules must be explicit, versioned, and auditable — no implicit heuristics
+  - Raw `total_events` count remains accurate (unfiltered)
+  - Filtered event count must be surfaced separately so callers know filtering occurred
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   
