@@ -103,8 +103,8 @@ class HostRouter:
         runtime_root: str | Path,
         *,
         model_executor: Optional[Callable[[CommandContext], str]] = None,
-        conversation_handler: Optional[Callable[[str], str]] = None,
-        host_registry: Optional[dict[str, Callable[[str], str]]] = None,
+        conversation_handler: Optional[Callable] = None,
+        host_registry: Optional[dict[str, Callable]] = None,
         profile_resolver: Optional[Callable[[str], JSONDict | None]] = None,
         allow_legacy_commands: bool = False,
         integrity_mode: str = "permissive",
@@ -117,8 +117,8 @@ class HostRouter:
         # matching the policy-resolved provider name. Falls back to
         # conversation_handler when registry is absent or provider not found.
         # InnerLight runtime remains reasoning authority — only generation
-        # backend changes; enriched_input is identical regardless of host.
-        self.host_registry: dict[str, Callable[[str], str]] = host_registry or {}
+        # backend changes; payload contract is identical regardless of host.
+        self.host_registry: dict[str, Callable] = host_registry or {}
         # Tracks the provider resolved for the most recent conversation turn.
         # Surfaced in /debug for observability. Empty string until first turn.
         self._last_resolved_provider: str = ""
@@ -473,21 +473,17 @@ class HostRouter:
         """
         context_block = self._build_command_followup_context()
 
-        if context_block:
-            enriched_input = f"{context_block}\n{raw_input}"
-        else:
-            enriched_input = raw_input
-
         mediation_summary["command_followup_context_injected"] = bool(context_block)
 
         if self.conversation_handler is None and not self.host_registry:
-            # WQ-053: return safe fallback — do not return enriched_input.
+            # WQ-053: return safe fallback — do not return context.
             return RouteResult(
                 mode="conversation",
                 response_text="I'm here. What's on your mind?",
                 payload={"status": "no_handler", **mediation_summary},
             )
-        response_text = self._dispatch(enriched_input, resolved_provider)
+        payload = {"system_context": context_block or "", "user_input": raw_input}
+        response_text = self._dispatch(payload, resolved_provider)
         if not response_text:
             return RouteResult(
                 mode="conversation",
@@ -566,21 +562,17 @@ class HostRouter:
         """
         context_block = self._build_system_query_context()
 
-        if context_block:
-            enriched_input = f"{context_block}\n{raw_input}"
-        else:
-            enriched_input = raw_input
-
         mediation_summary["system_query_context_injected"] = bool(context_block)
 
         if self.conversation_handler is None and not self.host_registry:
-            # WQ-053: return safe fallback — do not return enriched_input.
+            # WQ-053: return safe fallback — do not return context.
             return RouteResult(
                 mode="conversation",
                 response_text="I'm here. What's on your mind?",
                 payload={"status": "no_handler", **mediation_summary},
             )
-        response_text = self._dispatch(enriched_input, resolved_provider)
+        payload = {"system_context": context_block or "", "user_input": raw_input}
+        response_text = self._dispatch(payload, resolved_provider)
         if not response_text:
             return RouteResult(
                 mode="conversation",
@@ -709,23 +701,23 @@ class HostRouter:
         else:
             signal_context_block = ""
 
-        # Injection order (WQ-047): identity → persistent context → signal context → event window → live input
-        parts = [
+        # Injection order (WQ-047): identity → persistent context → signal context → event window
+        # These are runtime instruction material — they go in the system channel, NOT user text.
+        system_parts = [
             p for p in [
                 self._identity_context,
                 persistent_context_block,
                 signal_context_block,
                 memory_block,
-                raw_input,
             ]
             if p
         ]
-        enriched_input = "\n".join(parts) if parts else raw_input
+        system_context = "\n".join(system_parts) if system_parts else ""
 
         if self.conversation_handler is None and not self.host_registry:
             # WQ-053: conversation_handler is not connected — return a safe
-            # fallback instead of the assembled enriched_input. Returning
-            # enriched_input here leaks all internal context blocks
+            # fallback instead of the assembled context. Returning
+            # context here leaks all internal context blocks
             # ([INNERLIGHT IDENTITY CONTEXT], [INNERLIGHT SIGNAL CONTEXT],
             # [INNERLIGHT MEMORY CONTEXT]) directly to the caller as if they
             # were the model's reply. The fallback is intentionally generic
@@ -735,7 +727,8 @@ class HostRouter:
                 response_text="I'm here. What's on your mind?",
                 payload={"status": "no_handler", **mediation_summary},
             )
-        response_text = self._dispatch(enriched_input, resolved_provider)
+        payload = {"system_context": system_context, "user_input": raw_input}
+        response_text = self._dispatch(payload, resolved_provider)
         if not response_text:
             return RouteResult(
                 mode="conversation",
@@ -757,23 +750,32 @@ class HostRouter:
         )
         return dict(self.host_environment)
 
-    def _dispatch(self, enriched_input: str, resolved_provider: str) -> str:
+    def _dispatch(self, payload: dict[str, str], resolved_provider: str) -> str:
         """
-        WQ-057: dispatch enriched_input to the correct generation backend.
+        WQ-057: dispatch structured payload to the correct generation backend.
 
         Resolution order:
         1. host_registry[resolved_provider] — per-turn provider match
         2. conversation_handler              — legacy single-handler fallback
         3. None                              — caller must handle (no_handler path)
 
-        The same enriched_input is forwarded regardless of which backend is
-        selected. InnerLight runtime remains reasoning authority; only the
-        generation backend changes.
+        Payload contract:
+            {"system_context": str, "user_input": str}
+
+        system_context = InnerLight runtime instruction material (identity,
+        persistent context, signal context, memory context, OS state, command
+        followup).  This MUST be sent via the model's system/instruction
+        channel — never in the user message.
+
+        user_input = only the human's words.
+
+        InnerLight runtime remains reasoning authority; only the generation
+        backend changes.
         """
         if self.host_registry and resolved_provider in self.host_registry:
-            return self.host_registry[resolved_provider](enriched_input)
+            return self.host_registry[resolved_provider](payload)
         if self.conversation_handler is not None:
-            return self.conversation_handler(enriched_input)
+            return self.conversation_handler(payload)
         return ""  # sentinel — callers check for None/empty and use no_handler fallback
 
     def _delivery_mode(self) -> str:
