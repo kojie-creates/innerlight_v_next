@@ -25,6 +25,7 @@ from ..diagnostics.handoff_packet import build_handoff_packet
 from ..memory.memory_store import create_event as _mem_create_event, append as _mem_append, count as _mem_count, session_events as _mem_session_events
 from ..memory.memory_access import bounded_query as _mem_bounded_query
 from ..memory.persistent_context import read_facts as _pc_read_facts, write_fact as _pc_write_fact, get_metadata as _pc_get_metadata
+from ..signal.signal_engine import SignalEngine as _SignalEngine
 from ..skills.skill_loader import SkillMetadata
 from .app_state import AppState, IntegrityResult, IntegritySnapshot, PermissionDecision
 
@@ -142,6 +143,9 @@ class HostRouter:
         self.last_state_packet: JSONDict = {}
         self.route_log: list[JSONDict] = []
         self.last_handoff_packet: JSONDict = {}
+
+        # WQ-047 — Signal processing pipeline (stateless, single instance).
+        self._signal_engine = _SignalEngine()
 
         # Load canonical identity context once at init.
         # Stored here so _handle_general_conversation() can prepend it each turn.
@@ -647,11 +651,42 @@ class HostRouter:
         else:
             memory_block = ""
 
-        # Injection order (WQ-046): identity → persistent context → event window → live input
+        # WQ-047 — Run signal processing pipeline before model generation.
+        # SignalContext determines dominant signal, archetype, and response type.
+        # prior_signal enables cross-turn persistence scoring.
+        signal_ctx = self._signal_engine.process(
+            raw_input, prior_signal=self.app_state.prior_signal
+        )
+        # Update cross-turn state: store dominant signal for next turn.
+        if signal_ctx.dominant_signal:
+            self.app_state.prior_signal = signal_ctx.dominant_signal
+
+        # Build signal context injection block (WQ-047).
+        # Internal scores and candidate lists are never forwarded.
+        if signal_ctx.dominant_signal:
+            signal_context_block = (
+                "[INNERLIGHT SIGNAL CONTEXT]\n"
+                f"- dominant_signal: {signal_ctx.dominant_signal}\n"
+                f"- archetype: {signal_ctx.archetype}\n"
+                f"- response_type: {signal_ctx.response_type}\n"
+                "[/INNERLIGHT SIGNAL CONTEXT]"
+            )
+        elif signal_ctx.clarification_needed:
+            signal_context_block = (
+                "[INNERLIGHT SIGNAL CONTEXT]\n"
+                "- dominant_signal: unresolved\n"
+                "- response_type: clarify\n"
+                "[/INNERLIGHT SIGNAL CONTEXT]"
+            )
+        else:
+            signal_context_block = ""
+
+        # Injection order (WQ-047): identity → persistent context → signal context → event window → live input
         parts = [
             p for p in [
                 self._identity_context,
                 persistent_context_block,
+                signal_context_block,
                 memory_block,
                 raw_input,
             ]

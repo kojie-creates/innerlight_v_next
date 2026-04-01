@@ -534,6 +534,8 @@ def _render_debug() -> str:
             f"- persistent_facts: {m.get('fact_count', 0)}\n"
             f"- last_extraction: {m.get('last_extraction_at') or 'none'}\n\n"
         ))(_pc_get_metadata())
+        + "Signal pipeline\n"
+        f"- prior_signal: {router.app_state.prior_signal or 'none'}\n\n"
     )
 
 

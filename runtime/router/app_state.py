@@ -116,3 +116,9 @@ class AppState:
     # None until first gate-cleared command execution this session.
     # "skip" for non-command routes and commands blocked before execution.
     last_integrity_result: "IntegrityResult | None" = field(default=None)
+
+    # WQ-047 — Signal pipeline cross-turn state.
+    # Stores the dominant signal category from the previous general-conversation
+    # turn so the signal engine can boost persistence scoring.
+    # None until first signal pipeline execution this session.
+    prior_signal: str | None = field(default=None)

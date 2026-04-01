@@ -411,7 +411,8 @@
 ## WQ-047 — Implement Signal Runtime Engine
 
 - **date:** 2026-03-26
-- **status:** open
+- **status:** closed
+- **closed_date:** 2026-04-01
 - **signal:** implementation
 - **primary_owner:** Engineering
 - **source:** innerlight_work_queue_tickets.md
