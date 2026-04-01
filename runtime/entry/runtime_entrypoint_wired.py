@@ -138,8 +138,16 @@ def _hybrid_banner(command_name: str, status: str) -> str:
     return f"{command_name} — {status}"
 
 
-def normal_prompt_assembly(user_text: str) -> str:
-    return user_text
+def normal_prompt_assembly(payload) -> str:
+    """Passthrough stub — accepts new dict contract or legacy str.
+
+    When called via host_router._dispatch the argument is a dict with
+    ``system_context`` and ``user_input`` keys.  Legacy callers may still
+    pass a plain string.  Both paths return the user text unchanged.
+    """
+    if isinstance(payload, dict):
+        return payload.get("user_input") or ""
+    return payload
 
 
 def _parse_profile_args(ctx: CommandContext) -> tuple[str, bool]:

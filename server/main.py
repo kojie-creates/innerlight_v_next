@@ -85,13 +85,26 @@ if _ANTHROPIC_API_KEY:
         import anthropic as _anthropic
         _anthropic_client = _anthropic.Anthropic(api_key=_ANTHROPIC_API_KEY)
 
-        def _claude_conversation_handler(enriched_prompt: str) -> str:
-            """Send enriched prompt to Claude and return the generated reply."""
-            message = _anthropic_client.messages.create(
-                model=_CLAUDE_MODEL,
-                max_tokens=1024,
-                messages=[{"role": "user", "content": enriched_prompt}],
-            )
+        def _claude_conversation_handler(payload: dict[str, str]) -> str:
+            """Send structured payload to Claude using separate channels.
+
+            payload keys:
+                system_context — InnerLight runtime instruction material.
+                                 Sent via the Anthropic ``system`` parameter
+                                 so Claude treats it as authoritative config.
+                user_input     — The human's words only.  Sent as the sole
+                                 user message.
+            """
+            system_ctx = payload.get("system_context") or ""
+            user_input = payload.get("user_input") or ""
+            kwargs: dict = {
+                "model": _CLAUDE_MODEL,
+                "max_tokens": 1024,
+                "messages": [{"role": "user", "content": user_input}],
+            }
+            if system_ctx:
+                kwargs["system"] = system_ctx
+            message = _anthropic_client.messages.create(**kwargs)
             return message.content[0].text
 
         _host_registry["claude"] = _claude_conversation_handler
@@ -105,12 +118,25 @@ if _OPENAI_API_KEY:
         import openai as _openai
         _openai_client = _openai.OpenAI(api_key=_OPENAI_API_KEY)
 
-        def _gpt_conversation_handler(enriched_prompt: str) -> str:
-            """Send enriched prompt to GPT and return the generated reply."""
+        def _gpt_conversation_handler(payload: dict[str, str]) -> str:
+            """Send structured payload to GPT using separate channels.
+
+            payload keys:
+                system_context — InnerLight runtime instruction material.
+                                 Sent as a ``system`` role message so GPT
+                                 treats it as authoritative instruction.
+                user_input     — The human's words only.  Sent as user message.
+            """
+            system_ctx = payload.get("system_context") or ""
+            user_input = payload.get("user_input") or ""
+            messages: list[dict[str, str]] = []
+            if system_ctx:
+                messages.append({"role": "system", "content": system_ctx})
+            messages.append({"role": "user", "content": user_input})
             completion = _openai_client.chat.completions.create(
                 model=_GPT_MODEL,
                 max_tokens=1024,
-                messages=[{"role": "user", "content": enriched_prompt}],
+                messages=messages,
             )
             return completion.choices[0].message.content or ""
 
