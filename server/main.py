@@ -55,12 +55,30 @@ MODEL_HOST: str = (
     os.environ.get("INNERLIGHT_HOST", "claude").strip().lower() or "claude"
 )
 
-# WQ-053: Wire a real model call as conversation_handler when ANTHROPIC_API_KEY
-# is present. The runtime ships with normal_prompt_assembly (passthrough stub)
-# as the default handler — this override replaces it so assembled prompts are
-# actually sent to the model and a generated reply is returned.
+# ── Model handler wiring ────────────────────────────────────────────────────
+# INNERLIGHT_HOST selects which provider is bound at startup.
+# Values: "claude" (default) | "gpt"
+# Each provider requires its own API key env var.
+# No per-turn switching — host is fixed for the lifetime of the process.
+#
+# To add a provider: implement a handler function and add a branch below.
+# Do not add host-specific reasoning forks; InnerLight runtime stays the
+# reasoning authority regardless of which generation backend is selected.
+
 _ANTHROPIC_API_KEY: str = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+_OPENAI_API_KEY: str = os.environ.get("OPENAI_API_KEY", "").strip()
 _CLAUDE_MODEL: str = os.environ.get("INNERLIGHT_CLAUDE_MODEL", "claude-sonnet-4-6").strip()
+_GPT_MODEL: str = os.environ.get("INNERLIGHT_GPT_MODEL", "gpt-4o").strip()
+
+_log_setup = False
+_wiring_errors: dict[str, str] = {}
+_active_host: str = "none"
+_host_registry: dict = {}
+
+# WQ-057: Build per-provider registry — wire every available provider so
+# _dispatch() can select per resolved_provider at turn time.
+# Startup default (MODEL_HOST) is also wired as conversation_handler for
+# backward-compat with callers that read conversation_handler directly.
 
 if _ANTHROPIC_API_KEY:
     try:
@@ -76,13 +94,46 @@ if _ANTHROPIC_API_KEY:
             )
             return message.content[0].text
 
-        _runtime_router.conversation_handler = _claude_conversation_handler
-        log_setup = True
+        _host_registry["claude"] = _claude_conversation_handler
     except Exception as _e:
-        log_setup = False
-        # Handled below after logger is configured
+        _wiring_errors["claude"] = repr(_e)
 else:
-    log_setup = False
+    _wiring_errors["claude"] = "ANTHROPIC_API_KEY not set"
+
+if _OPENAI_API_KEY:
+    try:
+        import openai as _openai
+        _openai_client = _openai.OpenAI(api_key=_OPENAI_API_KEY)
+
+        def _gpt_conversation_handler(enriched_prompt: str) -> str:
+            """Send enriched prompt to GPT and return the generated reply."""
+            completion = _openai_client.chat.completions.create(
+                model=_GPT_MODEL,
+                max_tokens=1024,
+                messages=[{"role": "user", "content": enriched_prompt}],
+            )
+            return completion.choices[0].message.content or ""
+
+        _host_registry["gpt"] = _gpt_conversation_handler
+    except Exception as _e:
+        _wiring_errors["gpt"] = repr(_e)
+else:
+    _wiring_errors["gpt"] = "OPENAI_API_KEY not set"
+
+# Assign registry to router (WQ-057).
+_runtime_router.host_registry = _host_registry
+
+# Bind startup-selected host as conversation_handler for backward-compat.
+if MODEL_HOST in _host_registry:
+    _runtime_router.conversation_handler = _host_registry[MODEL_HOST]
+    _active_host = MODEL_HOST
+    _log_setup = True
+elif _host_registry:
+    # Fallback: use first available provider if MODEL_HOST failed.
+    _fallback_host = next(iter(_host_registry))
+    _runtime_router.conversation_handler = _host_registry[_fallback_host]
+    _active_host = _fallback_host
+    _log_setup = True
 
 logging.basicConfig(
     level=logging.INFO,
@@ -91,15 +142,14 @@ logging.basicConfig(
 log = logging.getLogger("innerlight.ingress")
 
 # Log model wiring status now that logger is available.
-if _ANTHROPIC_API_KEY and log_setup:
-    log.info("conversation_handler=claude model=%s", _CLAUDE_MODEL)
-elif _ANTHROPIC_API_KEY and not log_setup:
-    log.warning("claude_handler_wiring_failed — falling back to no_handler mode")
+if _log_setup:
+    _model = _GPT_MODEL if _active_host == "gpt" else _CLAUDE_MODEL
+    log.info("conversation_handler=%s model=%s registry_providers=%s", _active_host, _model, list(_host_registry.keys()))
 else:
     log.warning(
-        "ANTHROPIC_API_KEY not set — conversation_handler is passthrough stub; "
-        "all responses will return contamination fallback. "
-        "Set ANTHROPIC_API_KEY to enable real model responses."
+        "conversation_handler_wiring_failed host=%s — falling back to no_handler mode — errors: %s",
+        MODEL_HOST,
+        _wiring_errors,
     )
 
 app = FastAPI(title="InnerLight Ingress", version="1.0.0")
@@ -339,6 +389,18 @@ def healthz():
         "service": "innerlight_ingress",
         "version": "1.0.0",
         "model_host": MODEL_HOST,
+    }
+
+
+@app.get("/debug")
+def debug():
+    """WQ-057: Surface resolved_provider for last conversation turn and registry state."""
+    return {
+        "active_host": _active_host,
+        "model_host_env": MODEL_HOST,
+        "registry_providers": list(_host_registry.keys()),
+        "last_resolved_provider": getattr(_runtime_router, "_last_resolved_provider", ""),
+        "wiring_errors": _wiring_errors,
     }
 
 

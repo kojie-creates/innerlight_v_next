@@ -104,6 +104,7 @@ class HostRouter:
         *,
         model_executor: Optional[Callable[[CommandContext], str]] = None,
         conversation_handler: Optional[Callable[[str], str]] = None,
+        host_registry: Optional[dict[str, Callable[[str], str]]] = None,
         profile_resolver: Optional[Callable[[str], JSONDict | None]] = None,
         allow_legacy_commands: bool = False,
         integrity_mode: str = "permissive",
@@ -111,6 +112,16 @@ class HostRouter:
         self.runtime_root = Path(runtime_root)
         self.model_executor = model_executor
         self.conversation_handler = conversation_handler
+        # WQ-057: optional per-turn host registry.
+        # When non-empty, conversation turns are dispatched to the handler
+        # matching the policy-resolved provider name. Falls back to
+        # conversation_handler when registry is absent or provider not found.
+        # InnerLight runtime remains reasoning authority — only generation
+        # backend changes; enriched_input is identical regardless of host.
+        self.host_registry: dict[str, Callable[[str], str]] = host_registry or {}
+        # Tracks the provider resolved for the most recent conversation turn.
+        # Surfaced in /debug for observability. Empty string until first turn.
+        self._last_resolved_provider: str = ""
         self.profile_resolver = profile_resolver
         self.allow_legacy_commands = allow_legacy_commands
         # WQ-053 — operator configuration for mismatch handling.
@@ -428,20 +439,23 @@ class HostRouter:
             else {"allowed": True, "tier": "skipped", "reason": ""}
         )
 
+        # WQ-057: store last resolved provider for /debug surfacing.
+        self._last_resolved_provider = resolved_provider
+
         # Decision policy — explicit routing based on turn_class.
         # Each class routes to a named path. Paths may produce similar output
         # today but are structurally distinct for future differentiation.
         if mediation_ctx.turn_class == TURN_CLASS_COMMAND_FOLLOWUP:
-            return self._handle_command_followup(raw_input, mediation_summary)
+            return self._handle_command_followup(raw_input, mediation_summary, resolved_provider)
 
         if mediation_ctx.turn_class == TURN_CLASS_SYSTEM_QUERY:
-            return self._handle_system_query(raw_input, mediation_summary)
+            return self._handle_system_query(raw_input, mediation_summary, resolved_provider)
 
         # TURN_CLASS_GENERAL — default path.
-        return self._handle_general_conversation(raw_input, mediation_summary)
+        return self._handle_general_conversation(raw_input, mediation_summary, resolved_provider)
 
     def _handle_command_followup(
-        self, raw_input: str, mediation_summary: JSONDict
+        self, raw_input: str, mediation_summary: JSONDict, resolved_provider: str = ""
     ) -> RouteResult:
         """
         Handle a turn that follows a recently completed command.
@@ -466,14 +480,20 @@ class HostRouter:
 
         mediation_summary["command_followup_context_injected"] = bool(context_block)
 
-        if self.conversation_handler is None:
+        if self.conversation_handler is None and not self.host_registry:
             # WQ-053: return safe fallback — do not return enriched_input.
             return RouteResult(
                 mode="conversation",
                 response_text="I'm here. What's on your mind?",
                 payload={"status": "no_handler", **mediation_summary},
             )
-        response_text = self.conversation_handler(enriched_input)
+        response_text = self._dispatch(enriched_input, resolved_provider)
+        if not response_text:
+            return RouteResult(
+                mode="conversation",
+                response_text="I'm here. What's on your mind?",
+                payload={"status": "no_handler", **mediation_summary},
+            )
         return RouteResult(
             mode="conversation",
             response_text=response_text,
@@ -529,7 +549,7 @@ class HostRouter:
         return "[INNERLIGHT COMMAND CONTEXT]\n" + "\n".join(fields) + "\n[/INNERLIGHT COMMAND CONTEXT]"
 
     def _handle_system_query(
-        self, raw_input: str, mediation_summary: JSONDict
+        self, raw_input: str, mediation_summary: JSONDict, resolved_provider: str = ""
     ) -> RouteResult:
         """
         Handle a turn asking about InnerLight OS state or behavior.
@@ -553,14 +573,20 @@ class HostRouter:
 
         mediation_summary["system_query_context_injected"] = bool(context_block)
 
-        if self.conversation_handler is None:
+        if self.conversation_handler is None and not self.host_registry:
             # WQ-053: return safe fallback — do not return enriched_input.
             return RouteResult(
                 mode="conversation",
                 response_text="I'm here. What's on your mind?",
                 payload={"status": "no_handler", **mediation_summary},
             )
-        response_text = self.conversation_handler(enriched_input)
+        response_text = self._dispatch(enriched_input, resolved_provider)
+        if not response_text:
+            return RouteResult(
+                mode="conversation",
+                response_text="I'm here. What's on your mind?",
+                payload={"status": "no_handler", **mediation_summary},
+            )
         return RouteResult(
             mode="conversation",
             response_text=response_text,
@@ -603,7 +629,7 @@ class HostRouter:
         return "[INNERLIGHT OS CONTEXT]\n" + "\n".join(fields) + "\n[/INNERLIGHT OS CONTEXT]"
 
     def _handle_general_conversation(
-        self, raw_input: str, mediation_summary: JSONDict
+        self, raw_input: str, mediation_summary: JSONDict, resolved_provider: str = ""
     ) -> RouteResult:
         """
         Handle a general conversation turn.
@@ -696,7 +722,7 @@ class HostRouter:
         ]
         enriched_input = "\n".join(parts) if parts else raw_input
 
-        if self.conversation_handler is None:
+        if self.conversation_handler is None and not self.host_registry:
             # WQ-053: conversation_handler is not connected — return a safe
             # fallback instead of the assembled enriched_input. Returning
             # enriched_input here leaks all internal context blocks
@@ -709,7 +735,13 @@ class HostRouter:
                 response_text="I'm here. What's on your mind?",
                 payload={"status": "no_handler", **mediation_summary},
             )
-        response_text = self.conversation_handler(enriched_input)
+        response_text = self._dispatch(enriched_input, resolved_provider)
+        if not response_text:
+            return RouteResult(
+                mode="conversation",
+                response_text="I'm here. What's on your mind?",
+                payload={"status": "no_handler", **mediation_summary},
+            )
         return RouteResult(
             mode="conversation",
             response_text=response_text,
@@ -724,6 +756,25 @@ class HostRouter:
             prior_probe=prior_probe if isinstance(prior_probe, dict) else None,
         )
         return dict(self.host_environment)
+
+    def _dispatch(self, enriched_input: str, resolved_provider: str) -> str:
+        """
+        WQ-057: dispatch enriched_input to the correct generation backend.
+
+        Resolution order:
+        1. host_registry[resolved_provider] — per-turn provider match
+        2. conversation_handler              — legacy single-handler fallback
+        3. None                              — caller must handle (no_handler path)
+
+        The same enriched_input is forwarded regardless of which backend is
+        selected. InnerLight runtime remains reasoning authority; only the
+        generation backend changes.
+        """
+        if self.host_registry and resolved_provider in self.host_registry:
+            return self.host_registry[resolved_provider](enriched_input)
+        if self.conversation_handler is not None:
+            return self.conversation_handler(enriched_input)
+        return ""  # sentinel — callers check for None/empty and use no_handler fallback
 
     def _delivery_mode(self) -> str:
         host_environment = self._resolve_host_environment()
