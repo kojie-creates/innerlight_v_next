@@ -432,10 +432,12 @@
 ## WQ-048 — Implement Home and Chat Surfaces
 
 - **date:** 2026-03-26
-- **status:** open
+- **status:** closed
+- **closed_date:** 2026-04-01
 - **signal:** implementation
 - **primary_owner:** Engineering
 - **source:** innerlight_work_queue_tickets.md
+- **resolution:** Implementation confirmed in `server/main.py`. Home screen delivers headline ("A space to think clearly"), subtext, and CTA. CTA routes to Chat via `showView('chat')` (CTA fix applied — was `console.log`). Chat accepts freeform input via `POST /chat`, routes through `SignalEngine.process()` → `handle_user_turn()`, renders responses with pre-wrap color-coded output. Sidebar: Home + Chat always active; Agents + Sessions start dimmed, unlock progressively on resolution. No onboarding flow. No system explanation. No signal logic, archetype labels, or runtime mechanics exposed in UI. QA: 9/9 checks passed. RTK: 6/6 truth checks passed. Full role chain completed.
 - **goal:**
   - Build Home and Chat interfaces
 - **success_criteria:**
@@ -451,7 +453,9 @@
 ## WQ-049 — Implement Agent Reveal and Management System
 
 - **date:** 2026-03-26
-- **status:** open
+- **status:** closed
+- **closed_date:** 2026-04-01
+- **resolution:** End-state already satisfied. All success criteria confirmed present in `server/main.py`: inline agent reveal on resolution (`_get_or_reveal_agent()` called in `/chat`, `agent_reveal` field in response); menu unlock after first reveal (`/state` → `agents_unlocked: len(_AGENTS) > 0`); progressive reveal with no preload (enforced in code and comments); CRUD supported (`PATCH /agents/{agent_id}`, `DELETE /agents/{agent_id}`). Closed without new implementation. Routed by Product Steward as already resolved.
 - **signal:** implementation
 - **primary_owner:** Engineering
 - **source:** innerlight_work_queue_tickets.md

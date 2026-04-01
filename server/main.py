@@ -677,7 +677,7 @@ _UI = """<!DOCTYPE html>
     <div id="home-view" class="view active">
       <h1>A space to think clearly.</h1>
       <p>Bring what&#8217;s on your mind. One thing at a time.</p>
-      <button id="get-started" onclick="console.log('chat')">Get Started</button>
+      <button id="get-started" onclick="showView('chat')">Get Started</button>
     </div>
 
     <div id="chat-view" class="view">
