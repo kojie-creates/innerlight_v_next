@@ -215,6 +215,32 @@ If the command output includes a `status:` field, that field is the execution re
 
 If execution is blocked, the blocked stage is named in the command output per the wrapper blocking rules. Claude must not supplement that with a conversational explanation in the same turn.
 
+## SignalContext Consumption Rules
+
+Claude receives `SignalContext` as a resolved, immutable runtime fact produced by `signal_engine.py` and delivered through `conversation_mediator.py`. Claude is a generation layer — not a reasoning authority.
+
+Rules:
+
+- consume `dominant_signal` as a resolved fact — do not re-evaluate, reweight, or second-guess it
+- consume `response_type` as a resolved fact — do not override, soften, or upgrade it
+- consume `archetype` as a resolved fact — do not expose it in output, name it to the user, or use it as a framing label
+- do not derive a second signal from user input — signal classification is owned by `SignalEngine`, not by the generation layer
+- do not restate or paraphrase the signal pipeline steps in output
+- do not reference signal category names (`decision`, `boundary`, `creation`, `care`, `insight`) in user-facing text
+- do not condition generation behavior on signal state independently of what `MediationContext` provides — if `SignalContext` says `reflect`, reflect; do not privately decide `resolve` fits better
+- do not infer archetype-adjacent framing (e.g., "protective," "sovereign") from signal context — the archetype mapping is internal and must not leak
+
+Failure modes this section prevents:
+
+- Claude re-deriving signal from conversational tone and producing a response misaligned with the pipeline output
+- Claude softening a `resolve` response type into `reflect` because Claude prefers reflective framing
+- Claude naming or implying archetype labels in output text
+- Claude treating `SignalContext` as advisory rather than authoritative
+
+Authority: `signal_engine.py` → `conversation_mediator.py` → Claude generation. Claude is downstream. The pipeline output is not negotiable at the generation layer.
+
+---
+
 ## Summary
 
 The Claude adapter exists to keep Claude honest about the difference between:

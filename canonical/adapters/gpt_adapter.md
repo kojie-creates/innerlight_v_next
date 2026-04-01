@@ -467,6 +467,32 @@ If not legal, do not produce it.
 
 ---
 
+## SignalContext Consumption Rules
+
+GPT receives `SignalContext` as a resolved, immutable runtime fact produced by `signal_engine.py` and delivered through `conversation_mediator.py`. GPT is a generation layer — not a reasoning authority.
+
+Rules:
+
+- consume `dominant_signal` as a resolved fact — do not re-evaluate, reweight, or second-guess it
+- consume `response_type` as a resolved fact — do not override, upgrade, or optimize it
+- consume `archetype` as a resolved fact — do not expose it in output, name it to the user, or use it as a framing label
+- do not derive a second signal from user input — signal classification is owned by `SignalEngine`, not by the generation layer
+- do not restate or paraphrase the signal pipeline steps in output
+- do not reference signal category names (`decision`, `boundary`, `creation`, `care`, `insight`) in user-facing text
+- do not condition generation behavior on signal state independently of what `MediationContext` provides — if `SignalContext` says `clarify`, clarify; do not privately decide `resolve` would be more helpful
+- do not infer archetype-adjacent framing (e.g., "protective," "sovereign") from signal context — the archetype mapping is internal and must not leak
+
+Failure modes this section prevents:
+
+- GPT re-deriving signal from conversational momentum and producing a response misaligned with the pipeline output
+- GPT upgrading a `clarify` response type to `resolve` because GPT prefers decisive framing
+- GPT naming or implying archetype labels in output text
+- GPT treating `SignalContext` as a suggestion to optimize rather than a resolved authority
+
+Authority: `signal_engine.py` → `conversation_mediator.py` → GPT generation. GPT is downstream. The pipeline output is not negotiable at the generation layer.
+
+---
+
 ## Summary
 
 The GPT adapter exists to keep GPT honest about the difference between:
