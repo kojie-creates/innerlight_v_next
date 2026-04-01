@@ -33,6 +33,7 @@ from .hook_dispatcher import fire_pre_model_hook, fire_post_turn_hook
 from ..memory.memory_store import count as _mem_count
 from ..memory.memory_access import bounded_query as _mem_bounded_query
 from ..memory.memory_retrieval import query as _mem_query
+from ..memory.persistent_context import write_fact as _pc_write_fact, get_metadata as _pc_get_metadata
 
 @dataclass
 class TurnResult:
@@ -79,6 +80,7 @@ EXECUTED_COMMANDS = {
     "/profile",
     "/advice",
     "/reveal",
+    "/remember",
 }
 
 
@@ -515,6 +517,23 @@ def _render_debug() -> str:
         f"- allowed: {(health_state.get('provider_capability_gate') or {}).get('allowed', 'skipped')}\n"
         f"- tier: {(health_state.get('provider_capability_gate') or {}).get('tier', 'skipped')}\n"
         f"- reason: {(health_state.get('provider_capability_gate') or {}).get('reason', '') or 'none'}\n\n"
+        "Permission gate\n"
+        f"- decision: {router.app_state.last_permission_decision.decision if router.app_state.last_permission_decision else 'none'}\n"
+        f"- reason: {router.app_state.last_permission_decision.reason if router.app_state.last_permission_decision else 'none'}\n"
+        f"- tool_name: {router.app_state.last_permission_decision.tool_name if router.app_state.last_permission_decision else 'none'}\n\n"
+        "Skill dispatch gate\n"
+        f"- active_skill: {router.app_state.active_skill.name if router.app_state.active_skill else 'none'}\n"
+        f"- tools_restricted: {str(router.app_state.active_skill.tools_restricted).lower() if router.app_state.active_skill else 'false'}\n"
+        f"- allowed_tools: {sorted(router.app_state.active_skill.allowed_tools) if router.app_state.active_skill and router.app_state.active_skill.tools_restricted else 'unrestricted'}\n\n"
+        "Integrity check\n"
+        f"- status: {router.app_state.last_integrity_result.status if router.app_state.last_integrity_result else 'none'}\n"
+        f"- mismatch_fields: {list(router.app_state.last_integrity_result.mismatch_fields) if router.app_state.last_integrity_result else 'none'}\n"
+        f"- integrity_mode: {router.integrity_mode}\n\n"
+        + (lambda m: (
+            "Persistent context\n"
+            f"- persistent_facts: {m.get('fact_count', 0)}\n"
+            f"- last_extraction: {m.get('last_extraction_at') or 'none'}\n\n"
+        ))(_pc_get_metadata())
     )
 
 
@@ -580,7 +599,8 @@ def _render_help() -> str:
         "- /verify\n"
         "- /debug\n"
         "- /test\n"
-        "- /trace\n\n"
+        "- /trace\n"
+        "- /remember\n\n"
         "Short descriptions:\n"
         "- /profile: resolve profile-backed build context for a target\n"
         "- /client: build client-facing artifact outputs for a target\n"
@@ -591,7 +611,8 @@ def _render_help() -> str:
         "- /verify: run the verification suite\n"
         "- /debug: expose bounded structural diagnostics\n"
         "- /test: execute sandboxed runtime tests\n"
-        "- /trace: replay bounded structural view of the last decisive execution path\n\n"
+        "- /trace: replay bounded structural view of the last decisive execution path\n"
+        "- /remember: persist a durable semantic fact to persistent context (Tier 4)\n\n"
         "Example usage:\n"
         "- /profile chelsea-schoonover\n"
         "- /client chelsea-schoonover\n"
@@ -959,6 +980,47 @@ def _render_test(ctx: CommandContext) -> str:
     )
 
 
+def _render_remember(args_text: str) -> str:
+    """Handle /remember command — persist a semantic fact to Tier 4 (WQ-046)."""
+    fact_text = args_text.strip()
+    if not fact_text:
+        return (
+            "command: /remember\n"
+            "status: blocked\n\n"
+            "missing_inputs:\n"
+            "- fact_text\n"
+            "\n"
+            "Usage: /remember <fact text>\n"
+        )
+
+    session_id = router.app_state.runtime_run_id
+    written = _pc_write_fact(fact_text, source_session=session_id)
+    meta = _pc_get_metadata()
+    fact_count = meta.get("fact_count", 0)
+
+    # Compute fact_id for confirmation (mirrors persistent_context._fact_id logic)
+    import hashlib, re as _re
+    _norm = _re.sub(r" +", " ", fact_text.strip().lower())
+    fid = hashlib.sha256(_norm.encode()).hexdigest()
+
+    if written:
+        return (
+            "command: /remember\n"
+            "status: executed\n\n"
+            f"result: written\n"
+            f"fact_id: {fid}\n"
+            f"fact_count: {fact_count}\n"
+        )
+    else:
+        return (
+            "command: /remember\n"
+            "status: executed\n\n"
+            f"result: duplicate\n"
+            f"fact_id: {fid}\n"
+            f"fact_count: {fact_count}\n"
+        )
+
+
 def command_model_executor(ctx: CommandContext) -> str:
     if ctx.command_name == "/help":
         return _render_help()
@@ -974,6 +1036,8 @@ def command_model_executor(ctx: CommandContext) -> str:
         return _render_memory(ctx.args_text)
     if ctx.command_name == "/trace":
         return _render_trace()
+    if ctx.command_name == "/remember":
+        return _render_remember(ctx.args_text)
     if ctx.command_name == "/reveal":
         return _render_reveal()
     if ctx.command_name == "/advice":

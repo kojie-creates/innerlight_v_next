@@ -1,10 +1,13 @@
 # InnerLight Work Queue Tickets --- Decomposed
 
+> **Migrated:** All open items converted to WQ-047 through WQ-051 and moved to `innerlight_v_next/work_queue.md` on 2026-03-31.
+> This file is retained for historical reference. `innerlight_v_next/work_queue.md` is canonical.
+
 ------------------------------------------------------------------------
 
 ### 2026-03-26 --- Implement Signal Runtime Engine
 
-status: open
+status: migrated → innerlight_v_next/work_queue.md
 
 goal: - Implement signal processing pipeline: Read → Clarify →
 Self-evaluate → Collapse → Archetype mapping → Response
@@ -21,7 +24,7 @@ output - No blending behavior
 
 ### 2026-03-26 --- Implement Home and Chat Surfaces
 
-status: open
+status: migrated → innerlight_v_next/work_queue.md
 
 goal: - Build Home and Chat interfaces
 
@@ -36,7 +39,7 @@ UI
 
 ### 2026-03-26 --- Implement Agent Reveal and Management System
 
-status: open
+status: migrated → innerlight_v_next/work_queue.md
 
 goal: - Implement agent generation, reveal, and management
 
@@ -51,7 +54,7 @@ agents: 7
 
 ### 2026-03-26 --- Implement Sessions Timeline
 
-status: open
+status: migrated → innerlight_v_next/work_queue.md
 
 goal: - Build sessions page storing signal → resolution pairs
 
@@ -65,7 +68,7 @@ constraints: - No chat history display - No system internals exposed
 
 ### 2026-03-26 --- Implement Persistence Layer
 
-status: open
+status: migrated → innerlight_v_next/work_queue.md
 
 goal: - Persist agents, sessions, and minimal chat state
 

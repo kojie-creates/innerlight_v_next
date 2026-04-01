@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""
+InnerLight AppState — explicit shared runtime context object.
+
+WQ-044: Formalizes the 4 observable gate-chain fields that were previously
+scattered as implicit HostRouter instance state.
+
+PermissionDecision is co-located here (moved from host_router.py, WQ-044)
+to prevent a circular import: AppState holds a PermissionDecision field,
+so both types must live in the same module or a module that host_router.py
+imports from (not the other way around).
+
+Read/write boundary (v1):
+  - HostRouter: full write access during routing
+  - Tools: read-only by convention (no Protocol enforcement in v1)
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Literal, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ..skills.skill_loader import SkillMetadata
+
+
+@dataclass(frozen=True)
+class IntegritySnapshot:
+    """
+    WQ-053 — Point-in-time capture of execution identity fields.
+
+    Used to compare what was approved to run against what actually left.
+
+    Fields:
+        command_name:      The command slug at the capture point.
+        active_skill_name: Name of the active skill at capture time, or None.
+        response_hash:     SHA-256 hex digest of response_text at outbound
+                           capture time. None for the approved snapshot (no
+                           response exists before execution).
+    """
+
+    command_name: str
+    active_skill_name: str | None
+    response_hash: str | None
+
+
+@dataclass(frozen=True)
+class IntegrityResult:
+    """
+    WQ-053 — Outcome of a send-time integrity comparison.
+
+    status:          "pass"  — approved and outbound snapshots match
+                     "fail"  — mismatch detected between approved and outbound
+                     "skip"  — no comparison run (non-command route, or
+                               command blocked before execution)
+    mismatch_fields: Names of fields that differed. Empty for pass or skip.
+    approved:        Snapshot captured after gates cleared, pre-execution.
+    outbound:        Snapshot captured after execution, pre-return.
+    """
+
+    status: Literal["pass", "fail", "skip"]
+    mismatch_fields: tuple[str, ...]
+    approved: IntegritySnapshot
+    outbound: IntegritySnapshot
+
+
+@dataclass(frozen=True)
+class PermissionDecision:
+    """
+    WQ-043 — Result of a permission_check() evaluation.
+    Moved from host_router.py (WQ-044) to resolve potential circular import.
+
+    decision:  Canonical permission state. One of:
+               "allow" — proceed with dispatch
+               "deny"  — block; reason carries the explicit rejection
+               "ask"   — stubbed; treated as allow until confirmation
+                         mechanism is implemented (see WQ-FUTURE comment
+                         in HostRouter.permission_check())
+    reason:    Always populated. Explains the decision.
+    tool_name: The command/tool that was evaluated.
+    """
+
+    decision: Literal["allow", "deny", "ask"]
+    reason: str
+    tool_name: str
+
+
+@dataclass
+class AppState:
+    """
+    WQ-044 — Explicit shared runtime context for the InnerLight gate chain.
+
+    Contains the 4 observable fields needed by the permission gate,
+    skill gate, execution dispatch, and /debug surface.
+
+    Fields:
+        runtime_run_id:           Session-unique run identifier.
+        command_mode_active:      Execution lock; True during _route_command().
+                                  Prevents mid-execution fallback to conversation
+                                  routing (command_router.md section 11).
+        active_skill:             Current skill context for per-skill tool gating.
+                                  None → unrestricted dispatch (default, backward
+                                  compatible). Mutated only via
+                                  HostRouter.set_active_skill() /
+                                  HostRouter.clear_active_skill().
+        last_permission_decision: Most recent permission_check() result.
+                                  None until the first command is routed this
+                                  session.
+    """
+
+    runtime_run_id: str
+    command_mode_active: bool = False
+    active_skill: "SkillMetadata | None" = field(default=None)
+    last_permission_decision: "PermissionDecision | None" = field(default=None)
+
+    # WQ-053 — Most recent send-time integrity check result.
+    # None until first gate-cleared command execution this session.
+    # "skip" for non-command routes and commands blocked before execution.
+    last_integrity_result: "IntegrityResult | None" = field(default=None)

@@ -8,6 +8,7 @@ host_wrapper_spec.md. It is designed to sit *before* normal prompt assembly.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import shlex
@@ -21,8 +22,11 @@ from typing import Any, Callable, Optional
 from datetime import datetime, timezone
 from ..diagnostics.friction_mapper import map_friction
 from ..diagnostics.handoff_packet import build_handoff_packet
-from ..memory.memory_store import create_event as _mem_create_event, append as _mem_append, count as _mem_count
+from ..memory.memory_store import create_event as _mem_create_event, append as _mem_append, count as _mem_count, session_events as _mem_session_events
 from ..memory.memory_access import bounded_query as _mem_bounded_query
+from ..memory.persistent_context import read_facts as _pc_read_facts, write_fact as _pc_write_fact, get_metadata as _pc_get_metadata
+from ..skills.skill_loader import SkillMetadata
+from .app_state import AppState, IntegrityResult, IntegritySnapshot, PermissionDecision
 
 try:
     from pypdf import PdfReader
@@ -101,12 +105,18 @@ class HostRouter:
         conversation_handler: Optional[Callable[[str], str]] = None,
         profile_resolver: Optional[Callable[[str], JSONDict | None]] = None,
         allow_legacy_commands: bool = False,
+        integrity_mode: str = "permissive",
     ) -> None:
         self.runtime_root = Path(runtime_root)
         self.model_executor = model_executor
         self.conversation_handler = conversation_handler
         self.profile_resolver = profile_resolver
         self.allow_legacy_commands = allow_legacy_commands
+        # WQ-053 — operator configuration for mismatch handling.
+        # "permissive": flag mismatch, do not block (default).
+        # "strict":     mismatch returns a blocked RouteResult.
+        # Lives on HostRouter, not AppState (policy ≠ observable state).
+        self.integrity_mode: str = integrity_mode
 
         self.registry_path = _PROJECT_ROOT / "canonical" / "commands" / "command_registry.md"
         self.schemas_path = _PROJECT_ROOT / "canonical" / "schemas" / "innerlight_schemas.md"
@@ -117,7 +127,14 @@ class HostRouter:
         self.verifier = VerifierAgent()
         self.host_environment = resolve_host_environment(self.runtime_root)
 
-        self.runtime_run_id = _new_run_id()
+        # WQ-044 — Explicit shared runtime context object.
+        # Replaces 4 formerly scattered HostRouter instance fields:
+        #   runtime_run_id, _command_mode_active, _active_skill,
+        #   last_permission_decision.
+        # Router-private diagnostic state (last_event_state,
+        # runtime_health_state, route_log, etc.) remains on HostRouter.
+        self.app_state = AppState(runtime_run_id=_new_run_id())
+
         self.last_event_state: JSONDict = {}
         self.runtime_health_state: JSONDict = self._runtime_health_defaults()
         self.pending_state_packet: JSONDict = {}
@@ -125,11 +142,6 @@ class HostRouter:
         self.last_state_packet: JSONDict = {}
         self.route_log: list[JSONDict] = []
         self.last_handoff_packet: JSONDict = {}
-
-        # Execution lock — command_router.md section 11.
-        # Set to True for the duration of _route_command() execution.
-        # Prevents mid-execution fallback to conversation routing.
-        self._command_mode_active: bool = False
 
         # Load canonical identity context once at init.
         # Stored here so _handle_general_conversation() can prepend it each turn.
@@ -164,6 +176,20 @@ class HostRouter:
 
     def route(self, raw_input: str) -> RouteResult:
         started = time.time()
+
+        # WQ-053 — default integrity result for non-command routes and
+        # commands blocked before execution. Overwritten with a real
+        # pass/fail result when gate-cleared execution completes.
+        _skip_snap = IntegritySnapshot(
+            command_name="", active_skill_name=None, response_hash=None
+        )
+        self.app_state.last_integrity_result = IntegrityResult(
+            status="skip",
+            mismatch_fields=(),
+            approved=_skip_snap,
+            outbound=_skip_snap,
+        )
+
         stripped, observed_first_token, command_token, args_text, boundary_mode = (
             self._resolve_command_boundary(raw_input)
         )
@@ -226,7 +252,7 @@ class HostRouter:
         # Lock is held for the entire duration of _route_command().
         # Any attempt to invoke _route_conversation() while locked is a
         # protocol violation and will return status: blocked.
-        self._command_mode_active = True
+        self.app_state.command_mode_active = True
         try:
             result = self._route_command(
                 raw_input=raw_input,
@@ -270,7 +296,7 @@ class HostRouter:
                     observed_mode=_observed_mode,
                 )
         finally:
-            self._command_mode_active = False
+            self.app_state.command_mode_active = False
         self._record_event(
             "router.command_completed",
             command=command_token,
@@ -284,7 +310,7 @@ class HostRouter:
         # Conversation routing must never be invoked while command execution is active.
         # If this guard fires, it means a code path inside _route_command() attempted
         # to re-enter conversation routing — a protocol violation.
-        if self._command_mode_active:
+        if self.app_state.command_mode_active:
             self._record_event(
                 "router.execution_lock_violation",
                 reason="conversation_routing_attempted_during_command_execution",
@@ -589,6 +615,21 @@ class HostRouter:
         """
         enriched_input = raw_input
 
+        # Build persistent context block — Tier 4 injection (WQ-046).
+        # read_facts() enforces the v1 cap (10 facts) via persistent_context module.
+        # Tier 4 injects BEFORE the Tier 2 event window — persistent truth anchors first.
+        # Only fires on TURN_CLASS_GENERAL (same restriction as Tier 2).
+        # Authority: canonical/schemas/memory_tier_definitions.md — Tier 4 definition.
+        persistent_facts = _pc_read_facts(max_n=10)
+        if persistent_facts:
+            pc_lines = ["[INNERLIGHT PERSISTENT CONTEXT]"]
+            for fact in persistent_facts:
+                pc_lines.append(f"- {fact.strip()}")
+            pc_lines.append("[/INNERLIGHT PERSISTENT CONTEXT]")
+            persistent_context_block = "\n".join(pc_lines)
+        else:
+            persistent_context_block = ""
+
         # Build memory context block via governed Tier 2 path (WQ-020).
         # bounded_query() enforces the Tier 2 injection cap (20 events) through
         # memory_access, per canonical/schemas/memory_tier_definitions.md.
@@ -606,12 +647,17 @@ class HostRouter:
         else:
             memory_block = ""
 
-        if self._identity_context and memory_block:
-            enriched_input = f"{self._identity_context}\n{memory_block}\n{raw_input}"
-        elif self._identity_context:
-            enriched_input = f"{self._identity_context}\n{raw_input}"
-        elif memory_block:
-            enriched_input = f"{memory_block}\n{raw_input}"
+        # Injection order (WQ-046): identity → persistent context → event window → live input
+        parts = [
+            p for p in [
+                self._identity_context,
+                persistent_context_block,
+                memory_block,
+                raw_input,
+            ]
+            if p
+        ]
+        enriched_input = "\n".join(parts) if parts else raw_input
 
         if self.conversation_handler is None:
             return RouteResult(
@@ -785,7 +831,7 @@ class HostRouter:
         # Argument grammar validation.
         # Commands that define no argument grammar must reject trailing args.
         # Only /profile, /client, and /advice accept freeform args_text.
-        _ARGS_PERMITTED = {"/profile", "/client", "/advice", "/memory"}
+        _ARGS_PERMITTED = {"/profile", "/client", "/advice", "/memory", "/remember"}
         if command_name not in _ARGS_PERMITTED and args_text.strip():
             result = RouteResult(
                 mode="command",
@@ -827,6 +873,53 @@ class HostRouter:
             mode=validity,
         )
 
+        # WQ-043 — global permission gate (runs before skill tool gate).
+        _perm = self.permission_check(tool_name=command_name)
+        self.app_state.last_permission_decision = _perm
+        if _perm.decision == "deny":
+            return RouteResult(
+                mode="command",
+                response_text=self._format_blocked(
+                    command_name, "permission_denied"
+                ),
+                payload={
+                    "command": command_name,
+                    "status": "blocked",
+                    "blocked_stage": "permission_denied",
+                    "reason": _perm.reason,
+                },
+            )
+        # ask: WQ-FUTURE stub — treat as allow until confirmation mechanism exists.
+        # When wired, add interactive confirmation handling here before proceeding.
+
+        # WQ-042 — skill tool gate check before dispatch.
+        # Uses app_state.active_skill set via set_active_skill().
+        # None (default) → gate always passes (unrestricted, backward compatible).
+        _gate_reason = self._skill_dispatch_hook(
+            tool_name=command_name,
+            active_skill=self.app_state.active_skill,
+        )
+        if _gate_reason is not None:
+            return RouteResult(
+                mode="command",
+                response_text=self._format_blocked(
+                    command_name, "skill_tool_gate_blocked"
+                ),
+                payload={
+                    "command": command_name,
+                    "status": "blocked",
+                    "blocked_stage": "skill_tool_gate",
+                    "reason": _gate_reason,
+                },
+            )
+
+        # WQ-053 — approved state snapshot: captured after both gates clear,
+        # before execution begins. Records command identity and active skill
+        # context at the moment the system committed to executing this command.
+        _approved_snapshot = self._capture_integrity_snapshot(
+            command_name=command_name
+        )
+
         result = (
             self._execute_client(ctx)
             if command_name == "/client"
@@ -856,7 +949,227 @@ class HostRouter:
                 reason=str(result.payload.get("reason") or "blocked"),
             )
 
+        # WQ-053 — outbound state capture and integrity comparison.
+        # Runs after finalize, before return. Stores result on app_state.
+        _integrity_result = self._run_integrity_check(
+            approved=_approved_snapshot,
+            command_name=command_name,
+            result=result,
+        )
+        self.app_state.last_integrity_result = _integrity_result
+
+        if _integrity_result.status == "fail":
+            self._record_event(
+                "router.integrity_mismatch",
+                command=command_name,
+                mismatch_fields=list(_integrity_result.mismatch_fields),
+            )
+            if self.integrity_mode == "strict":
+                return RouteResult(
+                    mode="command",
+                    response_text=self._format_blocked(
+                        command_name, "integrity_check_failed"
+                    ),
+                    payload={
+                        "command": command_name,
+                        "status": "blocked",
+                        "blocked_stage": "integrity_check_failed",
+                        "mismatch_fields": list(_integrity_result.mismatch_fields),
+                    },
+                )
+
         return result
+
+    # ------------------------------------------------------------------
+    # WQ-043 — Global permission gate
+    # ------------------------------------------------------------------
+
+    def permission_check(self, tool_name: str) -> PermissionDecision:
+        """
+        Global permission gate. Called before any tool dispatch.
+
+        Returns a PermissionDecision with one of three states:
+          allow — proceed with dispatch (current default for all commands)
+          deny  — block; dispatch path returns blocked RouteResult
+          ask   — WQ-FUTURE: stub only; treated as allow until an
+                  interactive confirmation mechanism is implemented.
+                  Wire confirmation logic here when ready.
+
+        Args:
+            tool_name: The command/tool name being evaluated.
+
+        Returns:
+            PermissionDecision with decision, reason, and tool_name set.
+
+        Default behavior: allow all commands. No behavioral change in
+        current executions — gate is present and wired but permissive.
+        Override this method or extend with policy rules to add real
+        permission logic in future work.
+        """
+        # WQ-FUTURE: add deny/ask rules here when permission policy is defined.
+        # Example: if tool_name in _DENIED_TOOLS: return PermissionDecision("deny", ...)
+        return PermissionDecision(
+            decision="allow",
+            reason="default_allow — no permission policy defined",
+            tool_name=tool_name,
+        )
+
+    # ------------------------------------------------------------------
+    # WQ-042 — Active skill context management
+    # ------------------------------------------------------------------
+
+    def set_active_skill(self, skill: SkillMetadata | None) -> None:
+        """
+        Set the active skill context for per-skill tool gating.
+
+        Call before dispatching commands on behalf of a skill.
+        The gate in _skill_dispatch_hook will enforce allowed-tools
+        restrictions against this skill for all subsequent dispatches
+        until clear_active_skill() is called.
+
+        Args:
+            skill: SkillMetadata instance, or None to clear the context.
+                   Must not load or resolve skills — callers are responsible
+                   for loading via skill_loader.load_skill() before passing.
+        """
+        if skill is not None and not isinstance(skill, SkillMetadata):
+            raise TypeError(
+                f"set_active_skill requires SkillMetadata | None; got {type(skill).__name__}"
+            )
+        self.app_state.active_skill = skill
+
+    def clear_active_skill(self) -> None:
+        """
+        Clear the active skill context, restoring unrestricted dispatch.
+
+        Call after skill execution ends to prevent the skill's
+        tool restrictions from persisting to subsequent dispatches.
+        """
+        self.app_state.active_skill = None
+
+    # ------------------------------------------------------------------
+    # WQ-053 — Send-time state integrity
+    # ------------------------------------------------------------------
+
+    def _capture_integrity_snapshot(
+        self,
+        command_name: str,
+        response_text: str | None = None,
+    ) -> IntegritySnapshot:
+        """
+        Capture an IntegritySnapshot at the current execution point.
+
+        For the approved snapshot (pre-execution): response_text=None → response_hash=None.
+        For the outbound snapshot (post-execution): response_text is provided → hashed.
+
+        Uses SHA-256 for deterministic, process-stable hashing.
+        """
+        response_hash: str | None = None
+        if response_text is not None:
+            response_hash = hashlib.sha256(
+                response_text.encode()
+            ).hexdigest()
+
+        return IntegritySnapshot(
+            command_name=command_name,
+            active_skill_name=(
+                self.app_state.active_skill.name
+                if self.app_state.active_skill
+                else None
+            ),
+            response_hash=response_hash,
+        )
+
+    def _run_integrity_check(
+        self,
+        approved: IntegritySnapshot,
+        command_name: str,
+        result: RouteResult,
+    ) -> IntegrityResult:
+        """
+        Compare approved snapshot against outbound snapshot.
+
+        Captures the outbound snapshot from the completed RouteResult,
+        then checks command_name and active_skill_name for drift.
+        response_hash is recorded on outbound but not compared (no
+        approved hash exists — response is produced by execution).
+
+        Returns IntegrityResult with status "pass" or "fail".
+        """
+        outbound = self._capture_integrity_snapshot(
+            command_name=command_name,
+            response_text=result.response_text,
+        )
+
+        mismatches: list[str] = []
+        if approved.command_name != outbound.command_name:
+            mismatches.append("command_name")
+        if approved.active_skill_name != outbound.active_skill_name:
+            mismatches.append("active_skill_name")
+
+        return IntegrityResult(
+            status="fail" if mismatches else "pass",
+            mismatch_fields=tuple(mismatches),
+            approved=approved,
+            outbound=outbound,
+        )
+
+    # ------------------------------------------------------------------
+    # WQ-042 — Per-skill allowed-tools enforcement
+    #
+    # Wired by WQ-042. Foundation created by WQ-052.
+    #
+    # Call this method before any tool is dispatched.
+    # Returns None when dispatch is permitted.
+    # Returns a blocking reason string when the active skill's
+    # allowed-tools list does not include the requested tool.
+    #
+    # active_skill=None means no skill context is active → unrestricted.
+    # Skill tracking (passing non-None active_skill at call sites) is
+    # deferred to future work when skills gain runtime execution context.
+    #
+    # See: canonical/schemas/skill_schema.md — allowed-tools field
+    #      runtime/skills/skill_loader.py — SkillMetadata.allowed_tools
+    # ------------------------------------------------------------------
+
+    def _skill_dispatch_hook(
+        self,
+        tool_name: str,
+        active_skill: SkillMetadata | None = None,
+    ) -> str | None:
+        """
+        Per-skill allowed-tools enforcement gate.
+
+        Returns None when tool dispatch is permitted.
+        Returns a blocking reason string when the active skill's
+        allowed-tools declaration does not include tool_name.
+
+        Args:
+            tool_name:     Name of the tool being dispatched.
+            active_skill:  SkillMetadata for the currently active skill,
+                           or None if no skill context is active.
+
+        Returns:
+            None — dispatch permitted (no active skill, unrestricted skill,
+                   or tool is in the allowed set).
+            str  — blocking reason when tool is not in allowed_tools.
+        """
+        if active_skill is None:
+            return None  # no skill context → unrestricted
+
+        if not active_skill.tools_restricted:
+            return None  # skill declared no allowed-tools → unrestricted
+
+        if tool_name in active_skill.allowed_tools:
+            return None  # tool explicitly allowed
+
+        # Tool not in declared allowed set — block with explicit reason.
+        allowed_sorted = sorted(active_skill.allowed_tools)
+        return (
+            f"skill_tool_gate_blocked — skill '{active_skill.name}' "
+            f"does not permit tool '{tool_name}'; "
+            f"allowed: {allowed_sorted}"
+        )
 
     def _execute_schema_bound_command(self, ctx: CommandContext) -> RouteResult:
         if self.model_executor is None:
@@ -1656,9 +1969,7 @@ class HostRouter:
         if command_name == "/verify":
             already_verified = any(
                 "/verify" in (e.get("what") or "")
-                for e in []
-                # NOTE: retrieval not yet implemented; skip duplicate check for now.
-                # When retrieval is added, scan _store here.
+                for e in _mem_session_events()
             )
             if not already_verified:
                 event = _mem_create_event(

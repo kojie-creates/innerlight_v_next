@@ -300,6 +300,23 @@ Rules:
 - bounded to the last decisive turn only
 - developer command only — not surfaced in public /help output
 
+### /remember
+
+Fields:
+
+- status (written | duplicate | blocked)
+- fact_id (when written or duplicate)
+- fact_count (total facts after operation)
+
+Rules:
+
+- accepts freeform text argument as the fact to persist
+- status: written — fact was new and appended
+- status: duplicate — fact already present; no write performed
+- status: blocked — no fact text provided
+- never expose fact content in any other command output
+- developer command only — not surfaced in public /help output
+
 ## Developer Command Output Format
 
 Developer commands render using console-style key:value pairs for compact diagnostics.

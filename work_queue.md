@@ -1,5 +1,507 @@
 # Work Queue
 
+## WQ-039 — Investigate bounded_query() recency window
+
+- **date:** 2026-03-31
+- **status:** closed
+- **closed_date:** 2026-03-31
+- **resolution:** Fix confirmed: `results = results[-limit:]` at `runtime/memory/memory_retrieval.py` line 84 — returns newest N events, preserving chronological order within window. Raw store unchanged. 7 explicit tests in `test_memory_retrieval.py` covering: newest N, in-window order, limit > total, no limit, limit=1, empty store, filter + limit. Review verdict: approved. Fix is correct, bounded, and explicitly protected by tests.
+- **priority:** P1
+- **signal:** validation
+- **owner:** Architecture / Engineering
+- **source:** live_observation
+- **goal:**
+  - Determine whether `bounded_query()` should default to returning the most recent N memory events instead of the oldest N, and document the current behavior, expected behavior, and any low-risk correction path.
+- **tasks:**
+  - Inspect current `bounded_query()` behavior and confirm whether results are oldest-first, newest-first, or insertion-order
+  - Verify whether the current behavior is intentional, inherited, or accidental
+  - Document how the current window affects operator visibility in live use
+  - Identify whether changing the default return order would affect any existing command, harness, or audit assumptions
+  - Propose one of: no change / safe default flip to newest-first / explicit parameterized ordering with current default preserved
+  - If a correction is recommended, define the smallest possible implementation and test surface
+- **files_to_review:**
+  - `runtime/memory/memory_access.py`
+  - Any memory status command path using bounded queries
+  - Any tests or harness logic that depend on current ordering
+- **success_criteria:**
+  - Current `bounded_query()` ordering is confirmed with evidence
+  - Impact of current ordering on live operator use is documented
+  - Downstream dependencies on current behavior are identified
+  - A recommendation is made that does not silently alter architectural guarantees
+  - If implementation is proposed, it is explicitly scoped as a bounded retrieval behavior change only
+- **constraints:**
+  - Do not change raw storage order or memory architecture
+  - Do not change event semantics or filtering behavior in this ticket
+  - Any implementation must be limited to retrieval-window behavior
+  - Any hard behavioral default change requires explicit review before merge
+
+## WQ-040 — Investigate `/verify` why-field classification
+
+- **date:** 2026-03-31
+- **status:** closed
+- **closed_date:** 2026-03-31
+- **resolution:** Root cause: `already_verified` check used `for e in []` (hardcoded empty iterator — guard never fired). Fix: `_session_start_index` anchor added to `memory_store.py` after `_load_store()`; `session_events()` returns in-process events only; `host_router.py` callsite updated to `_mem_session_events()`. `/verify` why-label now fires exactly once per process run. 5 explicit tests in `test_memory_store_session.py` covering first-in-session, second-in-session, new session after prior, prior-volume false-negative, and current-session detection under load. Schema unchanged, raw store unchanged. Review verdict: approved.
+- **priority:** P2
+- **signal:** validation
+- **owner:** Architecture / Engineering
+- **source:** live_observation
+- **goal:**
+  - Determine why repeated `/verify` events are receiving the same "first verified proof of runtime behavioral correctness this session" `why` label, and define a bounded correction path if the label is stale after the first event.
+- **tasks:**
+  - Inspect the current `why` classification logic for `/verify` events
+  - Confirm whether the "first verified proof…" label is intended to apply only to the first `/verify` in a session
+  - Identify how session scope is currently determined for this label
+  - Verify whether repeated `/verify` calls in the same session should receive a different `why`, no `why`, or a repeat-verification label
+  - Document whether the issue is: stale session-state logic / classifier simplification / or expected behavior needing better naming
+  - If correction is recommended, propose the smallest possible label logic adjustment
+- **files_to_review:**
+  - `/verify` event creation/classification logic
+  - Any `why` classifier or event labeling module
+  - Session-scope / session-state logic related to runtime verification
+  - Existing tests covering `/verify` event labeling
+- **success_criteria:**
+  - Current `/verify` `why` behavior is confirmed with evidence
+  - Intended meaning of the current label is documented
+  - Gap between intended and actual labeling is clearly stated
+  - A bounded correction path is proposed if needed
+  - No changes are made to raw event architecture or verification proof flow in this ticket
+- **constraints:**
+  - Do not change `/verify` execution proof behavior
+  - Do not change raw event storage model
+  - Do not broaden this into semantic filtering or retrieval logic
+  - Any label logic change must preserve audit clarity
+  - Any hard change to event semantics requires explicit review before merge
+
+## WQ-041 — Investigate operational-event dominance in memory retrieval surfaces
+
+- **date:** 2026-03-31
+- **status:** closed
+- **closed_date:** 2026-03-31
+- **priority:** P2
+- **signal:** validation
+- **owner:** Architecture / Engineering
+- **source:** live_observation
+- **resolution:** Investigation complete. Dominance confirmed: 26/26 events operational, 0 semantic (verified against memory_events.jsonl). Retrieval layer correctly identified (bounded_query() unfiltered). Schema mismatch documented (event_filter.py reads payload.what; store is flat what). No-change is the correct outcome — filtering an all-operational store would produce empty retrieval output, not improved relevance. Filter deferred to WQ-042+ when semantic events exist. Raw store unchanged. Proposed fix corrected (undefined limit reference removed; cap semantics explicit). Review verdict: approved.
+- **goal:**
+  - Assess whether repeated operational events such as `/verify` are dominating visible memory retrieval surfaces, and define whether a retrieval-layer or projection-layer filtering rule is warranted without changing raw recording behavior.
+- **tasks:**
+  - Measure the proportion of operational vs. semantic events in current visible memory windows
+  - Confirm whether repeated `/verify` events are overwhelming retrieval usefulness in practice
+  - Distinguish clearly between: raw event recording / retrieval display behavior / semantic projection/filtering behavior
+  - Identify whether this issue should be addressed at: retrieval surface only / projection/filtering layer / or not at all
+  - Review consistency with existing WQ-035 direction: raw remains complete; exclusion happens only in derived/projection or retrieval logic
+  - If action is recommended, propose the smallest non-architectural filtering or display rule
+- **files_to_review:**
+  - `runtime/memory/memory_access.py`
+  - `runtime/memory/memory_retrieval.py`
+  - Any semantic filtering or event classification rules already in place
+- **success_criteria:**
+  - Operational-event dominance is confirmed or disproven with evidence
+  - The layer at which the issue exists is clearly identified
+  - Any proposed mitigation preserves full raw recording
+  - Recommendation is limited to retrieval/projection behavior, not storage architecture
+  - If implementation is proposed, it is explicitly scoped and review-gated
+- **constraints:**
+  - Do not suppress or rewrite raw `/verify` events
+  - Do not change memory architecture in this ticket
+  - Do not assume semantic filtering should be applied without confirming the correct layer
+  - Any mitigation must preserve traceability and audit honesty
+  - Any hard change requires explicit review before implementation
+
+## WQ-042 — Add `allowed-tools` per-skill gating
+
+- **date:** 2026-03-31
+- **status:** closed
+- **closed_date:** 2026-03-31
+- **prerequisite:** WQ-052
+- **priority:** P3
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **source:** claude_code_gap_analysis
+- **resolution:** Full allowed-tools enforcement path established: canonical/schemas/skill_schema.md (field contract), runtime/skills/skill_loader.py (parser + SkillMetadata + UNRESTRICTED sentinel), HostRouter._active_skill instance state (default None), set_active_skill() / clear_active_skill() (type-guarded mutation boundary), _skill_dispatch_hook (3 pass paths, 1 block path), call site using self._active_skill, /debug reflecting live skill context. Enforcement reachable and verified across 5+ cases. Backward compatible when _active_skill=None. Review verdict: approved.
+- **goal:**
+  - Introduce tool-level access control at the skill boundary to prevent unintended capability expansion as skill count grows.
+- **context:**
+  - Skills currently have no restriction on which tools they can invoke. Claude Code's SKILL.md schema declares `allowed-tools` as a whitelist. InnerLight's SKILL.md schema does not.
+- **tasks:**
+  - Extend SKILL.md schema: add optional `allowed-tools: [tool_name_1, ...]` field
+  - Update skill loader to parse and store `allowed-tools`
+  - Enforce at dispatch layer: if tool ∉ allowed-tools → block execution
+  - Default: if `allowed-tools` not defined → current unrestricted behavior (backward compatible)
+- **files_to_review:**
+  - Skill loader in InnerLight
+  - Dispatch layer in `host_router.py`
+  - Existing SKILL.md files
+- **success_criteria:**
+  - Skill with restricted tool list cannot access non-listed tools
+  - Existing skills without `allowed-tools` continue to function unchanged
+  - `/debug` reflects allowed tool scope per active skill
+- **constraints:**
+  - No change to tool implementations
+  - Enforcement must occur before execution
+  - Must be fully backward compatible
+  - Any implementation requires explicit review before merge
+
+## WQ-052 — Establish minimal skill infrastructure (prerequisite for WQ-042)
+
+- **date:** 2026-03-31
+- **status:** closed
+- **closed_date:** 2026-03-31
+- **priority:** P3
+- **signal:** structural_design
+- **primary_owner:** Architect / Engineering
+- **source:** WQ-042 blocker — prerequisite missing
+- **unblocks:** WQ-042
+- **resolution:** Minimal skill infrastructure created: canonical/schemas/skill_schema.md (SKILL.md field contract with validation rules), runtime/skills/__init__.py + runtime/skills/skill_loader.py (parser + validator, UNRESTRICTED sentinel, SkillLoadError), _skill_dispatch_hook stub in host_router.py (line 883, unconditional no-op, 0 conditionals). No enforcement logic, no behavior change. Dependency direction schema → loader → router confirmed. WQ-042 unblocked. Review verdict: approved.
+- **goal:**
+  - Create the minimal skill infrastructure in InnerLight that WQ-042 requires: a canonical SKILL.md schema document, a skill loader module, and a dispatch integration point in the runtime. WQ-042 (`allowed-tools` gating) cannot be implemented until this foundation exists.
+- **tasks:**
+  - Define canonical SKILL.md schema: required fields, optional fields (including `allowed-tools`), and documented defaults
+  - Create skill loader module: parses SKILL.md files, stores parsed skill metadata at load time
+  - Identify and document the dispatch integration point in `host_router.py` where per-skill tool gating should be enforced
+  - Ensure loader default: if `allowed-tools` is absent, behavior is unrestricted (backward compatible when WQ-042 is wired)
+- **files_to_create:**
+  - `canonical/schemas/skill_schema.md` (SKILL.md field definitions)
+  - `runtime/skills/skill_loader.py` (loader module)
+- **files_to_modify:**
+  - `runtime/router/host_router.py` (document/stub dispatch integration point only — no gating logic yet)
+- **success_criteria:**
+  - SKILL.md schema is documented in canonical/schemas/
+  - Skill loader can parse a SKILL.md file and return structured skill metadata
+  - Dispatch integration point is identified and documented (stub acceptable)
+  - WQ-042 can proceed as an extension task once this ticket closes
+- **constraints:**
+  - Do not implement `allowed-tools` enforcement in this ticket — that belongs to WQ-042
+  - Do not change existing tool implementations or command behavior
+  - Loader must be backward compatible: absent `allowed-tools` field = unrestricted
+  - Any schema definition requires explicit review before merge
+  - Keep scope minimal — only what WQ-042 needs to proceed
+
+## WQ-043 — Introduce minimal permission flow (allow / deny / ask)
+
+- **date:** 2026-03-31
+- **status:** closed
+- **closed_date:** 2026-04-01
+- **priority:** P2
+- **signal:** structural_design
+- **primary_owner:** Engineering
+- **source:** claude_code_gap_analysis
+- **goal:**
+  - Add a formal execution gate before tool dispatch. Current system dispatches tools implicitly with no permission boundary.
+- **context:**
+  - Claude Code uses a 5-step permission flow. InnerLight has no equivalent gate. Retrofitting this later will be significantly harder.
+- **tasks:**
+  - Add `permission_check()` in `host_router.py` before tool execution
+  - Define 3 states: allow → proceed / deny → block + return reason / ask → require explicit confirmation (stubbed initially)
+  - Produce structured output per decision: decision, reason, tool_name
+  - Integrate into all tool dispatch paths
+  - Surface permission decision in `/debug`
+- **files_to_review:**
+  - `runtime/router/host_router.py`
+  - `runtime/entry/runtime_entrypoint_wired.py`
+  - `/debug` render path
+- **success_criteria:**
+  - At least one tool path is gated by permission_check()
+  - Permission decision is visible in `/debug`
+  - No tool executes without passing permission_check()
+- **constraints:**
+  - No ML / auto-mode in this version
+  - No queuing system yet (keep minimal)
+  - Must not break existing tool behavior
+  - Any implementation requires explicit review before merge
+
+## WQ-044 — Formalize AppState as explicit shared context object
+
+- **date:** 2026-03-31
+- **status:** closed
+- **closed_date:** 2026-04-01
+- **priority:** P2
+- **signal:** structural_design
+- **primary_owner:** Engineering
+- **source:** claude_code_gap_analysis
+- **goal:**
+  - Replace implicit state passing in `host_router.py` with a defined runtime context object passed explicitly into tool invocation and routing decisions.
+- **context:**
+  - State currently flows implicitly through `host_router.py`, creating coupling and reducing observability. Claude Code's `AppState` pattern is the reference.
+- **tasks:**
+  - Define `AppState` object with: runtime metadata, session context, bounded tool context
+  - Pass AppState explicitly into tool invocation and routing decisions
+  - Define read/write boundaries (tools: read-only initially)
+  - Expose limited AppState snapshot in `/debug` output
+- **files_to_review:**
+  - `runtime/router/host_router.py`
+  - `runtime/entry/runtime_entrypoint_wired.py`
+  - `/debug` render path
+- **success_criteria:**
+  - Tools receive state via AppState, not ad-hoc injection
+  - `/debug` shows structured AppState snapshot
+  - No direct global state access in tool execution path
+- **constraints:**
+  - Do not expand state surface unnecessarily
+  - Avoid circular dependencies
+  - Backward compatible — existing tool behavior unchanged
+  - Any implementation requires explicit review before merge
+
+## WQ-045 — Enable InnerLight as MCP server
+
+- **date:** 2026-03-31
+- **status:** closed
+- **closed_date:** 2026-04-01
+- **priority:** P2
+- **signal:** structural_design
+- **primary_owner:** Engineering
+- **source:** claude_code_gap_analysis
+- **goal:**
+  - Allow InnerLight to act as a tool within external agent orchestration systems by exposing a controlled MCP server entrypoint.
+- **context:**
+  - Currently InnerLight consumes MCP but cannot participate as a server in chained agent workflows. Claude Code ships `mcp.ts` as the reference pattern.
+- **tasks:**
+  - Add MCP server entrypoint (reference: `src/entrypoints/mcp.ts` in Claude Code)
+  - Define exposed tool surface (limited, controlled subset of commands)
+  - Map internal commands → MCP tool schema
+  - Implement request → dispatch → response loop
+  - Add basic capability gating at the server boundary
+- **files_to_review:**
+  - `innerlight_mcp.py`
+  - `runtime/router/host_router.py`
+  - `canonical/schemas/`
+- **success_criteria:**
+  - External client can connect to InnerLight as MCP server
+  - At least one tool callable end-to-end
+  - Tool execution respects existing runtime constraints
+- **constraints:**
+  - No full registry integration in initial version
+  - No OAuth required in initial version
+  - Must not expose unrestricted tool access
+  - Any implementation requires explicit review before merge
+
+## WQ-053 — Add send-time state integrity check (approved vs outbound)
+
+- **date:** 2026-04-01
+- **status:** closed
+- **closed_date:** 2026-04-01
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Engineering
+- **source:** session_derivation
+- **goal:**
+  - Guarantee that the state approved through the gate chain is the state that actually gets sent. Detect and surface any drift between approved_state and outbound_state at send time.
+- **context:**
+  - The current system enforces gates (permission → skill → execution) and makes state explicit (AppState). The final unguarded gap is: nothing currently verifies that what exits the system matches what entered the gate chain. Silent mutation between approval and send is the failure mode this ticket closes.
+- **tasks:**
+  - Define `approved_state` capture point: the state snapshot taken after all gates pass and before execution begins
+  - Define `outbound_state` capture point: the state snapshot at the moment the response is finalized for send
+  - Implement comparison: v1 can be hash-based or structured diff — keep it simple
+  - Define mismatch handling: block (strict) or flag-and-log (permissive) — permissive default for v1, strict opt-in
+  - Surface integrity check result in `/debug`
+  - Store last integrity result on AppState
+- **files_to_review:**
+  - `runtime/router/host_router.py`
+  - `runtime/router/app_state.py`
+  - `runtime/entry/runtime_entrypoint_wired.py`
+- **success_criteria:**
+  - Approved state is captured after gates pass
+  - Outbound state is captured at send time
+  - Mismatch between the two is detected and surfaced
+  - `/debug` shows integrity check result
+  - No silent drift between approved and sent state
+- **constraints:**
+  - v1 comparison can be simple — hash or string equality; no ML or fuzzy matching
+  - Permissive default (flag, do not block) — strict mode is opt-in
+  - Must not change existing gate behavior or routing logic
+  - AppState is the natural home for integrity result storage
+  - Any implementation requires explicit review before merge
+- **dependencies:**
+  - WQ-043 — permission gate (provides the gate-pass boundary)
+  - WQ-044 — AppState (provides the state container)
+
+## WQ-046 — Add semantic continuity extraction layer
+
+- **date:** 2026-03-31
+- **status:** closed
+- **closed_date:** 2026-04-01
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Engineering
+- **source:** gap_analysis + live_observation
+- **core_contract:** InnerLight must carry forward durable semantic facts through a bounded persistent context layer that is injected before the recent-event window and kept structurally separate from operational replay.
+- **goal:**
+  - Carry forward durable user- and project-relevant context across sessions by extracting semantic signal from the event stream and injecting it at session start.
+- **context:**
+  - InnerLight currently persists events and exposes recent operational state, but does not extract durable semantic facts from those events for reuse in later sessions. Recent-event injection preserves recency, not relevance. This creates continuity loss when important signal falls below the recency horizon. The `semantic-event-classifier` skill already provides directional signal/noise classification — this ticket is a wiring and continuity architecture problem, not a net-new classifier problem.
+- **command_surface_decision:**
+  - `/remember` is introduced by this ticket as a deliberate, explicit command-surface addition — not an implementation detail.
+  - It is the v1 extraction trigger. It must be:
+    - added to the canonical command registry in `host_router.py`
+    - added to command schema / docs
+    - described as the explicit trigger for semantic continuity extraction
+    - marked as introduced by WQ-046
+    - reflected in MCP/host exposure policy
+  - Session-end and context-pressure triggers are deferred to v2.
+- **design:**
+  - Introduce a continuity layer with four components:
+    1. **extraction trigger** — explicit `/remember` command (v1 only; session-end and context-pressure deferred to v2)
+    2. **extraction pass** — classify events for durable semantic value via `semantic-event-classifier`; exclude operational noise
+    3. **write target** — `persistent_context.md`, one fact per YAML-frontmatter block
+    4. **session-start injection** — inject persistent context (bounded) before recent-event window
+- **write_target_format:**
+  - File: `persistent_context.md`
+  - One fact per block with YAML frontmatter:
+    ```yaml
+    ---
+    fact_id: <hash>
+    extracted_at: <ISO 8601>
+    source_session: <session_id>
+    ---
+    <human-readable fact>
+    ```
+  - Human-editable; diffs cleanly; explicit pruning by block deletion
+- **injection_order:**
+  1. persistent context *(bounded — max 10 facts at session start, v1)*
+  2. recent event window *(bounded_query Tier 2 cap, post WQ-039)*
+  3. live session input
+  - Bound is by **fact count** (not line count)
+- **dedup_authority:**
+  - Primary: `fact_id` = sha256 of normalized fact text
+  - Normalization rules: trim whitespace, lowercase, collapse multiple spaces to one
+  - Fallback: normalized content hash when fact_id absent
+  - Extraction tracks `last_extracted_session` per session to prevent double extraction
+- **write_semantics:**
+  - v1 is **append-only**. Facts are never automatically replaced or upgraded.
+  - A meaningfully changed fact is a new fact (new content → new hash → new fact_id).
+  - Stale or superseded facts are retired by **human pruning** (block deletion).
+  - Supersession/replacement semantics are deferred to v2 and would require a separate stable `topic_key`.
+  - The 10-fact cap creates natural pressure for review without enabling silent truth mutation.
+- **tasks:**
+  - Define extraction trigger point
+  - Implement semantic extraction pass (reference: `innerlight-skills:semantic-event-classifier`)
+  - Implement `persistent_context.md` writer with YAML-frontmatter fact blocks
+  - Implement dedup check (fact_id → content hash fallback)
+  - Track `last_extracted_session` to prevent re-extraction of same session
+  - Wire persistent context injection at session start ahead of `bounded_query()` window
+  - Expose fact count + last extraction timestamp in `/debug` (metadata only — no content dump)
+- **files_to_review:**
+  - `runtime/memory/memory_retrieval.py`
+  - `runtime/memory/memory_access.py`
+  - `runtime/entry/runtime_entrypoint_wired.py`
+  - `canonical/schemas/memory_tier_definitions.md`
+- **success_criteria:**
+  - A semantic fact introduced in one session surfaces in a later session even if below the recent-event horizon
+  - Operational noise is excluded from persistent context
+  - Persistent context is injected before event-window replay at session start
+  - Duplicate extractions are prevented via fact_id or content hash
+  - Double extraction of the same session is prevented via `last_extracted_session` tracking
+  - `/debug` shows fact count + last extraction timestamp; no content dump
+  - v1 injection cap: max 10 facts
+- **constraints:**
+  - Do not replace raw event store
+  - `/remember` is a deliberate command-surface addition — must be registered in the canonical command registry before implementation
+  - Write path is append-only; no automatic fact replacement or upgrade in v1
+  - Normalization before hashing: trim, lowercase, collapse spaces
+  - `last_extracted_session` tracking lives in `runtime_state/memory/persistent_context_meta.json`, not in `persistent_context.md`
+  - Extraction must distinguish semantic signal from operational noise
+  - Continuity layer must remain auditable and bounded
+  - Any implementation requires explicit review before merge
+- **dependencies:**
+  - WQ-039 — recency window fix must be merged first
+  - WQ-042 — `allowed-tools` per-skill gating
+  - WQ-043 — minimal permission flow
+  - WQ-044 — explicit AppState formalization
+
+## WQ-047 — Implement Signal Runtime Engine
+
+- **date:** 2026-03-26
+- **status:** open
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **source:** innerlight_work_queue_tickets.md
+- **goal:**
+  - Implement signal processing pipeline: Read → Clarify → Self-evaluate → Collapse → Archetype mapping → Response
+- **success_criteria:**
+  - Only one dominant signal per cycle
+  - Clarification occurs internally until signal is singular
+  - No multi-signal responses
+  - Archetype mapping follows canonical table
+  - Response types limited to: clarify, reflect, resolve
+- **constraints:**
+  - No UI exposure of signal logic
+  - No archetype labels in output
+  - No blending behavior
+
+## WQ-048 — Implement Home and Chat Surfaces
+
+- **date:** 2026-03-26
+- **status:** open
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **source:** innerlight_work_queue_tickets.md
+- **goal:**
+  - Build Home and Chat interfaces
+- **success_criteria:**
+  - Home contains headline, subtext, CTA
+  - CTA routes to Chat
+  - Chat accepts freeform input
+  - Chat renders system responses correctly
+  - Sidebar menu present with correct states
+- **constraints:**
+  - No onboarding flow before Chat
+  - No system explanation in UI
+
+## WQ-049 — Implement Agent Reveal and Management System
+
+- **date:** 2026-03-26
+- **status:** open
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **source:** innerlight_work_queue_tickets.md
+- **goal:**
+  - Implement agent generation, reveal, and management
+- **success_criteria:**
+  - Agent revealed inline after resolution
+  - Agents menu activates after first reveal
+  - Agents appear progressively (not preloaded)
+  - CRUD operations supported (update, delete)
+- **constraints:**
+  - No manual agent creation
+  - No archetype exposure
+  - Max agents: 7
+
+## WQ-050 — Implement Sessions Timeline
+
+- **date:** 2026-03-26
+- **status:** open
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **source:** innerlight_work_queue_tickets.md
+- **goal:**
+  - Build sessions page storing signal → resolution pairs
+- **success_criteria:**
+  - Each session contains signal + resolution
+  - No transcript storage
+  - Timeline view renders correctly
+  - Optional tag and timestamp present
+- **constraints:**
+  - No chat history display
+  - No system internals exposed
+
+## WQ-051 — Implement Persistence Layer
+
+- **date:** 2026-03-26
+- **status:** open
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **source:** innerlight_work_queue_tickets.md
+- **goal:**
+  - Persist agents, sessions, and minimal chat state
+- **success_criteria:**
+  - Agents persist across sessions
+  - Sessions persist correctly
+  - Menu unlock states persist
+  - No internal runtime data exposed or stored for UI
+- **constraints:**
+  - Do not persist signal candidates or evaluation scores
+  - Do not expose internal state structures
+
 ## WQ-025 — Multi-provider stabilization baseline
 
 - **date:** 2026-03-30

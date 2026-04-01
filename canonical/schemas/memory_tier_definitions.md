@@ -157,6 +157,85 @@ operator-readable memory surface.
 
 ---
 
+## Tier 4 — Persistent Context (Semantic Continuity Layer)
+
+**Source:** `runtime_state/memory/persistent_context.md`
+**Metadata:** `runtime_state/memory/persistent_context_meta.json`
+**Module:** `runtime/memory/persistent_context.py`
+**Introduced:** WQ-046
+
+### Scope
+
+Cross-session. Stores durable semantic facts curated from the event stream.
+Structurally separate from the raw event JSONL store (Tier 3). Human-editable
+markdown with YAML-frontmatter blocks — one fact per block.
+
+### Persistence behavior
+
+Append-only (v1). Facts are never automatically replaced or upgraded.
+A fact with changed content is a new fact (new hash → new fact_id).
+Stale or superseded facts are retired by human pruning (block deletion).
+
+Write semantics:
+- `fact_id` = sha256 of normalized fact text (trim, lowercase, collapse spaces)
+- Dedup by `fact_id` — duplicate fact_ids are silently skipped
+- `last_extracted_session` tracked in `persistent_context_meta.json` to
+  prevent double-extraction of the same session
+
+### Extraction trigger
+
+Explicit `/remember` command only (v1). Session-end and context-pressure
+triggers are deferred to v2. `/remember` is a deliberate command-surface
+addition registered in the canonical command registry (WQ-046).
+
+### Visibility
+
+Model-visible via injection at session start (general turns only).
+Operator-visible (count + timestamp only) via `/debug`.
+Fact content is never dumped to any operator surface.
+
+### Injection format
+
+```
+[INNERLIGHT PERSISTENT CONTEXT]
+- <fact text>
+- <fact text>
+[/INNERLIGHT PERSISTENT CONTEXT]
+```
+
+Injected before the Tier 2 event window block in `_handle_general_conversation()`.
+Capped at 10 facts by fact count (not line count). Only fires on `TURN_CLASS_GENERAL`
+turns — same restriction as Tier 2.
+
+### Operator surface
+
+- `/debug`: `persistent_facts: N` and `last_extraction: <ISO | none>` — metadata only,
+  no content dump.
+
+### Write target format
+
+```yaml
+---
+fact_id: <sha256 of normalized fact text>
+extracted_at: <ISO 8601>
+source_session: <session_id>
+---
+<human-readable fact>
+```
+
+File is human-editable. Pruning is done by deleting blocks. Diffs cleanly.
+
+### Constraints
+
+- `runtime/memory/persistent_context.py` is the sole owner of `persistent_context.md`
+  and `persistent_context_meta.json`. No other module reads or writes these files.
+- Do not merge Tier 4 injection with the Tier 2 `[INNERLIGHT MEMORY CONTEXT]` block.
+- Do not increase the injection cap (10 facts) without a deliberate governance decision.
+- Upgrade/supersession semantics are deferred to v2 and would require a separate
+  stable `topic_key` field not present in v1.
+
+---
+
 ## Tier Relationships
 
 ```
@@ -169,6 +248,13 @@ Tier 1 (Session Runtime _store)
         │ read_all() on each general conversation turn
         ▼
 Tier 2 (Kernel Injection Block — model context only)
+
+Tier 4 (Persistent Context — persistent_context.md)
+        │
+        │ read_facts(max_n=10) on each general conversation turn
+        │ injected BEFORE Tier 2 block
+        ▼
+Tier 2 position (injected ahead of Tier 2 in enriched_input)
 ```
 
 **Tier 3 → Tier 1:** On module import, `_load_store()` reads all events from
@@ -182,6 +268,10 @@ immediately. Tier 1 and Tier 3 are kept in sync on every write.
 calls `read_all(n=20)` to build the kernel injection block from the current Tier 1 state.
 Tier 2 is always a derived, read-only view of Tier 1.
 
+**Tier 4 → injection:** On each general conversation turn, `_handle_general_conversation()`
+calls `persistent_context.read_facts(max_n=10)` to build the persistent context block.
+Tier 4 facts are injected before the Tier 2 event window — persistent truth anchors first.
+
 ---
 
 ## Visibility Summary
@@ -191,6 +281,7 @@ Tier 2 is always a derived, read-only view of Tier 1.
 | 1 | Session runtime memory | Count only (`/runtime`) | No (indirectly via Tier 2) | No (restored from Tier 3) |
 | 2 | Kernel injection memory | No | Yes (general turns only) | No (rebuilt each turn) |
 | 3 | Persistent memory | Yes (`/memory`) | No (indirectly via Tier 1) | Yes |
+| 4 | Persistent context | Metadata only (`/debug`) | Yes (general turns, max 10 facts) | Yes |
 
 ---
 
