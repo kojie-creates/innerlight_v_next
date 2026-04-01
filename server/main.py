@@ -654,11 +654,11 @@ _UI = """<!DOCTYPE html>
 </head>
 <body>
   <nav id="sidebar">
-    <div class="nav-item active" id="nav-home" onclick="showView('home')">
+    <div class="nav-item active" id="nav-home">
       <span class="nav-icon">&#8962;</span>
       <span>Home</span>
     </div>
-    <div class="nav-item" id="nav-chat" onclick="showView('chat')">
+    <div class="nav-item" id="nav-chat">
       <span class="nav-icon">&#128172;</span>
       <span>Chat</span>
     </div>
@@ -677,14 +677,14 @@ _UI = """<!DOCTYPE html>
     <div id="home-view" class="view active">
       <h1>A space to think clearly.</h1>
       <p>Bring what&#8217;s on your mind. One thing at a time.</p>
-      <button id="get-started" onclick="showView('chat')">Get Started</button>
+      <button id="get-started">Get Started</button>
     </div>
 
     <div id="chat-view" class="view">
       <div id="log"></div>
       <div id="row">
         <input id="input" placeholder="What&#8217;s on your mind&#8230;" autocomplete="off" />
-        <button id="send-btn" onclick="send()">Send</button>
+        <button id="send-btn">Send</button>
       </div>
     </div>
 
@@ -915,6 +915,10 @@ _UI = """<!DOCTYPE html>
       return String(s).replace(/'/g, "&#39;").replace(/"/g, "&quot;");
     }
 
+    document.getElementById("nav-home").addEventListener("click", () => showView("home"));
+    document.getElementById("nav-chat").addEventListener("click", () => showView("chat"));
+    document.getElementById("get-started").addEventListener("click", () => showView("chat"));
+    document.getElementById("send-btn").addEventListener("click", send);
     inputEl.addEventListener("keydown", e => { if (e.key === "Enter") send(); });
 
     // ── Startup state restore ──────────────────────────────────────────────
