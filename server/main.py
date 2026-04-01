@@ -44,7 +44,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from runtime.entry.runtime_entrypoint_wired import handle_user_turn
+from runtime.entry.runtime_entrypoint_wired import handle_user_turn, router as _runtime_router
 from runtime.signal.signal_engine import SignalEngine
 
 # Host identity — configurable per deployment via INNERLIGHT_HOST env var.
@@ -55,11 +55,52 @@ MODEL_HOST: str = (
     os.environ.get("INNERLIGHT_HOST", "claude").strip().lower() or "claude"
 )
 
+# WQ-053: Wire a real model call as conversation_handler when ANTHROPIC_API_KEY
+# is present. The runtime ships with normal_prompt_assembly (passthrough stub)
+# as the default handler — this override replaces it so assembled prompts are
+# actually sent to the model and a generated reply is returned.
+_ANTHROPIC_API_KEY: str = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+_CLAUDE_MODEL: str = os.environ.get("INNERLIGHT_CLAUDE_MODEL", "claude-sonnet-4-6").strip()
+
+if _ANTHROPIC_API_KEY:
+    try:
+        import anthropic as _anthropic
+        _anthropic_client = _anthropic.Anthropic(api_key=_ANTHROPIC_API_KEY)
+
+        def _claude_conversation_handler(enriched_prompt: str) -> str:
+            """Send enriched prompt to Claude and return the generated reply."""
+            message = _anthropic_client.messages.create(
+                model=_CLAUDE_MODEL,
+                max_tokens=1024,
+                messages=[{"role": "user", "content": enriched_prompt}],
+            )
+            return message.content[0].text
+
+        _runtime_router.conversation_handler = _claude_conversation_handler
+        log_setup = True
+    except Exception as _e:
+        log_setup = False
+        # Handled below after logger is configured
+else:
+    log_setup = False
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s %(levelname)s %(name)s — %(message)s",
 )
 log = logging.getLogger("innerlight.ingress")
+
+# Log model wiring status now that logger is available.
+if _ANTHROPIC_API_KEY and log_setup:
+    log.info("conversation_handler=claude model=%s", _CLAUDE_MODEL)
+elif _ANTHROPIC_API_KEY and not log_setup:
+    log.warning("claude_handler_wiring_failed — falling back to no_handler mode")
+else:
+    log.warning(
+        "ANTHROPIC_API_KEY not set — conversation_handler is passthrough stub; "
+        "all responses will return contamination fallback. "
+        "Set ANTHROPIC_API_KEY to enable real model responses."
+    )
 
 app = FastAPI(title="InnerLight Ingress", version="1.0.0")
 

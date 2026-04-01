@@ -467,10 +467,11 @@ class HostRouter:
         mediation_summary["command_followup_context_injected"] = bool(context_block)
 
         if self.conversation_handler is None:
+            # WQ-053: return safe fallback — do not return enriched_input.
             return RouteResult(
                 mode="conversation",
-                response_text=enriched_input,
-                payload={"status": "conversation", **mediation_summary},
+                response_text="I'm here. What's on your mind?",
+                payload={"status": "no_handler", **mediation_summary},
             )
         response_text = self.conversation_handler(enriched_input)
         return RouteResult(
@@ -553,10 +554,11 @@ class HostRouter:
         mediation_summary["system_query_context_injected"] = bool(context_block)
 
         if self.conversation_handler is None:
+            # WQ-053: return safe fallback — do not return enriched_input.
             return RouteResult(
                 mode="conversation",
-                response_text=enriched_input,
-                payload={"status": "conversation", **mediation_summary},
+                response_text="I'm here. What's on your mind?",
+                payload={"status": "no_handler", **mediation_summary},
             )
         response_text = self.conversation_handler(enriched_input)
         return RouteResult(
