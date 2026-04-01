@@ -695,10 +695,17 @@ class HostRouter:
         enriched_input = "\n".join(parts) if parts else raw_input
 
         if self.conversation_handler is None:
+            # WQ-053: conversation_handler is not connected — return a safe
+            # fallback instead of the assembled enriched_input. Returning
+            # enriched_input here leaks all internal context blocks
+            # ([INNERLIGHT IDENTITY CONTEXT], [INNERLIGHT SIGNAL CONTEXT],
+            # [INNERLIGHT MEMORY CONTEXT]) directly to the caller as if they
+            # were the model's reply. The fallback is intentionally generic
+            # so no internal state is visible on the product surface.
             return RouteResult(
                 mode="conversation",
-                response_text=enriched_input,
-                payload={"status": "conversation", **mediation_summary},
+                response_text="I'm here. What's on your mind?",
+                payload={"status": "no_handler", **mediation_summary},
             )
         response_text = self.conversation_handler(enriched_input)
         return RouteResult(

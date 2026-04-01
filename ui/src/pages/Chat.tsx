@@ -1,6 +1,24 @@
 import { useState, useRef, useEffect } from "react";
 import { sendChat, type ChatResponse } from "@/lib/api";
 
+// WQ-053: UI-side contamination guard — secondary protection against internal
+// context block markers appearing on the product surface. The backend is the
+// primary fix; this guard catches any future regressions before they render.
+const CONTAMINATION_SENTINELS = [
+  "[INNERLIGHT IDENTITY CONTEXT]",
+  "[INNERLIGHT SIGNAL CONTEXT]",
+  "[INNERLIGHT MEMORY CONTEXT]",
+  "[INNERLIGHT PERSISTENT CONTEXT]",
+];
+const CONTAMINATION_FALLBACK = "I'm here. What's on your mind?";
+
+function sanitizeResponse(text: string): string {
+  if (CONTAMINATION_SENTINELS.some((s) => text.includes(s))) {
+    return CONTAMINATION_FALLBACK;
+  }
+  return text;
+}
+
 interface Message {
   role: "user" | "assistant";
   content: string;
@@ -27,7 +45,11 @@ export default function Chat() {
       const res: ChatResponse = await sendChat(text);
       setMessages((prev) => [
         ...prev,
-        { role: "assistant", content: res.response, agentName: res.agent_name },
+        {
+          role: "assistant",
+          content: sanitizeResponse(res.response),
+          agentName: res.agent_name,
+        },
       ]);
     } catch (err) {
       setMessages((prev) => [

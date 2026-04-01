@@ -138,6 +138,27 @@ def _user_sessions(user_id: str) -> list:
 
 _PERSISTENCE_DIR = REPO_ROOT / "runtime_state" / "persistence"
 
+# WQ-053: sentinel strings that must never appear in a response returned
+# to the product surface. If any of these are present the response is
+# considered contaminated and is replaced with a safe fallback before
+# it is returned to the caller or written to session history.
+_CONTAMINATION_SENTINELS: tuple[str, ...] = (
+    "[INNERLIGHT IDENTITY CONTEXT]",
+    "[INNERLIGHT SIGNAL CONTEXT]",
+    "[INNERLIGHT MEMORY CONTEXT]",
+    "[INNERLIGHT PERSISTENT CONTEXT]",
+    "[/INNERLIGHT IDENTITY CONTEXT]",
+    "[/INNERLIGHT SIGNAL CONTEXT]",
+    "[/INNERLIGHT MEMORY CONTEXT]",
+    "[/INNERLIGHT PERSISTENT CONTEXT]",
+)
+_CONTAMINATION_FALLBACK = "I'm here. What's on your mind?"
+
+
+def _is_contaminated(text: str) -> bool:
+    """Return True if text contains internal context block markers."""
+    return any(sentinel in text for sentinel in _CONTAMINATION_SENTINELS)
+
 
 def _load_state() -> None:
     """Load persisted agents and sessions for all tenants from disk at startup."""
@@ -363,6 +384,18 @@ def chat(turn: Turn, x_user_id: str = Header(default="default")):
         model_host=MODEL_HOST,
         ingress_surface="ui",
     )
+
+    # WQ-053: contamination guard — reject any response that contains internal
+    # context block markers before it is returned or persisted. This catches
+    # cases where the runtime returns assembled prompt content instead of a
+    # model-generated reply (e.g. no_handler path, future regressions).
+    if _is_contaminated(response_text):
+        log.error(
+            "response_contamination_detected request_id=%s user=%s — replacing with fallback",
+            request_id,
+            x_user_id,
+        )
+        response_text = _CONTAMINATION_FALLBACK
 
     # Agent reveal — only on resolution, only when a signal was identified.
     # Agents are revealed progressively; none are preloaded.
