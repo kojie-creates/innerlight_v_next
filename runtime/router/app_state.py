@@ -21,6 +21,7 @@ from typing import Literal, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from ..skills.skill_loader import SkillMetadata
+    from ..signal.continuation_validator import ExperimentRecord, ContinuationVerdict
 
 
 @dataclass(frozen=True)
@@ -122,3 +123,15 @@ class AppState:
     # turn so the signal engine can boost persistence scoring.
     # None until first signal pipeline execution this session.
     prior_signal: str | None = field(default=None)
+
+    # WQ-055 — Active experiment record for continuation validation.
+    # Set when a resolve-type response initiates an experiment.
+    # Cleared when ContinuationValidator returns terminate_and_recompute.
+    # None when no experiment is active.
+    active_experiment: "ExperimentRecord | None" = field(default=None)
+
+    # WQ-057 — Most recent continuation verdict from the checkpoint.
+    # Persisted so the execution enforcement gate in _route_command() can
+    # read it without re-derivation. Set after every continuation checkpoint
+    # in _handle_general_conversation(). None until first checkpoint runs.
+    last_continuation_verdict: "ContinuationVerdict | None" = field(default=None)

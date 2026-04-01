@@ -26,6 +26,10 @@ from ..memory.memory_store import create_event as _mem_create_event, append as _
 from ..memory.memory_access import bounded_query as _mem_bounded_query
 from ..memory.persistent_context import read_facts as _pc_read_facts, write_fact as _pc_write_fact, get_metadata as _pc_get_metadata
 from ..signal.signal_engine import SignalEngine as _SignalEngine
+from ..signal.continuation_validator import (
+    ContinuationValidator as _ContinuationValidator,
+    ExperimentRecord as _ExperimentRecord,
+)
 from ..skills.skill_loader import SkillMetadata
 from .app_state import AppState, IntegrityResult, IntegritySnapshot, PermissionDecision
 
@@ -157,6 +161,7 @@ class HostRouter:
 
         # WQ-047 — Signal processing pipeline (stateless, single instance).
         self._signal_engine = _SignalEngine()
+        self._continuation_validator = _ContinuationValidator()
 
         # Load canonical identity context once at init.
         # Stored here so _handle_general_conversation() can prepend it each turn.
@@ -681,25 +686,185 @@ class HostRouter:
         if signal_ctx.dominant_signal:
             self.app_state.prior_signal = signal_ctx.dominant_signal
 
+        # WQ-055 — Discrete continuation validation checkpoint.
+        # If an experiment is active, validate whether it should continue.
+        # Triggered by user return (this turn) while experiment is in progress.
+        # Does not run continuously. Does not modify the signal pipeline.
+        continuation_verdict = None
+        if self.app_state.active_experiment is not None:
+            continuation_verdict = self._continuation_validator.validate(
+                signal_ctx, self.app_state.active_experiment
+            )
+            # WQ-057 — Persist verdict so the execution enforcement gate
+            # in _route_command() can read it on subsequent command turns.
+            self.app_state.last_continuation_verdict = continuation_verdict
+            if continuation_verdict.action == "terminate_and_recompute":
+                # Clear the experiment — signal loop will re-establish.
+                self.app_state.active_experiment = None
+            else:
+                # Experiment continues — increment turn count.
+                exp = self.app_state.active_experiment
+                self.app_state.active_experiment = _ExperimentRecord(
+                    originating_signal=exp.originating_signal,
+                    originating_archetype=exp.originating_archetype,
+                    experiment_summary=exp.experiment_summary,
+                    turn_count=exp.turn_count + 1,
+                )
+
+        # WQ-055 — Experiment initiation.
+        # When a resolve response is produced with a dominant signal and no
+        # experiment is currently active, record the experiment start.
+        # This enables continuation validation on subsequent turns.
+        if (
+            self.app_state.active_experiment is None
+            and signal_ctx.response_type == "resolve"
+            and signal_ctx.dominant_signal
+        ):
+            self.app_state.active_experiment = _ExperimentRecord(
+                originating_signal=signal_ctx.dominant_signal,
+                originating_archetype=signal_ctx.archetype,
+                turn_count=0,
+            )
+            # WQ-057 — New experiment means the signal loop has re-established
+            # valid state. Clear any stale termination verdict so the
+            # enforcement gate in _route_command() allows execution again.
+            self.app_state.last_continuation_verdict = None
+
         # Build signal context injection block (WQ-047).
         # Internal scores and candidate lists are never forwarded.
+        # WQ-054 — response_type behavioral instructions.
+        # Each response_type carries explicit shaping so the host model
+        # does not default to generic assistant scaffolding.
+        _RESPONSE_TYPE_INSTRUCTIONS: dict[str, str] = {
+            "clarify": (
+                "- instruction: ask one focused question. do not scaffold. "
+                "do not offer multiple options. one question only."
+            ),
+            "reflect": (
+                "- instruction: mirror back what the user said. name the signal. "
+                "stay short. do not ask clarifying questions unless the input "
+                "is genuinely ambiguous."
+            ),
+            "resolve": (
+                "- instruction: give a direct answer or direction. no hedging. "
+                "no options unless genuinely equivalent. do not ask clarifying "
+                "questions unless the input is genuinely ambiguous."
+            ),
+        }
+
+        # WQ-055/WQ-056 — continuation context lines for signal block.
+        # When continue: single status line (backward compatible).
+        # When terminate_and_recompute: invalidation context + gating instruction.
+        _continuation_lines = ""
+        if continuation_verdict is not None:
+            if continuation_verdict.action == "continue":
+                _continuation_lines = "- continuation_action: continue"
+            else:
+                # WQ-056 — Internal response gating on invalid continuation.
+                # Determine invalidation reason category for the host model.
+                #
+                # Precedence rule (explicit):
+                #   friction > drift-with-new-signal > ambiguous
+                #
+                # If both friction_detected and drift_detected are true,
+                # friction/boundary handling takes precedence over redirecting
+                # to a new experiment. Boundary first, always.
+                #
+                # "drift" only applies when a new dominant signal actually
+                # replaced the old one. If no signal resolved at all, that
+                # is "ambiguous" — not drift.
+                if continuation_verdict.friction_detected:
+                    _inv_reason = "friction"
+                    _inv_instruction = (
+                        "- gating_instruction: the prior path is invalidated by "
+                        "a boundary signal. honor the boundary first. do not "
+                        "redirect to a new experiment. do not reframe. the "
+                        "person said enough — hold that."
+                    )
+                elif (
+                    continuation_verdict.drift_detected
+                    and signal_ctx.dominant_signal
+                ):
+                    _inv_reason = "drift"
+                    _inv_instruction = (
+                        "- gating_instruction: the prior path is no longer "
+                        "valid. a new signal is dominant. orient to the current "
+                        "signal — do not bridge back to the old experiment. "
+                        "name what changed. respond from the new signal."
+                    )
+                else:
+                    _inv_reason = "ambiguous"
+                    _inv_instruction = (
+                        "- gating_instruction: the prior path cannot be "
+                        "confirmed. signal is unclear. re-enter the signal "
+                        "loop. do not continue the prior experiment. name "
+                        "what is present now."
+                    )
+                _continuation_lines = (
+                    f"- continuation_action: terminate_and_recompute\n"
+                    f"- continuation_invalidated: true\n"
+                    f"- invalidation_reason: {_inv_reason}\n"
+                    f"- response_boundary: do_not_continue_prior_experiment\n"
+                    f"{_inv_instruction}"
+                )
+
         if signal_ctx.dominant_signal:
+            rt = signal_ctx.response_type
+            rt_instruction = _RESPONSE_TYPE_INSTRUCTIONS.get(rt, "")
+            cont_part = f"\n{_continuation_lines}" if _continuation_lines else ""
             signal_context_block = (
                 "[INNERLIGHT SIGNAL CONTEXT]\n"
                 f"- dominant_signal: {signal_ctx.dominant_signal}\n"
                 f"- archetype: {signal_ctx.archetype}\n"
-                f"- response_type: {signal_ctx.response_type}\n"
+                f"- response_type: {rt}\n"
+                f"{rt_instruction}"
+                f"{cont_part}\n"
                 "[/INNERLIGHT SIGNAL CONTEXT]"
             )
         elif signal_ctx.clarification_needed:
+            rt_instruction = _RESPONSE_TYPE_INSTRUCTIONS["clarify"]
+            cont_part = f"\n{_continuation_lines}" if _continuation_lines else ""
             signal_context_block = (
                 "[INNERLIGHT SIGNAL CONTEXT]\n"
                 "- dominant_signal: unresolved\n"
                 "- response_type: clarify\n"
+                f"{rt_instruction}"
+                f"{cont_part}\n"
                 "[/INNERLIGHT SIGNAL CONTEXT]"
             )
         else:
             signal_context_block = ""
+
+        # WQ-055/WQ-056 — Add continuation checkpoint result to mediation summary
+        # for observability via /debug. Only present when checkpoint ran.
+        if continuation_verdict is not None:
+            checkpoint_entry: dict[str, object] = {
+                "action": continuation_verdict.action,
+                "signal_valid": continuation_verdict.signal_valid,
+                "aligned": continuation_verdict.aligned,
+                "drift_detected": continuation_verdict.drift_detected,
+                "friction_detected": continuation_verdict.friction_detected,
+            }
+            # WQ-056 — include invalidation reason when gating is active.
+            if continuation_verdict.action == "terminate_and_recompute":
+                if continuation_verdict.friction_detected:
+                    checkpoint_entry["invalidation_reason"] = "friction"
+                elif (
+                    continuation_verdict.drift_detected
+                    and signal_ctx.dominant_signal
+                ):
+                    checkpoint_entry["invalidation_reason"] = "drift"
+                else:
+                    checkpoint_entry["invalidation_reason"] = "ambiguous"
+                checkpoint_entry["gating_active"] = True
+            mediation_summary["continuation_checkpoint"] = checkpoint_entry
+        if self.app_state.active_experiment is not None:
+            exp = self.app_state.active_experiment
+            mediation_summary["active_experiment"] = {
+                "originating_signal": exp.originating_signal,
+                "originating_archetype": exp.originating_archetype,
+                "turn_count": exp.turn_count,
+            }
 
         # Injection order (WQ-047): identity → persistent context → signal context → event window
         # These are runtime instruction material — they go in the system channel, NOT user text.
@@ -1009,6 +1174,52 @@ class HostRouter:
                     "reason": _gate_reason,
                 },
             )
+
+        # WQ-057 — continuation admissibility gate.
+        # When an active experiment has been terminated by ContinuationValidator,
+        # system-executed commands are blocked until the signal loop
+        # re-establishes valid state.
+        # Precedence: friction > drift > ambiguous (consistent with WQ-056).
+        _cv = self.app_state.last_continuation_verdict
+        if _cv is not None and _cv.action == "terminate_and_recompute":
+            # Determine invalidation reason: friction takes precedence over drift.
+            if _cv.friction_detected:
+                _inv_reason = "friction"
+            elif _cv.drift_detected:
+                _inv_reason = "drift"
+            else:
+                _inv_reason = "ambiguous"
+
+            self._record_event(
+                "router.execution_enforcement_blocked",
+                command=command_name,
+                invalidation_reason=_inv_reason,
+                verdict_reason=_cv.reason,
+            )
+
+            return RouteResult(
+                mode="command",
+                response_text=self._format_blocked(
+                    command_name, "invalid_continuation"
+                ),
+                payload={
+                    "command": command_name,
+                    "status": "blocked",
+                    "blocked_stage": "continuation_admissibility",
+                    "execution_blocked": True,
+                    "block_reason": "invalid_continuation",
+                    "invalidation_reason": _inv_reason,
+                    "required_action": "reenter_signal_loop",
+                },
+            )
+
+        # WQ-057 — log enforcement allow for observability (/debug).
+        self._record_event(
+            "router.execution_enforcement_allowed",
+            command=command_name,
+            verdict_action=_cv.action if _cv is not None else None,
+            active_experiment=self.app_state.active_experiment is not None,
+        )
 
         # WQ-053 — approved state snapshot: captured after both gates clear,
         # before execution begins. Records command identity and active skill
