@@ -34,7 +34,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
@@ -96,17 +96,38 @@ _SIGNAL_TO_AGENT_DESC: dict[str, str] = {
     "insight": "Surfaces patterns and deeper meaning beneath the surface.",
 }
 
-# In-memory agent store — agent_id → agent dict.
-# Agents accumulate progressively across the session; none are preloaded.
-_AGENTS: dict[str, dict] = {}
+# Per-tenant agent stores — user_id → {agent_id → agent dict}.
+# Agents accumulate progressively per user; none are preloaded.
+_TENANT_AGENTS: dict[str, dict[str, dict]] = {}
 
-# In-memory sessions store — ordered list of resolved session entries.
+# Per-tenant session stores — user_id → [session entry, ...].
 # Each entry contains: session_id, signal, resolution, timestamp, tag.
 # Only resolution-type turns are recorded. No transcript is stored.
-_SESSIONS: list[dict] = []
+_TENANT_SESSIONS: dict[str, list] = {}
 
-# Tracks the last resolved signal for persistence scoring on the next turn.
-_prior_signal: Optional[str] = None
+# Per-tenant prior signal — user_id → last resolved signal.
+# Tracks signal context per user for persistence scoring on next turn.
+_TENANT_PRIOR_SIGNAL: dict[str, Optional[str]] = {}
+
+
+def _safe_user_id(user_id: str) -> str:
+    """Sanitize user_id for safe use as a filename component."""
+    safe = "".join(c for c in user_id if c.isalnum() or c in "-_")[:64]
+    return safe or "default"
+
+
+def _user_agents(user_id: str) -> dict[str, dict]:
+    """Return the agent store for a tenant, creating it if absent."""
+    if user_id not in _TENANT_AGENTS:
+        _TENANT_AGENTS[user_id] = {}
+    return _TENANT_AGENTS[user_id]
+
+
+def _user_sessions(user_id: str) -> list:
+    """Return the sessions list for a tenant, creating it if absent."""
+    if user_id not in _TENANT_SESSIONS:
+        _TENANT_SESSIONS[user_id] = []
+    return _TENANT_SESSIONS[user_id]
 
 # ---------------------------------------------------------------------------
 # Persistence layer — agents and sessions only
@@ -119,53 +140,54 @@ _PERSISTENCE_DIR = REPO_ROOT / "runtime_state" / "persistence"
 
 
 def _load_state() -> None:
-    """Load persisted agents and sessions from disk at startup."""
-    global _AGENTS, _SESSIONS
+    """Load persisted agents and sessions for all tenants from disk at startup."""
     try:
         _PERSISTENCE_DIR.mkdir(parents=True, exist_ok=True)
     except Exception as exc:
         log.warning("persistence_dir_create_failed err=%s", exc)
         return
 
-    agents_file = _PERSISTENCE_DIR / "agents.json"
-    if agents_file.exists():
+    for agents_file in _PERSISTENCE_DIR.glob("agents_*.json"):
+        user_id = agents_file.stem[len("agents_"):]
         try:
             loaded = json.loads(agents_file.read_text(encoding="utf-8"))
             if isinstance(loaded, dict):
-                _AGENTS = loaded
-                log.info("persistence_loaded agents=%d", len(_AGENTS))
+                _TENANT_AGENTS[user_id] = loaded
+                log.info("persistence_loaded user=%s agents=%d", user_id, len(loaded))
         except Exception as exc:
-            log.warning("persistence_load_failed agents err=%s", exc)
+            log.warning("persistence_load_failed user=%s agents err=%s", user_id, exc)
 
-    sessions_file = _PERSISTENCE_DIR / "sessions.json"
-    if sessions_file.exists():
+    for sessions_file in _PERSISTENCE_DIR.glob("sessions_*.json"):
+        user_id = sessions_file.stem[len("sessions_"):]
         try:
             loaded = json.loads(sessions_file.read_text(encoding="utf-8"))
             if isinstance(loaded, list):
-                _SESSIONS = loaded
-                log.info("persistence_loaded sessions=%d", len(_SESSIONS))
+                _TENANT_SESSIONS[user_id] = loaded
+                log.info("persistence_loaded user=%s sessions=%d", user_id, len(loaded))
         except Exception as exc:
-            log.warning("persistence_load_failed sessions err=%s", exc)
+            log.warning("persistence_load_failed user=%s sessions err=%s", user_id, exc)
 
 
-def _save_agents() -> None:
-    """Persist current agent store to disk. Silent on failure."""
+def _save_agents(user_id: str) -> None:
+    """Persist agent store for a tenant to disk. Silent on failure."""
     try:
-        (_PERSISTENCE_DIR / "agents.json").write_text(
-            json.dumps(_AGENTS, indent=2), encoding="utf-8"
+        safe_id = _safe_user_id(user_id)
+        (_PERSISTENCE_DIR / f"agents_{safe_id}.json").write_text(
+            json.dumps(_user_agents(user_id), indent=2), encoding="utf-8"
         )
     except Exception as exc:
-        log.warning("persistence_save_failed agents err=%s", exc)
+        log.warning("persistence_save_failed user=%s agents err=%s", user_id, exc)
 
 
-def _save_sessions() -> None:
-    """Persist current sessions list to disk. Silent on failure."""
+def _save_sessions(user_id: str) -> None:
+    """Persist sessions list for a tenant to disk. Silent on failure."""
     try:
-        (_PERSISTENCE_DIR / "sessions.json").write_text(
-            json.dumps(_SESSIONS, indent=2), encoding="utf-8"
+        safe_id = _safe_user_id(user_id)
+        (_PERSISTENCE_DIR / f"sessions_{safe_id}.json").write_text(
+            json.dumps(_user_sessions(user_id), indent=2), encoding="utf-8"
         )
     except Exception as exc:
-        log.warning("persistence_save_failed sessions err=%s", exc)
+        log.warning("persistence_save_failed user=%s sessions err=%s", user_id, exc)
 
 
 # Load persisted state at startup before any requests are served.
@@ -176,21 +198,22 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 
-def _get_or_reveal_agent(signal_category: str) -> Optional[dict]:
+def _get_or_reveal_agent(signal_category: str, user_id: str) -> Optional[dict]:
     """
     Return the existing agent for this signal category, or reveal a new one.
 
     Rules:
-      - One agent per signal category (idempotent reveal).
-      - Max 7 agents total; if cap is reached and no agent exists for this
-        signal, return None (cap enforced, no forced generation).
+      - One agent per signal category per tenant (idempotent reveal).
+      - Max 7 agents total per tenant; if cap is reached and no agent exists
+        for this signal, return None (cap enforced, no forced generation).
       - Agents are generated only from signal; no manual creation.
     """
-    for agent in _AGENTS.values():
+    agents = _user_agents(user_id)
+    for agent in agents.values():
         if agent["signal"] == signal_category:
             return agent
 
-    if len(_AGENTS) >= _MAX_AGENTS:
+    if len(agents) >= _MAX_AGENTS:
         return None
 
     agent_id = str(uuid.uuid4())
@@ -207,9 +230,9 @@ def _get_or_reveal_agent(signal_category: str) -> Optional[dict]:
         "status": "revealed",
         "revealed_at": _now_iso(),
     }
-    _AGENTS[agent_id] = agent
-    log.info("agent_revealed agent_id=%s name=%r", agent_id, agent["name"])
-    _save_agents()
+    agents[agent_id] = agent
+    log.info("agent_revealed user=%s agent_id=%s name=%r", user_id, agent_id, agent["name"])
+    _save_agents(user_id)
     return agent
 
 
@@ -258,77 +281,78 @@ def healthz():
 
 
 @app.get("/agents")
-def list_agents():
+def list_agents(x_user_id: str = Header(default="default")):
     """Return the current agent roster in reveal order."""
-    agents_sorted = sorted(_AGENTS.values(), key=lambda a: a["revealed_at"])
+    agents_sorted = sorted(_user_agents(x_user_id).values(), key=lambda a: a["revealed_at"])
     return {"agents": agents_sorted}
 
 
 @app.patch("/agents/{agent_id}")
-def update_agent(agent_id: str, update: AgentUpdate):
+def update_agent(agent_id: str, update: AgentUpdate, x_user_id: str = Header(default="default")):
     """Update tone, language, or emphasis for an agent. Spec: allowed CRUD."""
-    if agent_id not in _AGENTS:
+    agents = _user_agents(x_user_id)
+    if agent_id not in agents:
         raise HTTPException(status_code=404, detail="Agent not found")
-    agent = _AGENTS[agent_id]
+    agent = agents[agent_id]
     if update.tone is not None:
         agent["tone"] = update.tone.strip()
     if update.language is not None:
         agent["language"] = update.language.strip()
     if update.emphasis is not None:
         agent["emphasis"] = update.emphasis.strip()
-    _save_agents()
-    log.info("agent_updated agent_id=%s", agent_id)
+    _save_agents(x_user_id)
+    log.info("agent_updated user=%s agent_id=%s", x_user_id, agent_id)
     return {"agent": agent}
 
 
 @app.delete("/agents/{agent_id}")
-def delete_agent(agent_id: str):
+def delete_agent(agent_id: str, x_user_id: str = Header(default="default")):
     """Delete an agent. Spec: delete is allowed CRUD."""
-    if agent_id not in _AGENTS:
+    agents = _user_agents(x_user_id)
+    if agent_id not in agents:
         raise HTTPException(status_code=404, detail="Agent not found")
-    del _AGENTS[agent_id]
-    _save_agents()
-    log.info("agent_deleted agent_id=%s", agent_id)
+    del agents[agent_id]
+    _save_agents(x_user_id)
+    log.info("agent_deleted user=%s agent_id=%s", x_user_id, agent_id)
     return {"deleted": agent_id}
 
 
 @app.get("/sessions")
-def list_sessions():
+def list_sessions(x_user_id: str = Header(default="default")):
     """Return sessions timeline — signal + resolution pairs, newest first."""
-    return {"sessions": list(reversed(_SESSIONS))}
+    return {"sessions": list(reversed(_user_sessions(x_user_id)))}
 
 
 @app.get("/state")
-def get_state():
+def get_state(x_user_id: str = Header(default="default")):
     """Return minimal UI unlock state derived from persisted data.
     No internal runtime data is exposed — only whether agents / sessions
     are non-empty, which drives menu unlock on page load."""
     return {
-        "agents_unlocked": len(_AGENTS) > 0,
-        "sessions_unlocked": len(_SESSIONS) > 0,
+        "agents_unlocked": len(_user_agents(x_user_id)) > 0,
+        "sessions_unlocked": len(_user_sessions(x_user_id)) > 0,
     }
 
 
 @app.post("/chat")
-def chat(turn: Turn):
-    global _prior_signal
-
+def chat(turn: Turn, x_user_id: str = Header(default="default")):
     request_id = str(uuid.uuid4())
     started = time.time()
 
-    log.info("request_id=%s raw_input=%r", request_id, turn.text)
+    log.info("request_id=%s user=%s raw_input=%r", request_id, x_user_id, turn.text)
 
     # Side-channel: run signal engine (read-only) to determine response_type
     # and dominant signal before routing. Does not modify any runtime state.
-    sig_ctx = _signal_engine.process(turn.text, prior_signal=_prior_signal)
+    prior_signal = _TENANT_PRIOR_SIGNAL.get(x_user_id)
+    sig_ctx = _signal_engine.process(turn.text, prior_signal=prior_signal)
     is_resolve = sig_ctx.response_type == "resolve"
     signal_category = (
         sig_ctx.dominant_signal if not sig_ctx.clarification_needed else ""
     )
 
-    # Advance prior_signal for persistence scoring on the next turn.
+    # Advance prior_signal for this tenant on the next turn.
     if signal_category:
-        _prior_signal = signal_category
+        _TENANT_PRIOR_SIGNAL[x_user_id] = signal_category
 
     # Route through InnerLight runtime.
     # host identity and surface are set at server startup via env vars.
@@ -344,7 +368,7 @@ def chat(turn: Turn):
     # Agents are revealed progressively; none are preloaded.
     agent_reveal = None
     if is_resolve and signal_category:
-        agent = _get_or_reveal_agent(signal_category)
+        agent = _get_or_reveal_agent(signal_category, x_user_id)
         if agent:
             agent_reveal = {
                 "agent_id": agent["id"],
@@ -363,8 +387,8 @@ def chat(turn: Turn):
             "timestamp": _now_iso(),
             "tag": None,
         }
-        _SESSIONS.append(session_entry)
-        _save_sessions()
+        _user_sessions(x_user_id).append(session_entry)
+        _save_sessions(x_user_id)
         session_recorded = True
         log.info(
             "session_recorded session_id=%s signal=%s", request_id, signal_category
@@ -771,16 +795,17 @@ _UI = """<!DOCTYPE html>
             "<label>Emphasis<input class='agent-field' data-field='emphasis' value='" + escAttr(agent.emphasis) + "' /></label>" +
           "</div>" +
           "<div class='agent-actions'>" +
-            "<button onclick='saveAgent(\"" + agent.id + "\", this)'>Save</button>" +
-            "<button class='delete-btn' onclick='deleteAgent(\"" + agent.id + "\", this)'>Delete</button>" +
+            "<button onclick='saveAgent(this)'>Save</button>" +
+            "<button class='delete-btn' onclick='deleteAgent(this)'>Delete</button>" +
           "</div>";
 
         container.appendChild(card);
       });
     }
 
-    async function saveAgent(agentId, btn) {
+    async function saveAgent(btn) {
       const card = btn.closest(".agent-card");
+      const agentId = card.dataset.id;
       const fields = card.querySelectorAll(".agent-field");
       const update = {};
       fields.forEach(f => { update[f.dataset.field] = f.value; });
@@ -798,10 +823,11 @@ _UI = """<!DOCTYPE html>
       }
     }
 
-    async function deleteAgent(agentId, btn) {
+    async function deleteAgent(btn) {
+      const card = btn.closest(".agent-card");
+      const agentId = card.dataset.id;
       try {
         await fetch("/agents/" + agentId, { method: "DELETE" });
-        const card = btn.closest(".agent-card");
         card.remove();
         // If list is now empty, show empty state
         const container = document.getElementById("agents-list");

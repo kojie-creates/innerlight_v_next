@@ -474,7 +474,9 @@
 ## WQ-050 — Implement Sessions Timeline
 
 - **date:** 2026-03-26
-- **status:** open
+- **status:** closed
+- **closed_date:** 2026-04-01
+- **resolution:** End-state already satisfied. All success criteria confirmed in `server/main.py`: sessions stored as signal + resolution pairs (lines 359–364); no transcript storage (only `signal`, `resolution`, `timestamp`, `tag` fields); timeline view renders via `renderSessions` + `fetchAndRenderSessions` + `sessions-view` div; optional tag and timestamp present (`tag: None`, `timestamp: _now_iso()`); no chat history or system internals exposed. Closed without new implementation. Routed by Product Steward as already resolved.
 - **signal:** implementation
 - **primary_owner:** Engineering
 - **source:** innerlight_work_queue_tickets.md
@@ -492,7 +494,9 @@
 ## WQ-051 — Implement Persistence Layer
 
 - **date:** 2026-03-26
-- **status:** open
+- **status:** closed
+- **closed_date:** 2026-04-01
+- **resolution:** End-state already satisfied. All success criteria confirmed in `server/main.py`: agents persist via `_save_agents()` → `agents.json` (lines 151–159), sessions persist via `_save_sessions()` → `sessions.json` (lines 161–167), both loaded at startup via `_load_state()` (line 172); menu unlock states derived from persisted data at `/state` endpoint (lines 301–309); no signal candidates, evaluation scores, or internal state structures exposed or stored. Closed without new implementation. Routed by Product Steward as already resolved.
 - **signal:** implementation
 - **primary_owner:** Engineering
 - **source:** innerlight_work_queue_tickets.md
@@ -506,6 +510,61 @@
 - **constraints:**
   - Do not persist signal candidates or evaluation scores
   - Do not expose internal state structures
+
+## WQ-054 — Implement Multi-Tenant Isolation Layer
+
+- **date:** 2026-04-01
+- **status:** closed
+- **closed_date:** 2026-04-01
+- **resolution:** Implemented in `server/main.py`. `_AGENTS`, `_SESSIONS`, and `_prior_signal` globals replaced with `_TENANT_AGENTS`, `_TENANT_SESSIONS`, and `_TENANT_PRIOR_SIGNAL` keyed by user_id. Added `_user_agents()`, `_user_sessions()`, and `_safe_user_id()` helpers. Persistence namespaced to `agents_{user_id}.json` / `sessions_{user_id}.json`. All five endpoints (`/agents`, `PATCH /agents/{id}`, `DELETE /agents/{id}`, `/sessions`, `/state`, `/chat`) accept `X-User-Id` header (default: `"default"`). QA passed. Truth-cleared.
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **source:** product_decision
+- **goal:**
+  - Add user/tenant isolation for runtime state, agents, sessions, and persisted UI-facing data so the product surface can safely support more than one user
+- **success_criteria:**
+  - Agents are stored per user/tenant, not in a single global store
+  - Sessions are stored per user/tenant, not in a single global store
+  - `_prior_signal` is tracked per user/session, not as a global runtime variable
+  - Persistence files or storage keys are namespaced by user/tenant
+  - Runtime request handling can accept and carry user context
+  - No cross-user leakage of agents, sessions, signal history, or minimal chat state
+- **constraints:**
+  - Do not expose signal candidates, internal pipeline state, or runtime mechanics
+  - Do not redesign SignalEngine or ConversationMediator logic
+  - Do not migrate runtime out of Python/FastAPI
+  - Preserve current runtime authority boundaries
+  - Keep implementation compatible with existing staged/delivered profile structure
+- **notes:**
+  - Current system is single-tenant; `_AGENTS`, `_SESSIONS`, and `_prior_signal` are all global
+  - WQ-055 (UI Shell Stack) should not ship for multi-user production usage until this is complete
+  - This ticket is a prerequisite for production-safe execution of sessions and persistence features
+
+## WQ-055 — Implement UI Shell Stack
+
+- **date:** 2026-04-01
+- **status:** closed
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **source:** product_decision
+- **goal:**
+  - Build the InnerLight product shell using a frontend stack that cleanly layers over the existing FastAPI runtime
+- **success_criteria:**
+  - Frontend stack is Vite + React Router + Tailwind + shadcn/ui
+  - Routes exist for `/`, `/chat`, `/agents`, and `/sessions`
+  - Frontend operates as a thin client over existing FastAPI/runtime endpoints
+  - No backend/runtime logic is duplicated in the frontend layer
+  - Local dev proxy to FastAPI is configured
+- **constraints:**
+  - Keep FastAPI runtime as the backend
+  - Do not introduce Next.js SSR or API route layer
+  - Do not migrate runtime logic out of Python
+  - Do not expose signal internals, archetype labels, or runtime mechanics in the UI
+  - Keep routing/page responsibility in frontend only
+  - Preserve current runtime authority boundaries
+- **notes:**
+  - WQ-054 (Multi-Tenant Isolation Layer) is a prerequisite for production-safe execution of this ticket
+  - WQ-055 establishes the correct frontend shell for WQ-048, WQ-050, and WQ-051 follow-through
 
 ## WQ-025 — Multi-provider stabilization baseline
 
