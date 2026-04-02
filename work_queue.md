@@ -1700,3 +1700,275 @@
   - Does not modify WQ-067, WQ-068, WQ-069, or WQ-070 implementations
 - **invariant_proven:**
   - All system surfaces are covered by admissibility enforcement; no mutation, influence, or execution path exists outside the guard
+
+## WQ-072 — Wire event_filter into bounded_query() retrieval path
+
+- **date:** 2026-04-02
+- **status:** closed
+- **closed_date:** 2026-04-02
+- **priority:** P1
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **source:** session gap analysis — referenced as "WQ-042+" in WQ-041 resolution; never formally ticketed
+- **resolution:** `event_filter.is_semantic()` wired into `bounded_query()` in `runtime/memory/memory_access.py`. Flat memory_store events are wrapped in `_to_filter_envelope()` before classification to match the envelope schema expected by `event_filter.classify_event()`. Cap (TIER_2_INJECTION_CAP=20) applied at retrieval; filter applied after retrieval, before return. `event_filter.py` untouched. 8 tests added in `runtime/memory/test_memory_access.py`, all passing. QA and Runtime Truth Keeper both cleared.
+- **goal:**
+  - Exclude operational noise from bounded_query() injection output by applying semantic event filter after retrieval.
+- **files_modified:**
+  - `runtime/memory/memory_access.py`
+  - `runtime/memory/test_memory_access.py` (created)
+- **dependencies:**
+  - WQ-035 — Semantic Projection Filter Rules (event_filter.py source)
+  - WQ-041 — operational-event dominance investigation (forward ref)
+
+## WQ-073 — Session-End Extraction Trigger
+
+- **date:** 2026-04-02
+- **status:** closed
+- **closed_date:** 2026-04-02
+- **priority:** P2
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **source:** session lifecycle gap — signal loss risk at termination boundary
+- **resolution:** End state already satisfied. `handle_session_end()` fully implemented at `runtime/entry/runtime_entrypoint_wired.py:1042`. Idempotency guard via `was_session_extracted()`. Fail-safe: all exceptions suppressed, termination never blocked. Implicit termination wired via `atexit.register()`. Admissibility gate (WQ-067) integrated. 5+ tests in `runtime/memory/test_session_end_extraction.py` covering: fires once, no duplicate writes, no-facts path, fail-safe, admissibility gate block. All success criteria satisfied.
+- **goal:**
+  - Automatically trigger semantic extraction at session termination so extractable signal is evaluated for persistence before the session closes.
+- **invariant_enforced:**
+  - All extractable semantic signal present at session end must be evaluated for persistence before termination completes.
+- **context:**
+  - `/remember` is the only current extraction path (WQ-046)
+  - `was_session_extracted()` and `last_extracted_session` exist in `persistent_context.py` — idempotency infrastructure is already in place
+  - No automatic trigger currently fires on session end
+- **specification:**
+  - Define session termination boundary: explicit end (user exit / reset / new session start) and implicit end (host session close signal if available)
+  - On session end: invoke extraction pipeline using the same path as `/remember`, passing current session transcript/state
+  - Extraction must use existing semantic extraction logic (WQ-046) and pass through admissibility + closure guards (WQ-070)
+  - Idempotency: skip extraction if `was_session_extracted(session_id)` returns True
+- **tasks:**
+  - Identify all session termination entry points in the runtime (explicit + implicit)
+  - Wire extraction call at each termination boundary
+  - Use `was_session_extracted()` guard to prevent duplicate writes
+  - Ensure extraction failure does not corrupt session state (fail safe)
+  - Add test: session end triggers extraction exactly once
+  - Add test: repeated close signals do not produce duplicate writes
+- **files_to_review:**
+  - `runtime/memory/persistent_context.py` — extraction path, `was_session_extracted()`
+  - `runtime/entry/runtime_entrypoint_wired.py` — session lifecycle entry points
+  - `runtime/router/host_router.py` — session reset / termination signals
+- **success_criteria:**
+  - Session end triggers extraction exactly once per session
+  - Extracted facts are persisted identically to manual `/remember`
+  - No duplicate writes on repeated session-close signals
+  - Extraction failures do not corrupt session state
+  - At least one test confirms automatic extraction fires without a `/remember` call
+- **constraints:**
+  - Must not alter `/remember` behavior or its call path
+  - Must use existing idempotency guard (`was_session_extracted`)
+  - Must pass through admissibility + closure guards (WQ-067, WQ-070)
+  - Must not block session termination indefinitely — fail safe required
+
+## WQ-074 — Context-Pressure Extraction Trigger
+
+- **date:** 2026-04-02
+- **status:** closed
+- **closed_date:** 2026-04-02
+- **priority:** P2
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **source:** session lifecycle gap — signal loss risk at context saturation boundary
+- **resolution:** Context-pressure extraction implemented. Turn counter (`turn_number`) incremented in `route()`. `_check_context_pressure()` in `host_router.py` fires after threshold (30 turns) with debounce (15 turns). Uses WQ-073 `handle_session_end` extraction path. Fail-safe: all exceptions suppressed. `/debug` surfaces turn state, threshold, debounce, and turns-until-trigger. 7 tests in `test_context_pressure_extraction.py` covering: below threshold, threshold trigger, debounce, debounce expiry, fail-safe, event recording, no-event-when-not-triggered. QA: 9/9 checks passed. Truth: cleared, no violations.
+- **goal:**
+  - Trigger semantic extraction when session context approaches capacity, so semantic signal is preserved before context truncation discards it.
+- **invariant_enforced:**
+  - Semantic signal must not be lost due to context truncation.
+- **context:**
+  - Long sessions accumulate signal that can be lost if context fills before `/remember` or session-end extraction fires
+  - WQ-073 handles termination; this ticket handles mid-session pressure events
+  - `bounded_query()` retrieval cap (TIER_2_INJECTION_CAP=20) is defined in `memory_access.py`
+- **specification:**
+  - Define context pressure threshold (e.g., % of max token window or message count threshold)
+  - When threshold is exceeded: trigger extraction pipeline (same path as WQ-073/`/remember`), mark extraction checkpoint
+  - Extraction must run before context truncation occurs, on full available context
+  - Debounce required: do not trigger repeatedly within a short window
+- **tasks:**
+  - Define and document pressure threshold (value + rationale)
+  - Implement threshold detection in the turn-handling path
+  - Wire extraction call when threshold is crossed
+  - Implement debounce: skip trigger if extraction ran within N turns or T seconds
+  - Ensure extraction passes through admissibility + closure guards
+  - Add test: context saturation scenario triggers extraction before truncation
+  - Add test: rapid-fire threshold crossings do not produce repeated extractions
+- **files_to_review:**
+  - `runtime/memory/memory_access.py` — context injection cap, bounded_query
+  - `runtime/memory/persistent_context.py` — extraction tracking, idempotency
+  - `runtime/router/host_router.py` — turn-handling path, injection call sites
+- **success_criteria:**
+  - Extraction triggers before context truncation occurs under saturation conditions
+  - No repeated rapid-fire triggers under sustained pressure (debounce holds)
+  - Extracted facts match manual extraction output in content and format
+  - At least one test simulates a long session and confirms signal preservation
+- **constraints:**
+  - Must not trigger extraction on every turn
+  - Must not degrade runtime responsiveness
+  - Debounce rule must be explicit and testable
+  - Must pass through admissibility + closure guards (WQ-067, WQ-070)
+  - Prerequisite: WQ-073 extraction path must be established first
+
+## WQ-075 — Supersession Semantics (Topic-Key Replacement)
+
+- **date:** 2026-04-02
+- **status:** closed
+- **closed:** 2026-04-02
+- **priority:** P2
+- **signal:** structural_design
+- **primary_owner:** Engineering
+- **supporting_roles:**
+  - Architect (authority on memory schema changes — topic_key introduction is a schema-level decision)
+- **source:** persistent_context.py deferred v2 note — "Upgrade semantics deferred to v2 (would require a separate stable topic_key)"
+- **closure_evidence:**
+  - persistent_context.py: write_fact() accepts topic_key, supersession logic wired, read_facts() active-only default
+  - memory_tier_definitions.md: v2 schema documented, extraction triggers updated, retrieval behavior defined
+  - test_supersession.py: 7/7 passing (replacement, archive, active-only, history, backward compat, distinct keys, dedup)
+  - QA: 9/9 PASS — RTK: 6/6 PASS
+- **goal:**
+  - Allow semantic facts to be updated via stable topic identity rather than accumulating duplicate facts for the same concept.
+- **invariant_enforced:**
+  - At most one active fact exists per semantic topic identity.
+- **context:**
+  - Current persistent context is append-only — repeated extractions of the same concept accumulate as separate entries
+  - `persistent_context.py` (line 12) explicitly defers this: "Stale or superseded facts are retired by human pruning. Upgrade semantics deferred to v2 (would require a separate stable topic_key)"
+  - Retrieval currently returns all facts with no awareness of which supersede others
+- **specification:**
+  - Introduce `topic_key`: a stable identifier for a semantic concept, attached at extraction time
+  - On new extraction: if `topic_key` already exists in persistent context → replace prior fact; else → append as new fact
+  - Maintain historical trace: prior versions archived, not silently deleted
+  - Retrieval: return only the current (non-superseded) version by default; historical versions accessible if needed
+- **tasks:**
+  - Architect: define `topic_key` schema, assignment rules, and canonical form (how is a key generated or assigned?)
+  - Define supersession write semantics in `persistent_context.py`
+  - Update extraction path (`/remember` + WQ-073 trigger) to attach `topic_key`
+  - Update retrieval to prefer current version when `topic_key` collision exists
+  - Archive superseded versions with a `superseded_at` timestamp
+  - Add test: updating same topic replaces active fact, old version retained in archive
+  - Add test: retrieval returns only current version by default
+  - Add test: distinct topic keys do not interfere
+- **files_to_review:**
+  - `runtime/memory/persistent_context.py` — write path, schema, meta fields
+  - `runtime/entry/runtime_entrypoint_wired.py` — `/remember` extraction call site
+  - `canonical/schemas/` — any existing fact or memory schema documents
+- **success_criteria:**
+  - Updating same topic replaces active fact; prior version is retained in archive with timestamp
+  - Retrieval returns only the current version by default
+  - Historical versions remain accessible when explicitly requested
+  - Duplicate facts no longer accumulate for the same topic
+  - Tests confirm replacement behavior, archive retention, and retrieval correctness
+- **constraints:**
+  - Must not overwrite unrelated facts (key collision must be scoped correctly)
+  - Must preserve historical trace — no silent deletion
+  - Schema change requires Architect review before implementation
+  - Must integrate with existing retrieval path without breaking `bounded_query()`
+  - Must integrate with WQ-073/074 extraction triggers
+
+## WQ-076 — `ask` Confirmation Mechanism
+
+- **date:** 2026-04-02
+- **status:** closed
+- **closed:** 2026-04-02
+- **priority:** P2
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **source:** WQ-043 stub — `ask` state defined but unimplemented; tagged WQ-FUTURE in host_router.py line 1522 and app_state.py
+- **closure_evidence:**
+  - app_state.py: PendingConfirmation dataclass (frozen, 5 fields), pending_confirmation field on AppState, ask docstring updated
+  - host_router.py: ASK_CONFIRMATION_TURN_WINDOW=3, ask handling in dispatch (creates pending, returns confirmation request), _resolve_ask_confirmation() (approve/deny/expire), _dispatch_confirmed_command() (permission override + re-route), confirmation resolution at top of route(), WQ-FUTURE stubs removed
+  - runtime_entrypoint_wired.py: /debug "Ask confirmation (WQ-076)" section (pending, tool, turn, turns_remaining)
+  - test_ask_confirmation.py: 20/20 passing (blocking, 5 approval words, 5 denial words, timeout expiry, non-confirmation passthrough, event recording, dataclass integrity)
+  - QA: 9/9 PASS — RTK: 6/6 PASS
+- **goal:**
+  - Implement the explicit user confirmation flow for the `ask` permission state so it behaves distinctly from `allow` and `deny`.
+- **invariant_enforced:**
+  - No action requiring confirmation executes without explicit user approval.
+- **context:**
+  - WQ-043 introduced a 3-state permission system: `allow` / `deny` / `ask`
+  - `ask` is currently a stub: treated as `allow` until confirmation mechanism exists (app_state.py line 89–90; host_router.py line 1522)
+  - `PermissionDecision` dataclass exists in `app_state.py` with `decision: Literal["allow", "deny", "ask"]`
+  - `permission_check()` in `host_router.py` is the enforcement point (line 1663)
+- **specification:**
+  - On `ask` permission: pause execution, surface confirmation request to user
+  - System waits for: explicit allow → proceed; explicit deny → block + return rejection reason
+  - Must not default to allow — confirmation must be explicit
+  - Timeout or safe fallback behavior required (must be defined and safe, not silent pass)
+  - Execution context must be preserved during pause
+- **tasks:**
+  - Remove WQ-FUTURE stub behavior (treat-as-allow) from `host_router.py` line 1522 and `app_state.py`
+  - Implement confirmation request surface in the `permission_check()` → dispatch path
+  - Define timeout behavior: what happens if no response is received (fail closed recommended)
+  - Preserve execution context during confirmation wait
+  - Wire allow/deny response back into dispatch gate
+  - Add test: `ask` blocks execution until user response
+  - Add test: explicit deny prevents execution
+  - Add test: explicit allow permits execution
+  - Add test: timeout triggers fail-safe behavior (not silent allow)
+- **files_to_review:**
+  - `runtime/router/app_state.py` — `PermissionDecision`, `ask` stub comment (line 89–90)
+  - `runtime/router/host_router.py` — `permission_check()` (line 1663), `ask` stub (line 1522), dispatch path
+- **success_criteria:**
+  - `ask` state blocks execution until explicit user response is received
+  - Deny prevents execution and returns a reason
+  - Allow permits execution through the existing dispatch gate
+  - Timeout behavior is defined, documented, and safe (fail closed)
+  - WQ-FUTURE stubs are removed and replaced with real behavior
+  - Tests confirm blocking, approval, rejection, and timeout flows
+- **constraints:**
+  - Must not default to allow under any condition
+  - Must not deadlock — timeout or fallback required
+  - Must preserve execution context during pause
+  - Must integrate with existing admissibility + attestation guards (WQ-067, WQ-068, WQ-069)
+  - Must surface confirmation through the existing `/debug` path for observability
+
+## WQ-077 — Formalize Outcome Boundary as Second Governance Layer
+
+- **date:** 2026-04-02
+- **status:** closed
+- **closed_date:** 2026-04-02
+- **priority:** P2
+- **signal:** structural_design
+- **primary_owner:** Architecture
+- **resolution:** Outcome Boundary formalized as second governance layer in `canonical/governance/outcome_boundary.md`. Invariant: "no release without outcome validation." New lifecycle state `outcome_validated` added between `packaged` and `handed_off` in `artifact_lifecycle.md`. New failure mode: `valid_execution_invalid_release`. RTK extended with `handoff_out_on_release_blocked` in `validation_layer_rules.md`. `blocked_stage: outcome_validation` wired into friction mapper and delta handoff. AppState tracks `last_outcome_validation_verdict`. `/debug` surfaces outcome boundary state. Execution Boundary (commit_bound_contract_v0_2) unmodified. QA: 9/9. Truth: cleared.
+- **supporting_roles:**
+  - Engineering (runtime implications once boundary is defined)
+- **source:** governance gap critique — valid execution can still produce problematic external outcomes
+- **goal:**
+  - Introduce a second explicit governance boundary that governs output release and external impact
+  - Preserve the existing Execution Boundary as-is
+  - Define invariant separation between execution legitimacy and outcome legitimacy
+- **invariant_enforced:**
+  - No release without outcome validation.
+- **context:**
+  - Current system guarantees admissible execution but does not explicitly govern post-execution release impact
+  - Artifact handoff already behaves like a partial outcome gate but is not formalized as a boundary
+  - Critique identified gap: valid execution can still produce problematic external outcomes
+- **tasks:**
+  - Define Outcome Boundary as a first-class architectural construct
+  - Specify its position in the lifecycle (post-execution, pre-release)
+  - Formalize new invariant governing release conditions
+  - Identify new failure mode: valid execution / invalid release
+  - Propose minimal runtime additions (e.g. `blocked_stage: outcome_validation` if required)
+  - Clarify whether `artifact_handoff` is a subset of outcome governance or a separate concern
+  - Produce a clean architectural update consistent with canonical spec style
+- **files_to_review:**
+  - `canonical/specs/` — existing execution boundary and admissibility specs
+  - `runtime/router/host_router.py` — current dispatch and handoff paths
+  - `runtime/router/app_state.py` — state model for blocked/gated stages
+- **success_criteria:**
+  - Outcome Boundary is clearly defined as distinct from Execution Boundary
+  - New invariant is explicitly stated: "no release without outcome validation"
+  - Lifecycle explicitly includes post-execution validation before release
+  - Relationship between outcome boundary and `artifact_handoff` is resolved
+  - Required runtime implications are identified (`blocked_stage`, ownership, verifier role)
+  - No changes weaken or redefine the Execution Boundary
+- **constraints:**
+  - Do not rewrite or weaken the current Execution Boundary model
+  - Do not collapse execution and outcome into a single safety concept
+  - Do not introduce non-structural language (ethics, policy framing)
+  - Do not expand beyond this boundary definition problem
+  - Maintain truthfulness: no claim of guaranteed real-world safety

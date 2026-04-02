@@ -33,7 +33,12 @@ from .hook_dispatcher import fire_pre_model_hook, fire_post_turn_hook
 from ..memory.memory_store import count as _mem_count
 from ..memory.memory_access import bounded_query as _mem_bounded_query
 from ..memory.memory_retrieval import query as _mem_query
-from ..memory.persistent_context import write_fact as _pc_write_fact, get_metadata as _pc_get_metadata
+from ..memory.persistent_context import (
+    write_fact as _pc_write_fact,
+    get_metadata as _pc_get_metadata,
+    was_session_extracted as _pc_was_session_extracted,
+    mark_session_extracted as _pc_mark_session_extracted,
+)
 
 @dataclass
 class TurnResult:
@@ -529,6 +534,11 @@ def _render_debug() -> str:
         f"- decision: {router.app_state.last_permission_decision.decision if router.app_state.last_permission_decision else 'none'}\n"
         f"- reason: {router.app_state.last_permission_decision.reason if router.app_state.last_permission_decision else 'none'}\n"
         f"- tool_name: {router.app_state.last_permission_decision.tool_name if router.app_state.last_permission_decision else 'none'}\n\n"
+        "Ask confirmation (WQ-076)\n"
+        f"- pending: {'yes' if router.app_state.pending_confirmation else 'no'}\n"
+        f"- tool: {router.app_state.pending_confirmation.tool_name if router.app_state.pending_confirmation else 'none'}\n"
+        f"- requested_at_turn: {router.app_state.pending_confirmation.requested_at_turn if router.app_state.pending_confirmation else 'none'}\n"
+        f"- turns_remaining: {max(0, router.ASK_CONFIRMATION_TURN_WINDOW - (router.app_state.turn_number - router.app_state.pending_confirmation.requested_at_turn)) if router.app_state.pending_confirmation else 'n/a'}\n\n"
         "Skill dispatch gate\n"
         f"- active_skill: {router.app_state.active_skill.name if router.app_state.active_skill else 'none'}\n"
         f"- tools_restricted: {str(router.app_state.active_skill.tools_restricted).lower() if router.app_state.active_skill else 'false'}\n"
@@ -547,6 +557,15 @@ def _render_debug() -> str:
         + "Admissibility gate\n"
         + f"- admissible: {str(router.app_state.last_admissibility_result.admissible).lower() if router.app_state.last_admissibility_result else 'none'}\n"
         + f"- reason: {router.app_state.last_admissibility_result.reason if router.app_state.last_admissibility_result else 'none'}\n\n"
+        + "Context pressure (WQ-074)\n"
+        + f"- turn_number: {router.app_state.turn_number}\n"
+        + f"- last_extraction_turn: {router.app_state.last_extraction_turn}\n"
+        + f"- threshold: {router.CONTEXT_PRESSURE_TURN_THRESHOLD}\n"
+        + f"- debounce: {router.CONTEXT_PRESSURE_DEBOUNCE}\n"
+        + f"- turns_until_trigger: {max(0, router.CONTEXT_PRESSURE_TURN_THRESHOLD - router.app_state.turn_number) if router.app_state.turn_number < router.CONTEXT_PRESSURE_TURN_THRESHOLD else max(0, router.CONTEXT_PRESSURE_DEBOUNCE - (router.app_state.turn_number - router.app_state.last_extraction_turn))}\n\n"
+        + "Outcome boundary (WQ-077)\n"
+        + f"- last_verdict: {router.app_state.last_outcome_validation_verdict or 'none'}\n"
+        + f"- last_reason: {router.app_state.last_outcome_validation_reason or 'none'}\n\n"
     )
 
 
@@ -1034,6 +1053,69 @@ def _render_remember(args_text: str) -> str:
         )
 
 
+def handle_session_end(
+    facts: list[str] | None = None,
+    *,
+    session_id: str | None = None,
+) -> dict:
+    """Trigger semantic extraction at session termination (WQ-073).
+
+    Evaluates and persists provided semantic facts before the session closes.
+    Uses the same write path as /remember (_pc_write_fact). Idempotent via
+    was_session_extracted() guard. Marks the session as evaluated even when no
+    facts are written, preventing re-triggering on repeated close signals.
+
+    Fail safe: all exceptions are suppressed. Session termination is never
+    blocked by extraction failure.
+
+    Args:
+        facts:      Optional list of fact strings to persist. When None or empty,
+                    no facts are written but the session is still marked as evaluated.
+        session_id: Session ID override for testing. Defaults to
+                    router.app_state.runtime_run_id.
+
+    Returns:
+        dict with keys: session_id (str), skipped (bool), written (int), failed (int).
+        On unexpected failure: adds key error="fail_safe".
+    """
+    try:
+        # WQ-067 — Pre-routing admissibility gate at lifecycle boundary.
+        # evaluate_pre_routing() is context-free: it checks command_mode_active only.
+        # If a command is currently executing, extraction is inadmissible — skip.
+        # evaluate_commit_boundary() is NOT called here: it requires turn-context
+        # inputs (turn_class, resolved_provider, signal_ctx) that do not exist at
+        # session-end. WQ-070 closure guard is NOT called here: it governs app_state
+        # mutations, not Tier 4 persistent storage writes. (Architect ruling.)
+        _gate_verdict = router._admissibility_gate.evaluate_pre_routing(router.app_state)
+        if not _gate_verdict.admissible:
+            sid = session_id if session_id is not None else router.app_state.runtime_run_id
+            return {"session_id": sid, "skipped": True, "written": 0, "failed": 0, "reason": "admissibility_gate_blocked"}
+
+        sid = session_id if session_id is not None else router.app_state.runtime_run_id
+        if _pc_was_session_extracted(sid):
+            return {"session_id": sid, "skipped": True, "written": 0, "failed": 0}
+
+        written = 0
+        failed = 0
+        if facts:
+            for fact_text in facts:
+                try:
+                    ok = _pc_write_fact(fact_text, source_session=sid)
+                    if ok:
+                        written += 1
+                except Exception:
+                    failed += 1
+
+        # Mark session as evaluated even when no facts were written so repeated
+        # close signals cannot trigger duplicate extraction attempts.
+        _pc_mark_session_extracted(sid)
+
+        return {"session_id": sid, "skipped": False, "written": written, "failed": failed}
+    except Exception:
+        # Fail safe: never block session termination on extraction failure.
+        return {"session_id": "", "skipped": False, "written": 0, "failed": 0, "error": "fail_safe"}
+
+
 def command_model_executor(ctx: CommandContext) -> str:
     if ctx.command_name == "/help":
         return _render_help()
@@ -1088,6 +1170,14 @@ router = HostRouter(
     conversation_handler=normal_prompt_assembly,
     profile_resolver=profile_resolver,
 )
+
+# WQ-073 — Register session-end extraction as a process-exit handler.
+# Handles the implicit termination boundary (process close / host shutdown).
+# Explicit termination boundaries (user exit, session reset) call handle_session_end()
+# directly. No facts are provided at atexit; the handler marks the session as
+# evaluated so post-mortem re-runs do not trigger duplicate extraction.
+import atexit as _atexit
+_atexit.register(handle_session_end)
 
 
 def _looks_like_standalone_command(line: str) -> bool:

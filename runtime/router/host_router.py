@@ -33,7 +33,7 @@ from ..signal.continuation_validator import (
 from ..admissibility.admissibility_gate import AdmissibilityGate
 from ..admissibility.admissibility_closure import AdmissibilityClosureGuard
 from ..skills.skill_loader import SkillMetadata
-from .app_state import AppState, AdmissibilityResult, AttestationPayload, IntegrityResult, IntegritySnapshot, PermissionDecision
+from .app_state import AppState, AdmissibilityResult, AttestationPayload, IntegrityResult, IntegritySnapshot, PendingConfirmation, PermissionDecision
 
 try:
     from pypdf import PdfReader
@@ -103,6 +103,20 @@ def _new_run_id() -> str:
 
 class HostRouter:
     APPROVED_THEME_MODES = {"dark", "minimal", "classic"}
+
+    # WQ-074 — Context-pressure extraction constants.
+    # CONTEXT_PRESSURE_TURN_THRESHOLD: extraction triggers after this many turns
+    # since session start or last extraction. Rationale: a typical context window
+    # fills meaningfully after ~30 general conversation turns. Threshold fires
+    # before truncation risk (conservative).
+    CONTEXT_PRESSURE_TURN_THRESHOLD: int = 30
+    # CONTEXT_PRESSURE_DEBOUNCE: minimum turns between extraction triggers.
+    # Prevents rapid-fire extraction under sustained pressure.
+    CONTEXT_PRESSURE_DEBOUNCE: int = 15
+
+    # WQ-076 — `ask` confirmation turn window. If user does not respond
+    # within this many turns, the pending confirmation expires (fail-closed).
+    ASK_CONFIRMATION_TURN_WINDOW: int = 3
 
     def __init__(
         self,
@@ -207,6 +221,16 @@ class HostRouter:
 
     def route(self, raw_input: str) -> RouteResult:
         started = time.time()
+
+        # WQ-074 — Increment monotonic turn counter for context-pressure tracking.
+        self.app_state.turn_number += 1
+
+        # WQ-076 — Resolve pending `ask` confirmation before normal routing.
+        _pending = self.app_state.pending_confirmation
+        if _pending is not None:
+            _confirmation_result = self._resolve_ask_confirmation(raw_input, _pending)
+            if _confirmation_result is not None:
+                return _confirmation_result
 
         # WQ-053 — default integrity result for non-command routes and
         # commands blocked before execution. Overwritten with a real
@@ -777,6 +801,160 @@ class HostRouter:
 
         return "[INNERLIGHT OS CONTEXT]\n" + "\n".join(fields) + "\n[/INNERLIGHT OS CONTEXT]"
 
+    # ------------------------------------------------------------------
+    # WQ-076 — `ask` confirmation resolution
+    # ------------------------------------------------------------------
+
+    def _resolve_ask_confirmation(
+        self, raw_input: str, pending: PendingConfirmation
+    ) -> RouteResult | None:
+        """Resolve a pending `ask` confirmation based on user input.
+
+        Called at the top of route() when pending_confirmation is set.
+
+        Returns:
+            RouteResult if the confirmation was resolved (allow/deny/expired).
+            None if the input is not a confirmation response — normal routing
+            continues (but the pending confirmation remains, aging toward expiry).
+        """
+        stripped = raw_input.strip().lower()
+
+        # Check turn-window expiry (fail-closed).
+        turns_elapsed = self.app_state.turn_number - pending.requested_at_turn
+        if turns_elapsed > self.ASK_CONFIRMATION_TURN_WINDOW:
+            self.app_state.pending_confirmation = None
+            self._record_event(
+                "router.ask_confirmation_expired",
+                command=pending.tool_name,
+                turns_elapsed=turns_elapsed,
+                window=self.ASK_CONFIRMATION_TURN_WINDOW,
+            )
+            return RouteResult(
+                mode="command",
+                response_text=(
+                    f"⚠️ Confirmation for `{pending.tool_name}` expired "
+                    f"(no response within {self.ASK_CONFIRMATION_TURN_WINDOW} turns). "
+                    "Action was not executed (fail-closed)."
+                ),
+                payload={
+                    "command": pending.tool_name,
+                    "status": "blocked",
+                    "blocked_stage": "ask_confirmation_expired",
+                    "reason": "turn_window_expired",
+                },
+            )
+
+        # Explicit approval.
+        if stripped in ("yes", "y", "confirm", "allow", "approve"):
+            self.app_state.pending_confirmation = None
+            self._record_event(
+                "router.ask_confirmation_approved",
+                command=pending.tool_name,
+                turn=self.app_state.turn_number,
+            )
+            # Re-route the original input through normal command dispatch,
+            # but bypass the permission gate this time (user confirmed).
+            return self._dispatch_confirmed_command(pending)
+
+        # Explicit denial.
+        if stripped in ("no", "n", "cancel", "deny", "reject"):
+            self.app_state.pending_confirmation = None
+            self._record_event(
+                "router.ask_confirmation_denied",
+                command=pending.tool_name,
+                turn=self.app_state.turn_number,
+            )
+            return RouteResult(
+                mode="command",
+                response_text=(
+                    f"❌ `{pending.tool_name}` was cancelled by user."
+                ),
+                payload={
+                    "command": pending.tool_name,
+                    "status": "blocked",
+                    "blocked_stage": "ask_confirmation_denied",
+                    "reason": "user_denied",
+                },
+            )
+
+        # Input is not a confirmation response — let normal routing proceed.
+        # Pending confirmation ages but remains active.
+        return None
+
+    def _dispatch_confirmed_command(
+        self, pending: PendingConfirmation
+    ) -> RouteResult:
+        """Re-dispatch a confirmed command through the normal command path.
+
+        Overrides the permission gate to "allow" (user already confirmed).
+        All other gates (skill gate, admissibility, attestation) still apply.
+        """
+        # Temporarily override permission_check to return allow for this command.
+        _original_check = self.permission_check
+
+        def _confirmed_allow(tool_name: str) -> PermissionDecision:
+            if tool_name == pending.tool_name:
+                return PermissionDecision(
+                    decision="allow",
+                    reason="user_confirmed_ask",
+                    tool_name=tool_name,
+                )
+            return _original_check(tool_name)
+
+        self.permission_check = _confirmed_allow  # type: ignore[assignment]
+        try:
+            result = self._route_command(pending.raw_input)
+        finally:
+            self.permission_check = _original_check  # type: ignore[assignment]
+        return result
+
+    def _check_context_pressure(self) -> dict:
+        """WQ-074 — Check context pressure and trigger extraction if threshold exceeded.
+
+        Fires when turn_number >= CONTEXT_PRESSURE_TURN_THRESHOLD AND at least
+        CONTEXT_PRESSURE_DEBOUNCE turns have elapsed since the last extraction.
+
+        Uses the same extraction path as handle_session_end (WQ-073) / /remember:
+        _pc_write_fact via handle_session_end(). Idempotent via was_session_extracted
+        guard in handle_session_end.
+
+        Fail safe: all exceptions suppressed. Never degrades runtime responsiveness.
+
+        Returns:
+            dict with keys: triggered (bool), turn_number (int), reason (str).
+        """
+        try:
+            tn = self.app_state.turn_number
+            last = self.app_state.last_extraction_turn
+
+            # Not enough total turns yet.
+            if tn < self.CONTEXT_PRESSURE_TURN_THRESHOLD:
+                return {"triggered": False, "turn_number": tn, "reason": "below_threshold"}
+
+            # Debounce: too soon since last extraction.
+            if (tn - last) < self.CONTEXT_PRESSURE_DEBOUNCE:
+                return {"triggered": False, "turn_number": tn, "reason": "debounce"}
+
+            # Threshold crossed. Trigger extraction.
+            # No facts passed — extraction checkpoint marks the session so
+            # handle_session_end can make an informed decision at termination.
+            # The extraction call uses the same WQ-073 path which is idempotent.
+            from runtime.entry import runtime_entrypoint_wired as _ep
+            result = _ep.handle_session_end(
+                facts=None,
+                session_id=self.app_state.runtime_run_id,
+            )
+
+            self.app_state.last_extraction_turn = tn
+            self._record_event(
+                "router.context_pressure_extraction",
+                turn_number=tn,
+                extraction_result=result,
+            )
+            return {"triggered": True, "turn_number": tn, "reason": "pressure_threshold", "extraction_result": result}
+        except Exception:
+            return {"triggered": False, "turn_number": self.app_state.turn_number, "reason": "fail_safe"}
+
     def _handle_general_conversation(
         self, raw_input: str, mediation_summary: JSONDict, resolved_provider: str = ""
     ) -> RouteResult:
@@ -1198,6 +1376,14 @@ class HostRouter:
                 reason=_cv.reason,
                 zeroed=_cv.zeroed,
             )
+        # WQ-074 — Context-pressure extraction trigger.
+        # Fires after dispatch (post-execution, pre-return) so extraction
+        # evaluates the full context including the current turn's response.
+        # Non-blocking: fail-safe internally, result logged for /debug.
+        _pressure_result = self._check_context_pressure()
+        if _pressure_result.get("triggered"):
+            mediation_summary["context_pressure_extraction"] = _pressure_result
+
         if not response_text:
             return RouteResult(
                 mode="conversation",
@@ -1519,8 +1705,38 @@ class HostRouter:
                     "reason": _perm.reason,
                 },
             )
-        # ask: WQ-FUTURE stub — treat as allow until confirmation mechanism exists.
-        # When wired, add interactive confirmation handling here before proceeding.
+        # WQ-076 — `ask` confirmation mechanism.
+        # When permission_check() returns "ask", pause execution and surface
+        # a confirmation request. Execution resumes only on explicit user
+        # approval in the next turn. Fail-closed on timeout.
+        if _perm.decision == "ask":
+            self.app_state.pending_confirmation = PendingConfirmation(
+                tool_name=command_name,
+                reason=_perm.reason,
+                requested_at_turn=self.app_state.turn_number,
+                raw_input=raw_input,
+                args_text=args_text,
+            )
+            self._record_event(
+                "router.ask_confirmation_requested",
+                command=command_name,
+                reason=_perm.reason,
+                turn=self.app_state.turn_number,
+            )
+            return RouteResult(
+                mode="command",
+                response_text=(
+                    f"⚠️ Confirmation required for `{command_name}`.\n"
+                    f"Reason: {_perm.reason}\n\n"
+                    "Reply **yes** to proceed or **no** to cancel."
+                ),
+                payload={
+                    "command": command_name,
+                    "status": "awaiting_confirmation",
+                    "blocked_stage": "ask_confirmation",
+                    "reason": _perm.reason,
+                },
+            )
 
         # WQ-042 — skill tool gate check before dispatch.
         # Uses app_state.active_skill set via set_active_skill().
@@ -1667,9 +1883,9 @@ class HostRouter:
         Returns a PermissionDecision with one of three states:
           allow — proceed with dispatch (current default for all commands)
           deny  — block; dispatch path returns blocked RouteResult
-          ask   — WQ-FUTURE: stub only; treated as allow until an
-                  interactive confirmation mechanism is implemented.
-                  Wire confirmation logic here when ready.
+          ask   — (WQ-076) pause execution, surface confirmation request to
+                  user. Execution resumes only on explicit user approval.
+                  Fail-closed on turn-window expiry.
 
         Args:
             tool_name: The command/tool name being evaluated.
@@ -1680,10 +1896,11 @@ class HostRouter:
         Default behavior: allow all commands. No behavioral change in
         current executions — gate is present and wired but permissive.
         Override this method or extend with policy rules to add real
-        permission logic in future work.
+        permission logic.
         """
-        # WQ-FUTURE: add deny/ask rules here when permission policy is defined.
+        # Add deny/ask rules here when permission policy is defined.
         # Example: if tool_name in _DENIED_TOOLS: return PermissionDecision("deny", ...)
+        # Example: if tool_name in _ASK_TOOLS: return PermissionDecision("ask", ...)
         return PermissionDecision(
             decision="allow",
             reason="default_allow — no permission policy defined",

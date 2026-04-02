@@ -172,21 +172,25 @@ markdown with YAML-frontmatter blocks — one fact per block.
 
 ### Persistence behavior
 
-Append-only (v1). Facts are never automatically replaced or upgraded.
-A fact with changed content is a new fact (new hash → new fact_id).
-Stale or superseded facts are retired by human pruning (block deletion).
+Supersession-aware (v2 — WQ-075). When a fact is written with a `topic_key`
+that matches an existing active fact, the prior fact is marked superseded
+(`status: superseded`, `superseded_at` timestamped) and the new fact is
+appended with a `supersedes` pointer. Facts written with `topic_key=null`
+follow the v1 append-only path unchanged. Superseded facts remain in the
+file — no deletion, full history preserved.
 
 Write semantics:
 - `fact_id` = sha256 of normalized fact text (trim, lowercase, collapse spaces)
 - Dedup by `fact_id` — duplicate fact_ids are silently skipped
 - `last_extracted_session` tracked in `persistent_context_meta.json` to
   prevent double-extraction of the same session
+- Supersession: `topic_key` → find active fact with same key → mark superseded → append new with `supersedes` pointer
 
 ### Extraction trigger
 
-Explicit `/remember` command only (v1). Session-end and context-pressure
-triggers are deferred to v2. `/remember` is a deliberate command-surface
-addition registered in the canonical command registry (WQ-046).
+Explicit `/remember` command, session-end extraction (WQ-073), and
+context-pressure extraction (WQ-074). `/remember` is a deliberate
+command-surface addition registered in the canonical command registry (WQ-046).
 
 ### Visibility
 
@@ -212,18 +216,31 @@ turns — same restriction as Tier 2.
 - `/debug`: `persistent_facts: N` and `last_extraction: <ISO | none>` — metadata only,
   no content dump.
 
-### Write target format
+### Write target format (v2 — WQ-075)
 
 ```yaml
 ---
 fact_id: <sha256 of normalized fact text>
+topic_key: <string | null>
 extracted_at: <ISO 8601>
 source_session: <session_id>
+supersedes: <prior_fact_id | null>
+status: active | superseded
+superseded_at: <ISO 8601 | null>
 ---
 <human-readable fact>
 ```
 
-File is human-editable. Pruning is done by deleting blocks. Diffs cleanly.
+v1 blocks (without `topic_key`/`status`/`supersedes`/`superseded_at`) are
+parsed with defaults: `topic_key=null`, `status=active`, `supersedes=null`,
+`superseded_at=null`. File is human-editable. Pruning is done by deleting
+blocks. Diffs cleanly.
+
+### Retrieval behavior (v2 — WQ-075)
+
+`read_facts()` returns only active facts by default. Superseded facts are
+excluded from session-start injection but preserved in the file for history.
+`include_superseded=True` parameter available for /debug or inspection use.
 
 ### Constraints
 
@@ -231,8 +248,7 @@ File is human-editable. Pruning is done by deleting blocks. Diffs cleanly.
   and `persistent_context_meta.json`. No other module reads or writes these files.
 - Do not merge Tier 4 injection with the Tier 2 `[INNERLIGHT MEMORY CONTEXT]` block.
 - Do not increase the injection cap (10 facts) without a deliberate governance decision.
-- Upgrade/supersession semantics are deferred to v2 and would require a separate
-  stable `topic_key` field not present in v1.
+- Superseded facts are never deleted — full provenance chain preserved.
 
 ---
 
