@@ -1622,7 +1622,9 @@
 ## WQ-070 — System-Wide Admissibility Closure Enforcement
 
 - **date:** 2026-04-02
-- **status:** open
+- **status:** closed
+- **closed_date:** 2026-04-02
+- **resolution:** End state already satisfied at scheduler intake. AdmissibilityClosureGuard implemented in runtime/admissibility/admissibility_closure.py covering all 4 closure properties: (1) validate_state_transition — blocks forward-affecting mutations in inadmissible context; (2) neutralize_influence_on_block — zeros stale dispatch_cleared and pending_attestation tokens on gate block; (3) validate_temporal_composition — detects unconsumed tokens at multi-step flow boundaries; (4) validate_post_execution — confirms dispatch_cleared and pending_attestation consumed after _dispatch() returns. All 4 properties covered by explicit tests in test_admissibility_closure.py. Guard integrated in host_router.py at 14 call sites. Closed by Product Steward as already resolved — no implementation required.
 - **signal:** implementation
 - **primary_owner:** Engineering
 - **supporting_roles:**
@@ -1655,3 +1657,46 @@
 - **invariant_enforced:**
   - The system is closed under admissibility — no operation can produce, propagate, or be influenced by an inadmissible state
 
+
+## WQ-071 — Admissibility Enforcement Coverage Proof
+
+- **date:** 2026-04-02
+- **status:** closed
+- **closed_date:** 2026-04-02
+- **resolution:** Coverage proof complete. Three deliverables produced and truth-cleared: `runtime/admissibility/coverage_map.md` (35 enumerated surfaces — 0 unguarded), `runtime/admissibility/proof_report.md` (8 enforcement layer proofs, all PASS), `runtime/admissibility/test_admissibility_coverage.py` (49 tests, 49 passed). All state mutation points, influence channels, and execution paths confirmed covered by admissibility enforcement. No unguarded path found. WQ-067/068/069/070 implementations untouched. QA and Runtime Truth Keeper both cleared.
+- **signal:** validation
+- **primary_owner:** Engineering
+- **supporting_roles:**
+  - Architect (advisory — WQ-065, WQ-066, WQ-070 define coverage surface)
+- **source:** coverage_invariant
+- **goal:**
+  - Prove that all state mutation points, influence channels, and execution paths in the runtime are fully covered by admissibility enforcement, with no gaps or bypass routes
+- **context:**
+  - WQ-067 enforces the admissibility gate at the execution boundary
+  - WQ-068 enforces the non-bypassable choke point
+  - WQ-069 binds execution to validated truth via attestation
+  - WQ-070 extends enforcement to the full lifecycle (state mutations, influence paths, composition, post-execution)
+  - This ticket proves coverage is complete across all system surfaces — no unguarded path exists
+- **specification:**
+  - State mutation coverage audit: enumerate all state mutation points (explicit + implicit); verify each is gated by `validate_state_transition()` or structurally equivalent; identify any mutation occurring outside guarded paths
+  - Influence path coverage audit: enumerate all components affecting routing, scoring, prioritization, and decision surfaces; verify inadmissible inputs are neutralized at each point
+  - Execution path coverage audit: enumerate all execution entry points and dispatch routes; verify all paths pass through admissibility gate (WQ-067), non-bypassable choke point (WQ-068), and closure guard (WQ-070)
+  - Side-channel detection: identify any indirect paths where state or influence can propagate (background processes, cached state, async flows); verify these are either guarded or structurally incapable of carrying inadmissible influence
+- **deliverables:**
+  - Coverage map: mutation points, influence channels, execution paths — with guard status at each
+  - Proof report: explicit guard enforcement confirmed at every enumerated point
+  - Test suite: tests validating no unguarded mutation, influence, or execution path exists
+- **success_criteria:**
+  - 100% of state mutation points are guarded or confirmed structurally incapable of producing inadmissible state
+  - 100% of influence channels neutralize inadmissible inputs
+  - 100% of execution paths pass through enforcement layers
+  - No side-channel or indirect path can introduce or propagate inadmissible state
+  - Coverage is documented (coverage map + proof report) and reproducible (test suite passes)
+- **constraints:**
+  - No assumptions — all coverage must be explicitly demonstrated from actual code paths, not intended architecture
+  - No reliance on "intended architecture" — only actual code paths count
+  - Must include both static analysis and runtime test validation
+  - Fail if any unguarded path is discovered
+  - Does not modify WQ-067, WQ-068, WQ-069, or WQ-070 implementations
+- **invariant_proven:**
+  - All system surfaces are covered by admissibility enforcement; no mutation, influence, or execution path exists outside the guard
