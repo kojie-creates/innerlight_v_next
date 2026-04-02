@@ -35,6 +35,7 @@ Response types (limited to):
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -63,12 +64,12 @@ _SIGNAL_TOKENS: dict[str, frozenset[str]] = {
     "decision": frozenset({
         "decide", "decision", "choose", "choice", "option", "should i",
         "which path", "direction", "commit", "pick", "go with", "move forward",
-        "not sure what", "unsure", "stuck on", "confused about what",
+        "unsure", "stuck on", "confused about what",
         "which one", "or stay", "or leave",
     }),
     "boundary": frozenset({
         "boundary", "limit", "stop this", "enough", "protect", "my space",
-        "overwhelmed", "too much", "drained", "pushed", "pressured",
+        "too much", "drained", "pushed", "pressured",
         "can't keep", "say no", "stand up", "holding it all", "exhausted by",
         "depleted", "overextended",
     }),
@@ -99,6 +100,301 @@ _DOMINANCE_THRESHOLD: float = 0.5
 # Single-signal certainty threshold — if the top candidate exceeds this
 # margin over the second candidate, clarification is skipped.
 _CLARITY_MARGIN: float = 0.15
+
+# ---------------------------------------------------------------------------
+# Extended vocabulary — phrase patterns, situation cues, bonus pairs.
+#
+# Added to support natural charged-moment language (WQ-059 / attraction model).
+# Three deterministic layers that complement _SIGNAL_TOKENS without replacing
+# the token layer or any step of the self-evaluation pipeline.
+#
+# Scoring weights (combined raw_score stays 0.0–1.0):
+#   direct token match  — existing normalized fraction formula
+#   phrase pattern hit  — 0.4 per match (phrases are specific; strong signal)
+#   situation cue hit   — 0.1 per match (accumulates; capped at 0.5 total)
+#   bonus pair hit      — 0.2 per pair (capped at 0.4 total)
+# ---------------------------------------------------------------------------
+
+# Multi-word phrase patterns — natural charged-moment phrasing mapped to signal.
+# Matched as substrings of lowercased input.
+_SIGNAL_PHRASES: dict[str, list[str]] = {
+    "boundary": [
+        # --- existing ---
+        "dismissed everything i said",
+        "dismissed what i said",
+        "talked over me",
+        "crossed a line",
+        "pushed past my no",
+        "don't know how to respond",
+        "i need to say something",
+        "i should have said something",
+        "made me feel small",
+        "they keep doing this",
+        "overrode my input",
+        "ignored everything i said",
+        "don't know whether to let it go",
+        "i feel exposed",
+        "i need space from this",
+        "bracing for that conversation",
+        # --- WQ-062 expansion ---
+        "line being crossed",
+        "i said no and they",
+        "they went ahead without me",
+        "i keep getting cut off",
+        "i felt bulldozed",
+        "they made the decision without me",
+        "i feel like i can't say no",
+        "not okay with how this went",
+        "i felt invisible in that room",
+        "i need to hold this line",
+        "i feel like i have no say",
+        "my no wasn't respected",
+        "they keep minimizing what i said",
+        "i need to push back on this",
+        "i felt controlled in that",
+        "every time i try to say something",
+        "they act like my opinion doesn't matter",
+        "i feel walked over",
+        "i can't keep letting this slide",
+        "i don't feel safe disagreeing",
+    ],
+    "decision": [
+        # --- existing ---
+        "don't trust my read",
+        "don't trust my own read",
+        "i have to decide",
+        "say yes or no",
+        "need to say yes or no",
+        "i'm torn",
+        "i keep going back and forth",
+        "right move is",
+        "second guessing myself",
+        "second-guessing myself",
+        "afraid to choose wrong",
+        "part of me wants to",
+        "i feel rushed",
+        "need clarity before i commit",
+        "can't tell if this is right",
+        "don't know what the right",
+        # --- WQ-062 expansion ---
+        "don't know which way to go",
+        "i can't make up my mind",
+        "keep weighing the options",
+        "every option feels wrong",
+        "i can't land on anything",
+        "paralyzed by this",
+        "i keep changing my mind",
+        "too afraid to get this wrong",
+        "i've been putting this decision off",
+        "i need to commit to something",
+        "i can't see clearly on this",
+        "i don't want to regret this",
+        "the stakes feel too high to get wrong",
+        "i overthink every angle",
+        "can't pick a direction",
+        "i'm avoiding the decision",
+        "nothing feels like the right move",
+        "i don't know how to proceed",
+        "can't think straight about this",
+        "i keep second guessing every option",
+    ],
+    "creation": [
+        # --- existing ---
+        "keep starting and stopping",
+        "i keep starting",
+        "keep starting this",
+        "can't get traction",
+        "can't get this moving",
+        "i'm stuck on this",
+        "i keep circling",
+        "want to make this happen",
+        "can't get myself to begin",
+        "lose momentum",
+        "won't come together",
+        "i keep abandoning",
+        "have the idea but",
+        # --- WQ-062 expansion ---
+        "i can't finish this",
+        "i know what i want to make but",
+        "i keep hitting a wall on this",
+        "never feels ready to ship",
+        "i don't know where to start",
+        "i started and gave up",
+        "the thing won't come out right",
+        "i keep restarting this",
+        "i know the vision but can't execute",
+        "it never feels good enough to share",
+        "i keep stalling on this",
+        "i want to create but can't",
+        "the project is stalled",
+        "i can't get into flow",
+        "it's sitting there unfinished",
+        "i need to just ship this",
+        "can't get past the blank page",
+        "i've been drafting this for weeks",
+        "i keep delaying it",
+        "i built it but won't release it",
+    ],
+    "care": [
+        # --- existing ---
+        "i'm exhausted",
+        "can't keep doing it like this",
+        "i need a break",
+        "feels like too much",
+        "running on empty",
+        "i need to slow down",
+        "i feel fried",
+        "i'm overloaded",
+        "don't have capacity",
+        "i need to step back",
+        "stretched too thin",
+        "everything feels heavy",
+        "i'm at my limit",
+        "i need to recover",
+        "pushing too hard",
+        "completely drained",
+        "totally drained",
+        "i'm drained",
+        # --- WQ-062 expansion ---
+        "i've been putting myself last",
+        "nothing left for myself",
+        "i need to rest properly",
+        "i've been neglecting myself",
+        "i haven't had a moment for myself",
+        "feel like i'm disappearing",
+        "i've been carrying too much alone",
+        "i'm not sleeping well",
+        "i haven't been taking care of myself",
+        "been running on fumes",
+        "my body is telling me to stop",
+        "i feel worn thin",
+        "i need to be gentler with myself",
+        "i keep giving and there's nothing left",
+        "i need softness right now",
+        "there's nothing left in me",
+        "i need to stop and breathe",
+        "i've been ignoring what i need",
+        "i feel depleted at every level",
+        "i can't keep running like this",
+    ],
+    "insight": [
+        # --- existing ---
+        "something is off",
+        "something feels off",
+        "fundamentally off",
+        "something feels fundamentally off",
+        "seeing this differently",
+        "not the real issue",
+        "the deeper thing is",
+        "there's a pattern here",
+        "i'm realizing",
+        "been misreading this",
+        "this isn't about",
+        "i need to rethink",
+        "whole thing might be structured wrong",
+        "i'm noticing a pattern",
+        "telling the wrong story",
+        "i need to restructure",
+        "looking at this the wrong way",
+        "been thinking about this wrong",
+        "maybe i've been wrong about",
+        # --- WQ-062 expansion ---
+        "the real issue is",
+        "something clicked",
+        "i think this is really about",
+        "there's something underneath this",
+        "this connects to something bigger",
+        "the root of this is",
+        "i've been chasing the wrong thing",
+        "this keeps showing up in my life",
+        "the story i've been telling myself",
+        "it's not what i thought it was",
+        "i see a pattern forming",
+        "i've been lying to myself about",
+        "the assumption i've been making",
+        "this isn't new for me",
+        "something shifted for me",
+        "i've been focused on the wrong thing",
+        "i'm finally seeing what's actually happening",
+        "i think i've been avoiding this",
+        "i keep repeating this pattern",
+        "there's a through-line here",
+    ],
+}
+
+# Situation cues — single words or short fragments that accumulate low-weight
+# signal presence. Useful when no exact phrase matches but context is clear.
+_SIGNAL_CUES: dict[str, list[str]] = {
+    "boundary": [
+        "dismissed", "ignored", "pressured", "steamrolled",
+        "respond", "overrode", "disrespected", "exposed",
+        "bracing", "invalidated", "condescending", "overwhelmed",
+    ],
+    "decision": [
+        "deadline", "offer", "commit", "torn",
+        "hours", "choose", "choice", "clarity",
+        "rushed", "fork", "commitment",
+    ],
+    "creation": [
+        "starting", "stopping", "traction", "momentum",
+        "blocked", "circling", "abandoning", "stuck",
+        "ship", "build", "launch", "draft",
+    ],
+    "care": [
+        "exhausted", "tired", "drained", "heavy",
+        "capacity", "recover", "depleted",
+        "overloaded", "stretched", "limit", "fried",
+    ],
+    "insight": [
+        "pattern", "deeper", "underneath", "underlying",
+        "realizing", "restructure", "mismatch",
+        "reframe", "misreading", "actually",
+    ],
+}
+
+# High-confidence cue pairs — when both words/phrases appear in the input,
+# a bonus is applied. Reduces false clarifications on clear co-occurrence.
+_SIGNAL_BONUS_PAIRS: dict[str, list[tuple[str, str]]] = {
+    "boundary": [
+        ("dismissed", "respond"),
+        ("pressured", "respond"),
+        ("ignored", "respond"),
+        ("overrode", "respond"),
+    ],
+    "decision": [
+        ("offer", "trust"),
+        ("torn", "wrong"),
+        ("deadline", "choice"),
+        ("commit", "clarity"),
+    ],
+    "creation": [
+        ("starting", "stopping"),
+        ("stuck", "momentum"),
+        ("blocked", "starting"),
+        ("build", "stuck"),
+    ],
+    "care": [
+        ("exhausted", "much"),
+        ("limit", "capacity"),
+        ("drained", "heavy"),
+        ("depleted", "limit"),
+    ],
+    "insight": [
+        ("pattern", "deeper"),
+        ("restructure", "deeper"),
+        ("realizing", "underlying"),
+        ("mismatch", "pattern"),
+    ],
+}
+
+# Care override cues — presence of any of these tips a care/insight tie
+# toward care (exhaustion/capacity language outweighs pattern/reframe language).
+_CARE_EXHAUSTION_CUES: frozenset[str] = frozenset({
+    "exhausted", "tired", "drained", "fried", "depleted",
+    "running on empty", "overloaded", "stretched too thin",
+    "at my limit", "no capacity", "pushing too hard",
+    "need to recover", "need a break", "need to slow down",
+})
 
 
 # ---------------------------------------------------------------------------
@@ -151,6 +447,45 @@ class SignalCandidate:
 
 
 @dataclass
+class SignalDebugEntry:
+    """
+    Per-category scoring trace produced by _read_signal() when debug=True.
+
+    Never forwarded to the response layer, model, or any user-facing output.
+    Active only when debug=True is explicitly passed to process() or _read_signal().
+    Intended for test/dev use only.
+
+    Fields:
+        category           — signal category name
+        token_matches      — number of direct token hits (Layer 1)
+        token_score        — normalised token score
+        phrase_matches     — number of phrase pattern hits (Layer 2)
+        phrase_score       — raw phrase score (0.4 per match, capped at 1.0)
+        cue_matches        — number of situation cue hits (Layer 3)
+        cue_score          — raw cue score (0.1 per match, capped at 0.5)
+        bonus_matches      — number of bonus pair hits (Layer 4)
+        bonus_score        — raw bonus score (0.2 per pair, capped at 0.4)
+        raw_score_pre_floor — combined raw_score before floor gate
+        dropped_by_floor   — True if raw_score_pre_floor < 0.2 (excluded from candidates)
+        raw_score_final    — raw_score after floor gate and prior_signal boost;
+                             0.0 if dropped_by_floor is True
+    """
+
+    category: str
+    token_matches: int
+    token_score: float
+    phrase_matches: int
+    phrase_score: float
+    cue_matches: int
+    cue_score: float
+    bonus_matches: int
+    bonus_score: float
+    raw_score_pre_floor: float
+    dropped_by_floor: bool
+    raw_score_final: float
+
+
+@dataclass
 class SignalContext:
     """
     Output of the full signal pipeline.
@@ -177,6 +512,10 @@ class SignalContext:
     # Internal diagnostics — never forwarded to response layer or UI.
     _candidates: list[SignalCandidate] = field(default_factory=list, repr=False)
 
+    # Debug trace from _read_signal() — populated only when debug=True.
+    # Never forwarded to response layer or user-facing output.
+    _debug_trace: list[SignalDebugEntry] = field(default_factory=list, repr=False)
+
 
 # ---------------------------------------------------------------------------
 # Engine
@@ -200,6 +539,7 @@ class SignalEngine:
         raw_input: str,
         *,
         prior_signal: Optional[str] = None,
+        debug: bool = False,
     ) -> SignalContext:
         """
         Execute the full signal pipeline and return a SignalContext.
@@ -213,6 +553,9 @@ class SignalEngine:
             prior_signal:  If a clarification question was asked in the
                            previous turn, the signal category that prompted
                            it.  Used to boost persistence scoring.
+            debug:         If True, attaches a per-category scoring trace to
+                           ctx._debug_trace.  Must never be set True in
+                           user-facing runtime.  For test/dev use only.
 
         Returns:
             SignalContext — ready for injection before model generation.
@@ -220,8 +563,12 @@ class SignalEngine:
         ctx = SignalContext()
 
         # Step 1 — Read
-        candidates = self._read_signal(raw_input, prior_signal=prior_signal)
+        candidates, debug_trace = self._read_signal(
+            raw_input, prior_signal=prior_signal, debug=debug
+        )
         ctx._candidates = candidates
+        if debug:
+            ctx._debug_trace = debug_trace
 
         # Step 2 — Clarify (check if any candidate is viable at all)
         if not candidates:
@@ -266,39 +613,148 @@ class SignalEngine:
         raw_input: str,
         *,
         prior_signal: Optional[str] = None,
-    ) -> list[SignalCandidate]:
+        debug: bool = False,
+    ) -> tuple[list[SignalCandidate], list[SignalDebugEntry]]:
         """
         Identify candidate signals present in the input.
 
-        Uses token pattern matching against OS-vocabulary anchors.
-        Does not use NLP inference or model calls.
+        Scoring layers (all deterministic, no NLP inference or model calls):
+          1. Direct tokens (_SIGNAL_TOKENS)    — system vocabulary; existing formula
+          2. Phrase patterns (_SIGNAL_PHRASES) — natural charged-moment phrasing
+          3. Situation cues (_SIGNAL_CUES)     — indirect accumulation (capped)
+          4. Bonus pairs (_SIGNAL_BONUS_PAIRS) — high-confidence co-occurrence
 
-        Rules:
-          - Only candidates with a non-zero raw score are included.
-          - prior_signal (from a clarification turn) receives a persistence boost.
-          - Candidates are sorted by raw_score descending for evaluation.
+        Combined raw_score is 0.0–1.0. Only categories with a raw_score ≥ 0.2
+        pass the floor gate and enter self-evaluation; categories scoring below
+        0.2 are dropped regardless of non-zero score. Clarify is the fallback
+        when no category scores above zero, or when all categories score > 0
+        but all are eliminated by the floor gate.
+
+        A care/insight disambiguation rule applies post-scoring:
+          - When both score non-zero, presence of exhaustion/capacity language
+            (_CARE_EXHAUSTION_CUES) reduces insight by 0.3, tipping toward care.
+          - Absence of such language leaves insight to hold its scored position.
+
+        Args:
+            debug: If True, returns a populated list[SignalDebugEntry] as the
+                   second element of the return tuple. Never set True in
+                   user-facing runtime. For test/dev use only.
+
+        Returns:
+            (candidates, debug_entries) — debug_entries is empty when debug=False.
         """
         normalised = raw_input.lower()
         candidates: list[SignalCandidate] = []
+        debug_entries: list[SignalDebugEntry] = []
 
         for category, tokens in _SIGNAL_TOKENS.items():
-            matches = sum(1 for t in tokens if t in normalised)
-            if matches == 0:
-                continue
+            # --- Layer 1: Direct tokens (word-boundary-aware) ---
+            # Use \b word boundaries to prevent short tokens from matching
+            # as substrings inside unrelated words (e.g. "ship" in "relationship",
+            # "build" in "building", "product" in "productive").
+            token_matches = sum(
+                1 for t in tokens
+                if re.search(r"\b" + re.escape(t) + r"\b", normalised)
+            )
+            token_score = (
+                min(token_matches / max(len(tokens) * 0.2, 1.0), 1.0)
+                if token_matches > 0 else 0.0
+            )
 
-            # Normalise against token set size — partial match is intentional.
-            raw_score = min(matches / max(len(tokens) * 0.2, 1.0), 1.0)
+            # --- Layer 2: Phrase patterns ---
+            phrases = _SIGNAL_PHRASES.get(category, [])
+            phrase_matches = sum(1 for p in phrases if p in normalised)
+            phrase_score = min(phrase_matches * 0.4, 1.0)
+
+            # --- Layer 3: Situation cues (word-boundary-aware) ---
+            # Use \b word boundaries to prevent short cues from matching as
+            # substrings inside unrelated words (e.g. "commit" in "committee",
+            # "ship" in "relationship"). Mirrors token-layer matching strategy.
+            cues = _SIGNAL_CUES.get(category, [])
+            cue_matches = sum(
+                1 for c in cues
+                if re.search(r"\b" + re.escape(c) + r"\b", normalised)
+            )
+            cue_score = min(cue_matches * 0.1, 0.5)
+
+            # --- Layer 4: Bonus pairs ---
+            pairs = _SIGNAL_BONUS_PAIRS.get(category, [])
+            bonus_matches = sum(
+                1 for (a, b) in pairs if a in normalised and b in normalised
+            )
+            bonus_score = min(bonus_matches * 0.2, 0.4)
+
+            raw_score = min(
+                token_score + phrase_score + cue_score + bonus_score, 1.0
+            )
+
+            # Capture pre-floor score for debug trace before gate check.
+            raw_score_pre_floor = round(raw_score, 3)
+
+            # Gate: a single cue hit (0.1) is not enough to form a candidate.
+            # Require at least one phrase-level match, one token match, or
+            # multiple cue hits to enter self-evaluation.
+            if raw_score < 0.2:
+                if debug:
+                    debug_entries.append(SignalDebugEntry(
+                        category=category,
+                        token_matches=token_matches,
+                        token_score=round(token_score, 3),
+                        phrase_matches=phrase_matches,
+                        phrase_score=round(phrase_score, 3),
+                        cue_matches=cue_matches,
+                        cue_score=round(cue_score, 3),
+                        bonus_matches=bonus_matches,
+                        bonus_score=round(bonus_score, 3),
+                        raw_score_pre_floor=raw_score_pre_floor,
+                        dropped_by_floor=True,
+                        raw_score_final=0.0,
+                    ))
+                continue
 
             # Persistence boost when this signal was already flagged in prior turn.
             if prior_signal == category:
                 raw_score = min(raw_score + 0.3, 1.0)
 
+            if debug:
+                debug_entries.append(SignalDebugEntry(
+                    category=category,
+                    token_matches=token_matches,
+                    token_score=round(token_score, 3),
+                    phrase_matches=phrase_matches,
+                    phrase_score=round(phrase_score, 3),
+                    cue_matches=cue_matches,
+                    cue_score=round(cue_score, 3),
+                    bonus_matches=bonus_matches,
+                    bonus_score=round(bonus_score, 3),
+                    raw_score_pre_floor=raw_score_pre_floor,
+                    dropped_by_floor=False,
+                    raw_score_final=round(raw_score, 3),
+                ))
+
             candidates.append(
                 SignalCandidate(category=category, raw_score=raw_score)
             )
 
+        # --- Care/insight disambiguation ---
+        # When both fire, exhaustion/capacity language tips the tie toward care.
+        # Friction > drift precedence (consistent with WQ-056/057): care wins
+        # when body-state language is present regardless of insight score.
+        _care = next((c for c in candidates if c.category == "care"), None)
+        _insight = next((c for c in candidates if c.category == "insight"), None)
+        if _care and _insight:
+            exhaustion_present = any(
+                cue in normalised for cue in _CARE_EXHAUSTION_CUES
+            )
+            if exhaustion_present:
+                _insight.raw_score = max(_insight.raw_score - 0.3, 0.0)
+                if _insight.raw_score == 0.0:
+                    candidates = [
+                        c for c in candidates if c.category != "insight"
+                    ]
+
         candidates.sort(key=lambda c: c.raw_score, reverse=True)
-        return candidates
+        return candidates, debug_entries
 
     # ------------------------------------------------------------------
     # Step 3: Self-evaluate
