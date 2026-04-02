@@ -544,6 +544,9 @@ def _render_debug() -> str:
         ))(_pc_get_metadata())
         + "Signal pipeline\n"
         f"- prior_signal: {router.app_state.prior_signal or 'none'}\n\n"
+        + "Admissibility gate\n"
+        + f"- admissible: {str(router.app_state.last_admissibility_result.admissible).lower() if router.app_state.last_admissibility_result else 'none'}\n"
+        + f"- reason: {router.app_state.last_admissibility_result.reason if router.app_state.last_admissibility_result else 'none'}\n\n"
     )
 
 

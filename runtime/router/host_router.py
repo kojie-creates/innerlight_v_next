@@ -30,8 +30,10 @@ from ..signal.continuation_validator import (
     ContinuationValidator as _ContinuationValidator,
     ExperimentRecord as _ExperimentRecord,
 )
+from ..admissibility.admissibility_gate import AdmissibilityGate
+from ..admissibility.admissibility_closure import AdmissibilityClosureGuard
 from ..skills.skill_loader import SkillMetadata
-from .app_state import AppState, IntegrityResult, IntegritySnapshot, PermissionDecision
+from .app_state import AppState, AdmissibilityResult, AttestationPayload, IntegrityResult, IntegritySnapshot, PermissionDecision
 
 try:
     from pypdf import PdfReader
@@ -163,6 +165,15 @@ class HostRouter:
         self._signal_engine = _SignalEngine()
         self._continuation_validator = _ContinuationValidator()
 
+        # WQ-067 — Admissibility gate. Single owner, non-overridable.
+        # Evaluates at pre-routing and commit-boundary points every turn.
+        self._admissibility_gate = AdmissibilityGate()
+
+        # WQ-070 — Admissibility closure guard.
+        # Enforces system-wide admissibility invariant across state mutations,
+        # influence paths, multi-step composition, and post-execution state.
+        self._closure_guard = AdmissibilityClosureGuard()
+
         # Load canonical identity context once at init.
         # Stored here so _handle_general_conversation() can prepend it each turn.
         from ..identity.identity_loader import load_identity_context
@@ -209,6 +220,37 @@ class HostRouter:
             approved=_skip_snap,
             outbound=_skip_snap,
         )
+
+        # WQ-067 — Pre-routing admissibility gate.
+        # Evaluates before signal resolution and routing. Covers all turn classes.
+        # Gate is unconditional — runs on every route() invocation.
+        _pre_route_verdict = self._admissibility_gate.evaluate_pre_routing(self.app_state)
+        self.app_state.last_admissibility_result = _pre_route_verdict
+        if not _pre_route_verdict.admissible:
+            self._record_event(
+                "router.admissibility_blocked",
+                stage="pre_routing",
+                reason=_pre_route_verdict.reason,
+            )
+            # WQ-070 — Neutralize inadmissible influence on block.
+            for _cv in self._closure_guard.neutralize_influence_on_block(
+                self.app_state, "admissibility_gate_pre_routing"
+            ):
+                self._record_event(
+                    "router.closure_violation",
+                    property=_cv.property,
+                    reason=_cv.reason,
+                    zeroed=_cv.zeroed,
+                )
+            return RouteResult(
+                mode="command",
+                response_text=self._format_blocked("", "admissibility_gate"),
+                payload={
+                    "status": "blocked",
+                    "blocked_stage": "admissibility_gate_pre_routing",
+                    "reason": _pre_route_verdict.reason,
+                },
+            )
 
         stripped, observed_first_token, command_token, args_text, boundary_mode = (
             self._resolve_command_boundary(raw_input)
@@ -488,7 +530,62 @@ class HostRouter:
                 payload={"status": "no_handler", **mediation_summary},
             )
         payload = {"system_context": context_block or "", "user_input": raw_input}
+
+        # WQ-067 — Commit boundary admissibility gate.
+        # Evaluates before _dispatch(). No signal_ctx for this turn class.
+        _commit_verdict = self._admissibility_gate.evaluate_commit_boundary(
+            turn_class=mediation_summary.get("turn_class", ""),
+            resolved_provider=resolved_provider,
+            app_state=self.app_state,
+        )
+        self.app_state.last_admissibility_result = _commit_verdict
+        if not _commit_verdict.admissible:
+            self._record_event(
+                "router.admissibility_blocked",
+                stage="commit_boundary",
+                turn_class=mediation_summary.get("turn_class", ""),
+                reason=_commit_verdict.reason,
+            )
+            # WQ-070 — Neutralize inadmissible influence on block.
+            for _cv in self._closure_guard.neutralize_influence_on_block(
+                self.app_state, "admissibility_gate_commit_boundary"
+            ):
+                self._record_event(
+                    "router.closure_violation",
+                    property=_cv.property,
+                    reason=_cv.reason,
+                    zeroed=_cv.zeroed,
+                )
+            return RouteResult(
+                mode="conversation",
+                response_text=self._format_blocked("", "admissibility_gate"),
+                payload={
+                    "status": "blocked",
+                    "blocked_stage": "admissibility_gate_commit_boundary",
+                    "reason": _commit_verdict.reason,
+                },
+            )
+
+        # WQ-069 — Issue attestation proof before setting dispatch clearance.
+        self.app_state.attestation_sequence_counter += 1
+        self.app_state.pending_attestation = AttestationPayload(
+            attester="commit_boundary_gate",
+            turn_class=mediation_summary.get("turn_class", ""),
+            resolved_provider=resolved_provider,
+            admissibility_reason=_commit_verdict.reason,
+            dispatch_sequence=self.app_state.attestation_sequence_counter,
+        )
+        # WQ-068 — Set one-shot dispatch clearance after commit boundary gate passes.
+        self.app_state.dispatch_cleared = True
         response_text = self._dispatch(payload, resolved_provider)
+        # WQ-070 — Post-execution closure validation.
+        for _cv in self._closure_guard.validate_post_execution(self.app_state):
+            self._record_event(
+                "router.closure_violation",
+                property=_cv.property,
+                reason=_cv.reason,
+                zeroed=_cv.zeroed,
+            )
         if not response_text:
             return RouteResult(
                 mode="conversation",
@@ -577,7 +674,62 @@ class HostRouter:
                 payload={"status": "no_handler", **mediation_summary},
             )
         payload = {"system_context": context_block or "", "user_input": raw_input}
+
+        # WQ-067 — Commit boundary admissibility gate.
+        # Evaluates before _dispatch(). No signal_ctx for this turn class.
+        _commit_verdict = self._admissibility_gate.evaluate_commit_boundary(
+            turn_class=mediation_summary.get("turn_class", ""),
+            resolved_provider=resolved_provider,
+            app_state=self.app_state,
+        )
+        self.app_state.last_admissibility_result = _commit_verdict
+        if not _commit_verdict.admissible:
+            self._record_event(
+                "router.admissibility_blocked",
+                stage="commit_boundary",
+                turn_class=mediation_summary.get("turn_class", ""),
+                reason=_commit_verdict.reason,
+            )
+            # WQ-070 — Neutralize inadmissible influence on block.
+            for _cv in self._closure_guard.neutralize_influence_on_block(
+                self.app_state, "admissibility_gate_commit_boundary"
+            ):
+                self._record_event(
+                    "router.closure_violation",
+                    property=_cv.property,
+                    reason=_cv.reason,
+                    zeroed=_cv.zeroed,
+                )
+            return RouteResult(
+                mode="conversation",
+                response_text=self._format_blocked("", "admissibility_gate"),
+                payload={
+                    "status": "blocked",
+                    "blocked_stage": "admissibility_gate_commit_boundary",
+                    "reason": _commit_verdict.reason,
+                },
+            )
+
+        # WQ-069 — Issue attestation proof before setting dispatch clearance.
+        self.app_state.attestation_sequence_counter += 1
+        self.app_state.pending_attestation = AttestationPayload(
+            attester="commit_boundary_gate",
+            turn_class=mediation_summary.get("turn_class", ""),
+            resolved_provider=resolved_provider,
+            admissibility_reason=_commit_verdict.reason,
+            dispatch_sequence=self.app_state.attestation_sequence_counter,
+        )
+        # WQ-068 — Set one-shot dispatch clearance after commit boundary gate passes.
+        self.app_state.dispatch_cleared = True
         response_text = self._dispatch(payload, resolved_provider)
+        # WQ-070 — Post-execution closure validation.
+        for _cv in self._closure_guard.validate_post_execution(self.app_state):
+            self._record_event(
+                "router.closure_violation",
+                property=_cv.property,
+                reason=_cv.reason,
+                zeroed=_cv.zeroed,
+            )
         if not response_text:
             return RouteResult(
                 mode="conversation",
@@ -682,53 +834,186 @@ class HostRouter:
         signal_ctx = self._signal_engine.process(
             raw_input, prior_signal=self.app_state.prior_signal
         )
+
+        # WQ-067 — Commit boundary admissibility gate.
+        # Evaluates after signal resolution and before any forward-affecting
+        # state mutation (prior_signal, active_experiment, last_continuation_verdict)
+        # or _dispatch() call. Gate is unconditional on this turn class.
+        _commit_verdict = self._admissibility_gate.evaluate_commit_boundary(
+            turn_class=mediation_summary.get("turn_class", ""),
+            resolved_provider=resolved_provider,
+            app_state=self.app_state,
+            signal_ctx=signal_ctx,
+        )
+        self.app_state.last_admissibility_result = _commit_verdict
+        if not _commit_verdict.admissible:
+            self._record_event(
+                "router.admissibility_blocked",
+                stage="commit_boundary",
+                turn_class=mediation_summary.get("turn_class", ""),
+                reason=_commit_verdict.reason,
+            )
+            # WQ-070 — Neutralize inadmissible influence on block.
+            for _cv in self._closure_guard.neutralize_influence_on_block(
+                self.app_state, "admissibility_gate_commit_boundary"
+            ):
+                self._record_event(
+                    "router.closure_violation",
+                    property=_cv.property,
+                    reason=_cv.reason,
+                    zeroed=_cv.zeroed,
+                )
+            return RouteResult(
+                mode="conversation",
+                response_text=self._format_blocked("", "admissibility_gate"),
+                payload={
+                    "status": "blocked",
+                    "blocked_stage": "admissibility_gate_commit_boundary",
+                    "reason": _commit_verdict.reason,
+                },
+            )
+
         # Update cross-turn state: store dominant signal for next turn.
+        # WQ-070 — Validate state transition before forward-affecting mutation.
         if signal_ctx.dominant_signal:
-            self.app_state.prior_signal = signal_ctx.dominant_signal
+            _st_violation = self._closure_guard.validate_state_transition(
+                self.app_state, "prior_signal"
+            )
+            if _st_violation is None:
+                self.app_state.prior_signal = signal_ctx.dominant_signal
+            else:
+                self._record_event(
+                    "router.closure_violation",
+                    property=_st_violation.property,
+                    reason=_st_violation.reason,
+                    zeroed=_st_violation.zeroed,
+                )
 
         # WQ-055 — Discrete continuation validation checkpoint.
         # If an experiment is active, validate whether it should continue.
         # Triggered by user return (this turn) while experiment is in progress.
         # Does not run continuously. Does not modify the signal pipeline.
+        # WQ-070 — Validate temporal composition before continuation checkpoint.
         continuation_verdict = None
         if self.app_state.active_experiment is not None:
+            _tc_violation = self._closure_guard.validate_temporal_composition(
+                self.app_state, "continuation_checkpoint"
+            )
+            if _tc_violation is not None:
+                self._record_event(
+                    "router.closure_violation",
+                    property=_tc_violation.property,
+                    reason=_tc_violation.reason,
+                    zeroed=_tc_violation.zeroed,
+                )
             continuation_verdict = self._continuation_validator.validate(
                 signal_ctx, self.app_state.active_experiment
             )
             # WQ-057 — Persist verdict so the execution enforcement gate
             # in _route_command() can read it on subsequent command turns.
-            self.app_state.last_continuation_verdict = continuation_verdict
+            # WQ-070 — Validate state transition before forward-affecting mutation.
+            _st_violation = self._closure_guard.validate_state_transition(
+                self.app_state, "last_continuation_verdict"
+            )
+            if _st_violation is None:
+                self.app_state.last_continuation_verdict = continuation_verdict
+            else:
+                self._record_event(
+                    "router.closure_violation",
+                    property=_st_violation.property,
+                    reason=_st_violation.reason,
+                    zeroed=_st_violation.zeroed,
+                )
             if continuation_verdict.action == "terminate_and_recompute":
                 # Clear the experiment — signal loop will re-establish.
-                self.app_state.active_experiment = None
+                # WQ-070 — Validate state transition before forward-affecting mutation.
+                _st_violation = self._closure_guard.validate_state_transition(
+                    self.app_state, "active_experiment"
+                )
+                if _st_violation is None:
+                    self.app_state.active_experiment = None
+                else:
+                    self._record_event(
+                        "router.closure_violation",
+                        property=_st_violation.property,
+                        reason=_st_violation.reason,
+                        zeroed=_st_violation.zeroed,
+                    )
             else:
                 # Experiment continues — increment turn count.
+                # WQ-070 — Validate state transition before forward-affecting mutation.
                 exp = self.app_state.active_experiment
-                self.app_state.active_experiment = _ExperimentRecord(
-                    originating_signal=exp.originating_signal,
-                    originating_archetype=exp.originating_archetype,
-                    experiment_summary=exp.experiment_summary,
-                    turn_count=exp.turn_count + 1,
+                _st_violation = self._closure_guard.validate_state_transition(
+                    self.app_state, "active_experiment"
                 )
+                if _st_violation is None:
+                    self.app_state.active_experiment = _ExperimentRecord(
+                        originating_signal=exp.originating_signal,
+                        originating_archetype=exp.originating_archetype,
+                        experiment_summary=exp.experiment_summary,
+                        turn_count=exp.turn_count + 1,
+                    )
+                else:
+                    self._record_event(
+                        "router.closure_violation",
+                        property=_st_violation.property,
+                        reason=_st_violation.reason,
+                        zeroed=_st_violation.zeroed,
+                    )
 
         # WQ-055 — Experiment initiation.
         # When a resolve response is produced with a dominant signal and no
         # experiment is currently active, record the experiment start.
         # This enables continuation validation on subsequent turns.
+        # WQ-070 — Validate temporal composition before experiment initiation.
         if (
             self.app_state.active_experiment is None
             and signal_ctx.response_type == "resolve"
             and signal_ctx.dominant_signal
         ):
-            self.app_state.active_experiment = _ExperimentRecord(
-                originating_signal=signal_ctx.dominant_signal,
-                originating_archetype=signal_ctx.archetype,
-                turn_count=0,
+            _tc_violation = self._closure_guard.validate_temporal_composition(
+                self.app_state, "experiment_initiation"
             )
+            if _tc_violation is not None:
+                self._record_event(
+                    "router.closure_violation",
+                    property=_tc_violation.property,
+                    reason=_tc_violation.reason,
+                    zeroed=_tc_violation.zeroed,
+                )
+            # WQ-070 — Validate state transitions before forward-affecting mutations.
+            _st_violation = self._closure_guard.validate_state_transition(
+                self.app_state, "active_experiment"
+            )
+            if _st_violation is None:
+                self.app_state.active_experiment = _ExperimentRecord(
+                    originating_signal=signal_ctx.dominant_signal,
+                    originating_archetype=signal_ctx.archetype,
+                    turn_count=0,
+                )
+            else:
+                self._record_event(
+                    "router.closure_violation",
+                    property=_st_violation.property,
+                    reason=_st_violation.reason,
+                    zeroed=_st_violation.zeroed,
+                )
             # WQ-057 — New experiment means the signal loop has re-established
             # valid state. Clear any stale termination verdict so the
             # enforcement gate in _route_command() allows execution again.
-            self.app_state.last_continuation_verdict = None
+            # WQ-070 — Validate state transition before forward-affecting mutation.
+            _st_violation = self._closure_guard.validate_state_transition(
+                self.app_state, "last_continuation_verdict"
+            )
+            if _st_violation is None:
+                self.app_state.last_continuation_verdict = None
+            else:
+                self._record_event(
+                    "router.closure_violation",
+                    property=_st_violation.property,
+                    reason=_st_violation.reason,
+                    zeroed=_st_violation.zeroed,
+                )
 
         # Build signal context injection block (WQ-047).
         # Internal scores and candidate lists are never forwarded.
@@ -893,7 +1178,26 @@ class HostRouter:
                 payload={"status": "no_handler", **mediation_summary},
             )
         payload = {"system_context": system_context, "user_input": raw_input}
+        # WQ-069 — Issue attestation proof before setting dispatch clearance.
+        self.app_state.attestation_sequence_counter += 1
+        self.app_state.pending_attestation = AttestationPayload(
+            attester="commit_boundary_gate",
+            turn_class=mediation_summary.get("turn_class", ""),
+            resolved_provider=resolved_provider,
+            admissibility_reason=_commit_verdict.reason,
+            dispatch_sequence=self.app_state.attestation_sequence_counter,
+        )
+        # WQ-068 — Set one-shot dispatch clearance after commit boundary gate passes.
+        self.app_state.dispatch_cleared = True
         response_text = self._dispatch(payload, resolved_provider)
+        # WQ-070 — Post-execution closure validation.
+        for _cv in self._closure_guard.validate_post_execution(self.app_state):
+            self._record_event(
+                "router.closure_violation",
+                property=_cv.property,
+                reason=_cv.reason,
+                zeroed=_cv.zeroed,
+            )
         if not response_text:
             return RouteResult(
                 mode="conversation",
@@ -937,6 +1241,70 @@ class HostRouter:
         InnerLight runtime remains reasoning authority; only the generation
         backend changes.
         """
+        # WQ-068 — Non-Bypassable Execution Choke Point.
+        # This is the single execution path for all model generation.
+        # dispatch_cleared is a one-shot token set exclusively by the commit
+        # boundary gate pass path. Any call that reaches here without gate
+        # clearance is structurally inadmissible — fail closed immediately.
+        if not self.app_state.dispatch_cleared:
+            self._record_event(
+                "router.dispatch_choke_blocked",
+                reason="dispatch_cleared not set — commit boundary gate not cleared for this invocation",
+            )
+            return ""  # sentinel — callers use no_handler fallback
+        self.app_state.dispatch_cleared = False  # consume one-shot clearance
+
+        # WQ-069 — Attestation validation.
+        # Validates pending_attestation before any handler invocation.
+        # Fail closed: any structural or semantic failure blocks dispatch.
+        _attestation = self.app_state.pending_attestation
+        if _attestation is None:
+            self._record_event(
+                "router.dispatch_attestation_blocked",
+                reason="pending_attestation is None — no attestation issued for this dispatch",
+            )
+            return ""
+        _BLOCK_REASONS = ("authority_violation", "pipeline_bypass", "evaluation_failure")
+        _struct_ok = (
+            bool(_attestation.attester)
+            and bool(_attestation.turn_class)
+            and bool(_attestation.resolved_provider)
+            and bool(_attestation.admissibility_reason)
+            and isinstance(_attestation.dispatch_sequence, int)
+            and _attestation.dispatch_sequence > 0
+        )
+        if not _struct_ok:
+            self._record_event(
+                "router.dispatch_attestation_blocked",
+                reason="attestation failed structural validation — missing or empty required field",
+            )
+            self.app_state.pending_attestation = None
+            return ""
+        if _attestation.attester != "commit_boundary_gate":
+            self._record_event(
+                "router.dispatch_attestation_blocked",
+                reason=f"attester mismatch — expected 'commit_boundary_gate', got '{_attestation.attester}'",
+            )
+            self.app_state.pending_attestation = None
+            return ""
+        if any(_attestation.admissibility_reason.startswith(r) for r in _BLOCK_REASONS):
+            self._record_event(
+                "router.dispatch_attestation_blocked",
+                reason=f"admissibility_reason is a block-reason: {_attestation.admissibility_reason}",
+            )
+            self.app_state.pending_attestation = None
+            return ""
+        if _attestation.dispatch_sequence <= self.app_state.last_consumed_attestation_sequence:
+            self._record_event(
+                "router.dispatch_attestation_blocked",
+                reason=f"stale dispatch_sequence {_attestation.dispatch_sequence} — replay detected",
+            )
+            self.app_state.pending_attestation = None
+            return ""
+        # Consume attestation — clear payload, update last consumed sequence.
+        self.app_state.last_consumed_attestation_sequence = _attestation.dispatch_sequence
+        self.app_state.pending_attestation = None
+
         if self.host_registry and resolved_provider in self.host_registry:
             return self.host_registry[resolved_provider](payload)
         if self.conversation_handler is not None:
