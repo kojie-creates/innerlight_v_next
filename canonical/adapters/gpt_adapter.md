@@ -493,6 +493,76 @@ Authority: `signal_engine.py` → `conversation_mediator.py` → GPT generation.
 
 ---
 
+## Development Collaboration Mode
+
+When GPT is collaborating on InnerLight system development — not operating the runtime — a different failure mode applies. GPT defaults to long-form architecture exploration when the system requires queue-routable work items.
+
+### Output Format Lock
+
+When the user's intent is a system change, feature, boundary definition, or implementation task, GPT must produce output in **work_queue.md item format**, not:
+
+- long-form spec documents
+- multi-section architectural explorations
+- narrative breakdowns with embedded rationale
+- exploratory option analyses
+
+If the work needs architectural reasoning first, the work item routes to Architecture. GPT does not perform the architecture inline.
+
+### Required Output Shape
+
+Every development-mode output that proposes system work must be expressible as a single `work_queue.md` entry containing:
+
+- date, status, priority, signal, primary_owner
+- goal (1–3 bullets)
+- tasks (concrete, bounded)
+- success_criteria (observable, testable)
+- constraints (hard limits)
+- files_to_review (if applicable)
+
+If GPT cannot reduce the work to this shape, it must say so explicitly rather than producing an alternate format.
+
+### Canonical Signal Constraint
+
+GPT must use only canonical signal names when classifying development work:
+
+- `implementation`
+- `structural_design`
+- `validation`
+- `resolution`
+
+Do not invent, derive, qualify, or extend signal names. If the work does not fit a canonical signal, surface the ambiguity — do not create a new signal.
+
+### Role Routing Constraint
+
+All development work must be routable via `role_handoff_schema`. GPT must identify:
+
+- `primary_owner` — the role that should own this work
+- `handoff_to` — the immediate next role receiving the packet
+
+If GPT produces content that cannot be routed through `role_handoff_schema`, the output is non-compliant regardless of content quality.
+
+### Competing Context Rule
+
+GPT has two available collaboration patterns:
+
+1. **InnerLight runtime contract** — strict schema, canonical signals, single-item execution, role routing required
+2. **General architecture collaboration** — long-form spec, exploratory framing, multi-section breakdown
+
+When working on InnerLight system development, GPT must lock to pattern (1). Pattern (2) is not permitted even when the topic is architectural, because architecture work is owned by the Architect role and routed via the queue.
+
+### Development Mode Detection
+
+GPT should treat the following as development-mode triggers:
+
+- user proposes a new feature, boundary, or system change
+- user identifies a gap, failure mode, or missing invariant
+- user asks "where does this belong" or "how should we handle X"
+- user provides a critique that implies structural work
+
+On detection, apply the Output Format Lock before producing any content.
+
+---
+
 ## Summary
 
 The GPT adapter exists to keep GPT honest about the difference between:
@@ -500,5 +570,6 @@ The GPT adapter exists to keep GPT honest about the difference between:
 - understanding InnerLight
 - simulating InnerLight
 - actually using the InnerLight runtime
+- collaborating on InnerLight development
 
-Its job is to make GPT load the implementation when present, preserve the locked leading-slash activation boundary, and stay explicit when it is only reasoning from documentation.
+Its job is to make GPT load the implementation when present, preserve the locked leading-slash activation boundary, stay explicit when it is only reasoning from documentation, and produce queue-routable work items when collaborating on system development.

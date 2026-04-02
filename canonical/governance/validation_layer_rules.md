@@ -46,6 +46,7 @@ Runtime Truth Keeper is responsible for:
 - confirming that claimed completion is supported by real evidence
 - routing truth-validated work to Distribution Packager when packaging is required
 - reporting explicit violations when claims are false or unsupported
+- validating outcome release conditions when output requires delivery (WQ-077)
 
 Rules:
 
@@ -55,6 +56,21 @@ Rules:
 - Runtime Truth Keeper does not package
 - Truth claims must be supported by observable evidence, not inference
 - If a claim is unsupported, report the violation explicitly
+
+### 3.1 Outcome Validation (WQ-077)
+
+When output requires delivery to the user, Runtime Truth Keeper additionally validates
+whether the output meets release conditions before it advances to `handed_off` state.
+
+This is structurally distinct from truth validation of claims. Truth validation asks: "are
+the claims about this work honest?" Outcome validation asks: "should this output be released?"
+
+Handoff paths:
+
+- `handoff_out_on_release_cleared` — output passes outcome validation, proceeds to Distribution Packager or delivery
+- `handoff_out_on_release_blocked` — output fails outcome validation, returned to the owning role with explicit release condition failure. `blocked_stage: outcome_validation` is set.
+
+Authority: `canonical/governance/outcome_boundary.md`
 
 ---
 

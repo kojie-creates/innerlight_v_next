@@ -46,6 +46,11 @@ def build_delta_packet(
             owner = "Renderer / Theme Guardian"
             delta = trigger
 
+        elif blocked_stage == "outcome_validation":
+            owner = "Runtime Truth Keeper"
+            delta = trigger
+            next_owner = "Capability / Handoff Agent"
+
         elif blocked_stage == "artifact_handoff":
             owner = "Capability / Handoff Agent"
             delta = trigger

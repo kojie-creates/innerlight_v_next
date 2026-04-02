@@ -6,11 +6,12 @@ Semantic continuity layer. Stores and retrieves durable semantic facts across se
 Introduced by WQ-046. This module is the sole owner of persistent_context.md and
 persistent_context_meta.json. Do not read or write these files from any other module.
 
-Write semantics (v1):
-    Append-only. Facts are never automatically replaced or upgraded.
-    A fact with changed content is a new fact (new hash → new fact_id).
-    Stale or superseded facts are retired by human pruning (block deletion).
-    Upgrade semantics deferred to v2 (would require a separate stable topic_key).
+Write semantics (v2 — WQ-075):
+    Supersession-aware. When a fact is written with a topic_key that matches an
+    existing active fact, the prior fact is marked superseded (status, superseded_at)
+    and the new fact is appended with a supersedes pointer.
+    Facts written with topic_key=None follow the v1 append-only path unchanged.
+    Superseded facts remain in the file — no deletion, full history preserved.
 
 Dedup:
     fact_id = sha256(normalized text).
@@ -76,16 +77,22 @@ def _fact_id(text: str) -> str:
 def _parse_blocks() -> list[dict[str, Any]]:
     """Parse persistent_context.md into a list of fact dicts.
 
-    Each block has the format:
+    Each block has the format (v2 — WQ-075):
         ---
         fact_id: <hash>
+        topic_key: <string | null>
         extracted_at: <ISO 8601>
         source_session: <session_id>
+        supersedes: <prior_fact_id | null>
+        status: active | superseded
+        superseded_at: <ISO 8601 | null>
         ---
         <human-readable fact text>
 
-    Returns list of dicts: {fact_id, extracted_at, source_session, text}.
-    Malformed blocks are skipped silently.
+    v1 blocks (without topic_key/status/supersedes/superseded_at) are parsed
+    with defaults: topic_key=None, status="active", supersedes=None, superseded_at=None.
+
+    Returns list of dicts with all fields. Malformed blocks are skipped silently.
     """
     if not _CONTEXT_FILE.exists():
         return []
@@ -114,11 +121,22 @@ def _parse_blocks() -> list[dict[str, Any]]:
                 meta[key.strip()] = val.strip()
         if not meta.get("fact_id"):
             continue
+        # WQ-075 — Parse v2 fields with v1-compatible defaults.
+        _topic_key_raw = meta.get("topic_key", "")
+        _topic_key = _topic_key_raw if _topic_key_raw and _topic_key_raw != "null" else None
+        _supersedes_raw = meta.get("supersedes", "")
+        _supersedes = _supersedes_raw if _supersedes_raw and _supersedes_raw != "null" else None
+        _superseded_at_raw = meta.get("superseded_at", "")
+        _superseded_at = _superseded_at_raw if _superseded_at_raw and _superseded_at_raw != "null" else None
         blocks.append(
             {
                 "fact_id": meta.get("fact_id", ""),
+                "topic_key": _topic_key,
                 "extracted_at": meta.get("extracted_at", ""),
                 "source_session": meta.get("source_session", ""),
+                "supersedes": _supersedes,
+                "status": meta.get("status", "active"),
+                "superseded_at": _superseded_at,
                 "text": fact_text,
             }
         )
@@ -130,15 +148,104 @@ def _existing_fact_ids() -> set[str]:
     return {b["fact_id"] for b in _parse_blocks()}
 
 
-def _append_block(text: str, fid: str, source_session: str) -> None:
-    """Append a single fact block to persistent_context.md."""
+def _find_active_by_topic_key(topic_key: str) -> dict[str, Any] | None:
+    """Find the active fact block with the given topic_key, if any (WQ-075)."""
+    if not topic_key:
+        return None
+    for block in _parse_blocks():
+        if block.get("topic_key") == topic_key and block.get("status") == "active":
+            return block
+    return None
+
+
+def _mark_superseded(fact_id: str) -> None:
+    """Mark an existing fact block as superseded in-place (WQ-075).
+
+    Rewrites persistent_context.md, changing only the status and superseded_at
+    fields for the matching fact_id. All other content preserved exactly.
+    Fail-safe: exceptions are suppressed.
+    """
+    try:
+        if not _CONTEXT_FILE.exists():
+            return
+        content = _CONTEXT_FILE.read_text(encoding="utf-8")
+        now = datetime.now(timezone.utc).isoformat()
+
+        # Find and update the block matching this fact_id.
+        # Strategy: split on frontmatter delimiters, find the block,
+        # update status and superseded_at fields in the frontmatter.
+        lines = content.splitlines(keepends=True)
+        updated_lines: list[str] = []
+        in_target_frontmatter = False
+        found_target = False
+
+        i = 0
+        while i < len(lines):
+            line = lines[i]
+            stripped = line.strip()
+
+            if stripped == "---":
+                # Could be start or end of frontmatter
+                if not in_target_frontmatter and not found_target:
+                    # Look ahead for fact_id match
+                    lookahead = []
+                    j = i + 1
+                    while j < len(lines) and lines[j].strip() != "---":
+                        lookahead.append(lines[j])
+                        j += 1
+                    fm_text = "".join(lookahead)
+                    if f"fact_id: {fact_id}" in fm_text:
+                        in_target_frontmatter = True
+                        found_target = True
+                        updated_lines.append(line)
+                        i += 1
+                        continue
+
+                if in_target_frontmatter:
+                    # End of target frontmatter
+                    in_target_frontmatter = False
+                    updated_lines.append(line)
+                    i += 1
+                    continue
+
+            if in_target_frontmatter:
+                if stripped.startswith("status:"):
+                    updated_lines.append(f"status: superseded\n")
+                elif stripped.startswith("superseded_at:"):
+                    updated_lines.append(f"superseded_at: {now}\n")
+                else:
+                    updated_lines.append(line)
+            else:
+                updated_lines.append(line)
+
+            i += 1
+
+        if found_target:
+            _CONTEXT_FILE.write_text("".join(updated_lines), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _append_block(
+    text: str,
+    fid: str,
+    source_session: str,
+    *,
+    topic_key: str | None = None,
+    supersedes: str | None = None,
+) -> None:
+    """Append a single fact block to persistent_context.md (v2 — WQ-075)."""
     _CONTEXT_FILE.parent.mkdir(parents=True, exist_ok=True)
     now = datetime.now(timezone.utc).isoformat()
     block = (
         "---\n"
         f"fact_id: {fid}\n"
+        f"topic_key: {topic_key or 'null'}\n"
         f"extracted_at: {now}\n"
         f"source_session: {source_session}\n"
+        f"supersedes: {supersedes or 'null'}\n"
+        "status: active\n"
+        "superseded_at: null\n"
         "---\n"
         f"{text}\n"
     )
@@ -169,15 +276,24 @@ def _save_meta(data: dict[str, Any]) -> None:
 # Public API
 # ---------------------------------------------------------------------------
 
-def write_fact(text: str, source_session: str) -> bool:
+def write_fact(
+    text: str,
+    source_session: str,
+    *,
+    topic_key: str | None = None,
+) -> bool:
     """Write a new semantic fact to persistent_context.md.
 
-    Normalizes the text, computes fact_id, and appends a YAML-frontmatter
-    block if the fact is not already present (dedup by fact_id).
+    v2 (WQ-075): When topic_key is provided and an active fact with the same
+    topic_key exists, the prior fact is marked superseded and the new fact is
+    appended with a supersedes pointer.  When topic_key is None, the v1
+    append-only path is used unchanged.
 
     Args:
         text:           Human-readable fact text.
         source_session: Session ID for provenance tracking.
+        topic_key:      Optional semantic key for supersession. When provided,
+                        replaces the active fact with the same key.
 
     Returns:
         True if the fact was written (new).
@@ -190,7 +306,15 @@ def write_fact(text: str, source_session: str) -> bool:
     if fid in _existing_fact_ids():
         return False
 
-    _append_block(text.strip(), fid, source_session)
+    # WQ-075 — Supersession: replace prior active fact with same topic_key.
+    supersedes: str | None = None
+    if topic_key:
+        prior = _find_active_by_topic_key(topic_key)
+        if prior:
+            supersedes = prior["fact_id"]
+            _mark_superseded(prior["fact_id"])
+
+    _append_block(text.strip(), fid, source_session, topic_key=topic_key, supersedes=supersedes)
 
     meta = _load_meta()
     meta["last_extraction_at"] = datetime.now(timezone.utc).isoformat()
@@ -200,8 +324,11 @@ def write_fact(text: str, source_session: str) -> bool:
     return True
 
 
-def read_facts(max_n: int = 10) -> list[str]:
+def read_facts(max_n: int = 10, *, include_superseded: bool = False) -> list[str]:
     """Return up to max_n most recent fact texts for session-start injection.
+
+    v2 (WQ-075): By default returns only active facts. Set include_superseded=True
+    to include superseded facts (useful for /debug or history inspection).
 
     Returns the last max_n facts in insertion order (oldest to newest within
     the cap). Provides recency bias while respecting the injection cap.
@@ -210,12 +337,15 @@ def read_facts(max_n: int = 10) -> list[str]:
     Do not read persistent_context.md directly from injection paths.
 
     Args:
-        max_n: Maximum number of facts to return. Default 10 (v1 cap).
+        max_n:               Maximum number of facts to return. Default 10 (v1 cap).
+        include_superseded:  When True, include superseded facts. Default False.
 
     Returns:
         List of human-readable fact strings. Empty list if no facts exist.
     """
     blocks = _parse_blocks()
+    if not include_superseded:
+        blocks = [b for b in blocks if b.get("status") == "active"]
     recent = blocks[-max_n:] if len(blocks) > max_n else blocks
     return [b["text"] for b in recent]
 
@@ -234,6 +364,26 @@ def was_session_extracted(session_id: str) -> bool:
     """
     meta = _load_meta()
     return meta.get("last_extracted_session") == session_id
+
+
+def mark_session_extracted(session_id: str) -> None:
+    """Mark a session as evaluated for extraction without requiring a fact write.
+
+    Used by session-end extraction (WQ-073) when the extraction pipeline runs
+    but produces no new facts. Prevents re-triggering extraction for the same
+    session on repeated close signals.
+
+    Idempotent: safe to call multiple times for the same session_id.
+    Fail safe: all exceptions are suppressed.
+    """
+    try:
+        meta = _load_meta()
+        meta["last_extracted_session"] = session_id
+        if "last_extraction_at" not in meta:
+            meta["last_extraction_at"] = datetime.now(timezone.utc).isoformat()
+        _save_meta(meta)
+    except Exception:
+        pass
 
 
 def get_metadata() -> dict[str, Any]:

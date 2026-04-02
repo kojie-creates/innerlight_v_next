@@ -11,6 +11,7 @@ BLOCKED_STAGE_MAP = {
     "delivery_bundle_packaging": ("execution", "Build Orchestrator"),
     "pdf_theme_compliance": ("quality", "Renderer / Theme Guardian"),
     "artifact_handoff": ("capability", "Capability / Handoff Agent"),
+    "outcome_validation": ("release", "Runtime Truth Keeper"),
     "verifier_layer": ("truth", "Verifier"),
 }
 

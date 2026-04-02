@@ -86,9 +86,9 @@ class PermissionDecision:
     decision:  Canonical permission state. One of:
                "allow" — proceed with dispatch
                "deny"  — block; reason carries the explicit rejection
-               "ask"   — stubbed; treated as allow until confirmation
-                         mechanism is implemented (see WQ-FUTURE comment
-                         in HostRouter.permission_check())
+               "ask"   — blocks execution until explicit user confirmation
+                         (WQ-076). Router surfaces a confirmation request
+                         and waits for user response on the next turn.
     reason:    Always populated. Explains the decision.
     tool_name: The command/tool that was evaluated.
     """
@@ -96,6 +96,30 @@ class PermissionDecision:
     decision: Literal["allow", "deny", "ask"]
     reason: str
     tool_name: str
+
+
+@dataclass(frozen=True)
+class PendingConfirmation:
+    """
+    WQ-076 — Pending `ask` confirmation state.
+
+    Created when permission_check() returns decision="ask".
+    Stored in AppState.pending_confirmation until the user responds
+    or the turn window expires (fail-closed).
+
+    Fields:
+        tool_name:       Command awaiting confirmation.
+        reason:          Why confirmation was requested.
+        requested_at_turn: Turn number when confirmation was requested.
+        raw_input:       Original user input that triggered the command.
+        args_text:       Parsed arguments for the command.
+    """
+
+    tool_name: str
+    reason: str
+    requested_at_turn: int
+    raw_input: str
+    args_text: str
 
 
 @dataclass(frozen=True)
@@ -201,3 +225,23 @@ class AppState:
     # WQ-069 — Monotonic counter for issuing dispatch_sequence values.
     # Incremented at each attestation issuance. First issued sequence = 1.
     attestation_sequence_counter: int = field(default=0)
+
+    # WQ-074 — Context-pressure extraction trigger state.
+    # turn_number: monotonically incremented on every route() call.
+    # last_extraction_turn: turn_number at which extraction last ran.
+    # Used for debounce: extraction skips if turn_number - last_extraction_turn < debounce window.
+    turn_number: int = 0
+    last_extraction_turn: int = 0
+
+    # WQ-077 — Outcome Boundary state.
+    # Tracks the most recent outcome validation verdict for /debug observability.
+    # None until first outcome validation runs this session.
+    # Values: "release_cleared" | "release_blocked" | None
+    last_outcome_validation_verdict: str | None = field(default=None)
+    last_outcome_validation_reason: str = ""
+
+    # WQ-076 — `ask` confirmation mechanism state.
+    # pending_confirmation: set when permission_check() returns "ask".
+    # Cleared on user confirm/deny or turn-window expiry (fail-closed).
+    # None when no confirmation is pending.
+    pending_confirmation: "PendingConfirmation | None" = field(default=None)
