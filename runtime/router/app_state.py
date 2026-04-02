@@ -65,6 +65,19 @@ class IntegrityResult:
 
 
 @dataclass(frozen=True)
+class AdmissibilityResult:
+    """
+    WQ-067 — Result of an admissibility gate evaluation.
+
+    admissible: True when the action may proceed; False when blocked.
+    reason:     Always populated. Explains the decision.
+    """
+
+    admissible: bool
+    reason: str
+
+
+@dataclass(frozen=True)
 class PermissionDecision:
     """
     WQ-043 — Result of a permission_check() evaluation.
@@ -83,6 +96,30 @@ class PermissionDecision:
     decision: Literal["allow", "deny", "ask"]
     reason: str
     tool_name: str
+
+
+@dataclass(frozen=True)
+class AttestationPayload:
+    """
+    WQ-069 — Commit attestation proof object.
+
+    Produced exclusively by the commit boundary gate pass path.
+    Required on every _dispatch() call. No default or inferred attestation.
+    Consumed (cleared to None) inside _dispatch() after validation.
+
+    Fields map to Commit-Bound Contract v0.2 admissibility conditions:
+        attester              → Authority Validity (condition 1)
+        turn_class            → Causal Provenance (condition 2)
+        resolved_provider     → Causal Provenance (condition 2)
+        admissibility_reason  → Causal Integrity (condition 3)
+        dispatch_sequence     → Time-of-Resolution Consistency (condition 6)
+    """
+
+    attester: str              # required: "commit_boundary_gate"
+    turn_class: str            # required: non-empty; matches active turn
+    resolved_provider: str     # required: non-empty; matches _dispatch() provider arg
+    admissibility_reason: str  # required: non-empty; from AdmissibilityResult.reason
+    dispatch_sequence: int     # required: > 0; strictly greater than last consumed
 
 
 @dataclass
@@ -135,3 +172,32 @@ class AppState:
     # read it without re-derivation. Set after every continuation checkpoint
     # in _handle_general_conversation(). None until first checkpoint runs.
     last_continuation_verdict: "ContinuationVerdict | None" = field(default=None)
+
+    # WQ-067 — Most recent admissibility gate evaluation result.
+    # Updated at every pre-routing and commit-boundary gate evaluation.
+    # None until the first route() call this session.
+    last_admissibility_result: "AdmissibilityResult | None" = field(default=None)
+
+    # WQ-068 — Non-Bypassable Execution Choke Point.
+    # One-shot dispatch clearance token. Set to True exclusively by the commit
+    # boundary gate pass path immediately before a _dispatch() call.
+    # Consumed (reset to False) by _dispatch() itself.
+    # _dispatch() fails closed when this is False — execution cannot proceed
+    # without explicit gate clearance regardless of call path.
+    dispatch_cleared: bool = False
+
+    # WQ-069 — Attestation Enforcement Binding.
+    # pending_attestation: proof object produced exclusively by the commit
+    # boundary gate pass path, after admissible=True and before
+    # dispatch_cleared=True. Consumed (cleared to None) inside _dispatch()
+    # after validation. _dispatch() fails closed if None or invalid.
+    pending_attestation: "AttestationPayload | None" = field(default=None)
+
+    # WQ-069 — Last consumed dispatch_sequence value.
+    # Enforces freshness: incoming attestation.dispatch_sequence must be
+    # strictly greater than this. Initialized to 0 (issued sequences start at 1).
+    last_consumed_attestation_sequence: int = 0
+
+    # WQ-069 — Monotonic counter for issuing dispatch_sequence values.
+    # Incremented at each attestation issuance. First issued sequence = 1.
+    attestation_sequence_counter: int = field(default=0)

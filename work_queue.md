@@ -1508,3 +1508,150 @@
   - Enforcement guarantee language that answers: "what makes this impossible to bypass and impossible to influence from"
   - Foundation for: residual influence elimination, drift resistance, trust boundary integrity under optimization pressure
 
+## WQ-067 — Admissibility Gate Implementation
+
+- **date:** 2026-04-02
+- **status:** closed
+- **closed_date:** 2026-04-02
+- **resolution:** End state already satisfied at time of queue processing. `runtime/admissibility/admissibility_gate.py` exists and is complete — both `evaluate_pre_routing()` and `evaluate_commit_boundary()` implemented with fail-closed behavior and WQ-066 structural conditions documented. Gate is wired unconditionally in `host_router.py` at pre-routing (line ~221) and all three `_dispatch()` commit boundary call sites (lines ~520, ~633, ~764). All WQ-067 success criteria confirmed present in current source-of-truth files. No implementation action required. Closed without further execution.
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:**
+  - Architect (advisory — WQ-065 and WQ-066 define the gate's architectural placement and invariants)
+- **source:** enforcement_insertion
+- **goal:**
+  - Enforce admissibility as a required runtime evaluation step before any action execution
+- **context:**
+  - WQ-065 defined the admissibility layer (decision boundary, topology, authority model)
+  - WQ-066 defined non-bypassable enforcement conditions (gate monopoly, mutation encapsulation, shadow influence elimination)
+  - Commit-Bound Contract v0.2 formalizes the governing invariant
+  - This ticket implements the gate that makes those definitions runtime-binding
+- **specification:**
+  - Insert an admissibility evaluation step between signal resolution and action dispatch
+  - The gate must receive: resolved signal payload, execution intent
+  - The gate must output: `admissible: true | false`, optional rejection reason
+- **success_criteria:**
+  - All execution attempts pass through admissibility gate
+  - If `admissible = false`, execution is blocked
+  - No execution path exists that skips this evaluation
+  - Gate executes on every action path (no conditional invocation)
+  - Gate is synchronous with execution flow (no deferred evaluation)
+- **constraints:**
+  - Must conform to architectural placement defined in WQ-065 (pre-routing gate + commit boundary gate wrapping `_dispatch()`)
+  - Must enforce the four structural conditions from WQ-066 (gate monopoly, mutation encapsulation, self-containment, unconditional evaluation)
+  - No conditional bypass paths
+  - Fail closed on any evaluation failure
+- **invariant_enforced:**
+  - No action executes without passing admissibility evaluation
+- **files_to_review:**
+  - `runtime/signal/signal_engine.py`
+  - `server/main.py`
+  - `runtime/router/host_router.py`
+
+## WQ-068 — Non-Bypassable Execution Choke Point
+
+- **date:** 2026-04-02
+- **status:** closed
+- **closed_date:** 2026-04-02
+- **resolution:** End state already satisfied at time of queue processing. `runtime/router/host_router.py` `_dispatch()` (lines 1031–1070) is the single execution path for all model generation. `dispatch_cleared` one-shot token (defined in `app_state.py` line 163) is set exclusively after commit boundary gate pass at each of the three call sites (lines 544, 661, 1008) and consumed inside `_dispatch()` (line 1064). Fail-closed behavior confirmed: when `dispatch_cleared` is False, `router.dispatch_choke_blocked` is recorded and `""` returned immediately. No direct calls to `host_registry[...]` or `conversation_handler` exist outside `_dispatch()`. All WQ-068 success criteria confirmed present in current source-of-truth files. No implementation action required. Closed without further execution.
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:**
+  - Architect (advisory — WQ-066 defines the non-bypassability conditions this ticket implements)
+- **source:** enforcement_insertion
+- **goal:**
+  - Ensure there is exactly one execution path, and it cannot bypass enforcement layers
+- **context:**
+  - WQ-066 defined four structural conditions for non-bypassable enforcement: gate monopoly on dispatch, gate encompasses all forward-affecting state mutation, gate is self-contained, gate cannot be conditionalized
+  - This ticket implements the topological constraint that makes bypass structurally impossible
+  - WQ-067 must exist before this ticket can fully wrap the enforcement path
+- **specification:**
+  - Refactor execution flow to route all actions through a single dispatch function/module
+  - Remove or block any alternate execution entry points
+  - Enforcement layers (admissibility + attestation) must sit inside this path
+- **success_criteria:**
+  - Static analysis shows a single entry point to execution
+  - Attempted direct execution outside the choke point fails or is unreachable
+  - Enforcement layers cannot be skipped under any code path
+  - No direct calls to execution handlers outside the choke point
+  - All agents/components use the same dispatch interface
+- **constraints:**
+  - Prerequisite: WQ-067 (admissibility gate) must be implemented first
+  - Must preserve existing execution behavior for admissible states
+  - No alternate entry points permitted
+- **invariant_enforced:**
+  - Execution has a single, non-bypassable path
+
+## WQ-069 — Attestation Enforcement Binding
+
+- **date:** 2026-04-02
+- **status:** closed
+- **closed_date:** 2026-04-02
+- **resolution:** Architect defined canonical/schemas/commit_attestation_schema_v0_1.md (5-field AttestationPayload, validation rules, issuance + consumption patterns) and canonical/schemas/commit_bound_contract_v0_2.md (sourced from uploaded PDF). Engineering implemented: AttestationPayload frozen dataclass in app_state.py; 3 new AppState fields (pending_attestation, last_consumed_attestation_sequence, attestation_sequence_counter); attestation issuance at all 3 commit boundary gate pass sites in host_router.py (before dispatch_cleared=True); attestation validation block inside _dispatch() (after dispatch_cleared check, before handler invocation); fail-closed on None, structural failure, wrong attester, block-reason, stale sequence. 20 explicit tests covering all block paths and valid-pass path. QA: PASS. Runtime Truth Keeper: truth_cleared_final_report.
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:**
+  - Architect (advisory — Commit-Bound Contract v0.2 and Attestation Schema v0.1 define the proof model)
+- **source:** enforcement_insertion
+- **goal:**
+  - Bind execution permission to valid attestation per contract schema
+- **context:**
+  - Commit-Bound Contract v0.2 defines the governing invariant and admissibility conditions
+  - Commit Attestation Schema v0.1 defines the proof fields and their contract mappings
+  - WQ-067 implements the admissibility gate
+  - WQ-068 ensures a single execution path
+  - This ticket requires attestation as a binding condition on that path
+- **specification:**
+  - Require attestation payload on all execution requests
+  - Validate attestation against Attestation Schema v0.1 and Commit-Bound Contract v0.2
+  - Validation must include: structural validity (schema match), semantic validity (required fields present and consistent)
+- **success_criteria:**
+  - Execution without attestation is rejected
+  - Invalid or malformed attestation blocks execution
+  - Valid attestation permits execution (assuming admissibility passed)
+  - No default or inferred attestation allowed
+  - Validation is deterministic and fails closed
+- **constraints:**
+  - Prerequisite: WQ-067 (admissibility gate) and WQ-068 (choke point) must be implemented first
+  - No default attestation — every execution must carry explicit proof
+  - Validation must be deterministic
+  - Fail closed on any validation failure
+- **invariant_enforced:**
+  - No execution occurs without valid attested truth
+
+## WQ-070 — System-Wide Admissibility Closure Enforcement
+
+- **date:** 2026-04-02
+- **status:** open
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:**
+  - Architect (advisory — WQ-065, WQ-066, and Commit-Bound Contract v0.2 define the admissibility model this ticket extends to full lifecycle)
+- **source:** invariant_extension
+- **goal:**
+  - Extend admissibility and non-participation from a boundary condition to a system-wide invariant, ensuring inadmissible states cannot be introduced, reconstructed, or exert influence anywhere in the system lifecycle
+- **context:**
+  - WQ-067 enforces admissibility at the execution boundary (entry condition)
+  - WQ-068 ensures enforcement cannot be skipped (single path)
+  - WQ-069 binds execution to validated truth (attestation)
+  - These three enforce admissibility at the boundary. This ticket extends enforcement to the full lifecycle: internal state mutation, temporal composition, and indirect influence channels
+  - Without this, boundary exclusion holds but inadmissible states can re-enter via internal mutation, multi-step composition, or indirect influence paths
+- **specification:**
+  - State transition enforcement: all state mutations must preserve admissibility. Any operation that produces an inadmissible state must be blocked or normalized to an admissible state
+  - Influence path neutralization: inadmissible states must not affect routing decisions, scoring mechanisms, or prioritization/pressure signals. Any indirect influence channel must explicitly ignore or nullify inadmissible inputs
+  - Temporal composition safety: sequences of individually admissible steps must not produce inadmissible outcomes. Multi-step flows must be validated for admissibility closure across transitions
+  - Post-boundary enforcement: admissibility must be re-validated or guaranteed invariant after execution steps. No "trusted internal state" exemption allowed
+- **success_criteria:**
+  - No state mutation path produces an inadmissible state
+  - No indirect system component (routing, scoring, etc.) is influenced by inadmissible inputs
+  - Multi-step execution flows cannot compose into inadmissible outcomes
+  - Inadmissible states are non-representable in persistent state, or immediately rejected/neutralized upon emergence
+  - No silent degradation — inadmissible influence must be zeroed, not dampened
+- **constraints:**
+  - Prerequisite: WQ-067, WQ-068, and WQ-069 must be implemented first
+  - Enforcement must apply globally, not limited to execution boundary
+  - No reliance on detection after the fact — violations must be prevented, not corrected retroactively
+  - No silent degradation
+- **invariant_enforced:**
+  - The system is closed under admissibility — no operation can produce, propagate, or be influenced by an inadmissible state
+
