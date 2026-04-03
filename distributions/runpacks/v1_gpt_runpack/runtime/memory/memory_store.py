@@ -69,6 +69,20 @@ def _load_store() -> None:
 # Load on import so count() and the store reflect prior session state.
 _load_store()
 
+# Events before this index were loaded from disk (prior sessions).
+# Events at or after this index were appended during the current process run.
+_session_start_index: int = len(_store)
+
+
+def session_events() -> list[dict[str, Any]]:
+    """
+    Return only events appended during the current process run.
+
+    Excludes events loaded from disk at module init (i.e. from prior sessions).
+    Used for session-scoped duplicate checks that must not cross session boundaries.
+    """
+    return list(_store[_session_start_index:])
+
 
 def append(event: dict[str, Any]) -> None:
     """
@@ -118,6 +132,19 @@ def read_all(n: int = 20) -> list[dict[str, Any]]:
         A list of memory_event dicts, most recent first. Empty list if none recorded.
     """
     return list(reversed(_store[-n:]))
+
+
+def get_all_events() -> list[dict[str, Any]]:
+    """
+    Return all memory events in chronological order (oldest first).
+
+    Intended for use by the retrieval layer only. Does not apply any limit.
+    Do not use this as a replacement for read_all() in injection contexts.
+
+    Returns:
+        A shallow copy of the full _store list in insertion (chronological) order.
+    """
+    return list(_store)
 
 
 def create_event(

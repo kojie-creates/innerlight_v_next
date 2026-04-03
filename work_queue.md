@@ -1972,3 +1972,35 @@
   - Do not introduce non-structural language (ethics, policy framing)
   - Do not expand beyond this boundary definition problem
   - Maintain truthfulness: no claim of guaranteed real-world safety
+
+## WQ-078 — Tighten Runtime Enforcement: Topology, Provider Gate, Integrity Validation
+
+- **date:** 2026-04-02
+- **status:** closed
+- **closed_date:** 2026-04-03
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **resolution:** `multi_agent_execution` replaced with `agent_topology` (none/declared/active) and `orchestration_mode` (single-router/multi-agent-handoff) across all runtime surfaces. `integrity_mode` validated at construction, `"enforced"` accepted alongside `"strict"`, surfaced in `/runtime` and `/debug`. `persistent_facts_count` and `persistence_state` (active/empty/unavailable) added to `/runtime`. Warnings list added: fires for unevaluated provider gate during execution-ready state and zero persistent facts. Host shims (gpt, claude), conversation mediator, canonical schemas, runtime terminology, and `host_wrapper_spec.md` Section 11 all updated. Command routing path unchanged. QA: 9/9 PASS. Truth: cleared.
+- **supporting_roles:**
+  - Engineering (implementation after architectural definition)
+  - QA Tester (post-implementation validation)
+  - Runtime Truth Keeper (post-QA truth check)
+- **source:** runtime observation — latent agent topology, provider capability state, and integrity validation can be mistaken for active multi-agent execution
+- **goal:**
+  - Tighten runtime enforcement so declared agent topology, provider capability state, and integrity validation cannot be mistaken for active multi-agent execution
+- **tasks:**
+  - Distinguish declared process agents from currently executable agents in runtime status surfaces
+  - Add an explicit runtime field for `orchestration_mode` with allowed values: `single-router`, `multi-agent-handoff`
+  - Fail or warn when provider capability gate remains `not_yet_evaluated` during execution-ready state
+  - Upgrade integrity check from skip/permissive to an enforced validation path for routed commands
+  - Define when `persistent_facts` may remain zero without triggering a diagnostic warning
+- **success_criteria:**
+  - Runtime output clearly separates topology definition from active execution state
+  - Multi-agent status cannot be inferred when no handoff packet or active owner exists
+  - Execution-ready runs surface provider and integrity softness as explicit warnings or blockers
+  - Operators can tell whether persistence is intentionally absent or missing
+- **constraints:**
+  - Preserve current command routing path
+  - Do not enable multi-agent execution during validation work
+  - Do not change packet validation semantics without a dedicated contract update

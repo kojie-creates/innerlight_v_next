@@ -70,7 +70,31 @@ the renderer (`render_client_package.py`) during `/client` execution. Both PDFs 
 - `packaging_readiness == "ready"` (requires `file_creation`, `pdf_rendering`, `package_creation`)
 
 **Prior state:** `rendered`
+**Next state:** `outcome_validated`
+
+---
+
+### `outcome_validated`
+
+**Definition:** The packaged output has passed outcome validation and is cleared for delivery.
+Outcome validation confirms that the output meets release conditions — structurally distinct
+from execution admissibility (pre-execution) and delivery mechanics (artifact_handoff).
+
+**Observable trigger:** Runtime Truth Keeper has validated the output against release conditions
+and issued a release clearance verdict (`release_cleared`).
+
+**Evidence fields:**
+- `outcome_validation_verdict` is `release_cleared`
+- `outcome_validation_timestamp` is set
+- `outcome_validation_verifier` is `runtime_truth_keeper`
+
+**Prior state:** `packaged`
 **Next state:** `handed_off`
+
+**Blocked stage when failed:** `outcome_validation` — output is packaged but does not meet
+release conditions. Reason is reported explicitly.
+
+**Authority:** `canonical/governance/outcome_boundary.md`
 
 ---
 
@@ -88,7 +112,7 @@ in the handoff packet is non-`"none"`.
 - `handoff_packet.delivery_mode != "none"`
 - `handoff_packet.execution_status == "executed"`
 
-**Prior state:** `packaged`
+**Prior state:** `outcome_validated`
 **Next state:** `user_visible`
 
 ---
@@ -113,7 +137,7 @@ of `/client` completion. This is the highest-confidence delivery state.
 ## Lifecycle Summary
 
 ```
-staged → rendered → packaged → handed_off → user_visible
+staged → rendered → packaged → outcome_validated → handed_off → user_visible
 ```
 
 | State | Trigger | Key Evidence |
@@ -121,6 +145,7 @@ staged → rendered → packaged → handed_off → user_visible
 | `staged` | Profile JSON written | `profile_json_path` exists |
 | `rendered` | PDFs generated and verified | Both PDFs pass compliance check |
 | `packaged` | Zip bundle created | `package_creation: true` |
+| `outcome_validated` | RTK release clearance issued | `outcome_validation_verdict: release_cleared` |
 | `handed_off` | Handoff packet issued | `last_handoff_packet` non-empty, `delivery_mode != "none"` |
 | `user_visible` | Delivery access confirmed | `delivery_access_confirmed: true` |
 
@@ -135,7 +160,8 @@ A lifecycle may halt at any state if a blocker is encountered.
 | Before `staged` | `artifact_inputs_missing` | Profile not found or hydration failed |
 | `staged` | `pdf_render_or_delivery` | Renderer failed or PDFs did not pass compliance |
 | `rendered` | `pdf_render_or_delivery` | Package creation failed |
-| `packaged` | `artifact_handoff` | Delivery bundle could not be placed |
+| `packaged` | `outcome_validation` | Output does not meet release conditions |
+| `outcome_validated` | `artifact_handoff` | Delivery bundle could not be placed |
 | `handed_off` | *(reported, not blocked)* | `delivery_access_confirmed: false` — delivery unconfirmed |
 
 When a lifecycle halts, the `blocked_stage` field in the handoff packet and event state
@@ -153,6 +179,7 @@ of them.
 | `staged` | Profile JSON on disk (no dedicated field) |
 | `rendered` | PDF compliance check result (internal) |
 | `packaged` | `host_probe_results.package_creation` |
+| `outcome_validated` | `outcome_validation_verdict` (new — WQ-077) |
 | `handed_off` | `last_handoff_packet.delivery_mode` |
 | `user_visible` | `host_probe_results.delivery_access_confirmed` |
 

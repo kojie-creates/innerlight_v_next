@@ -848,6 +848,25 @@ Recommended distinction:
 
 This preserves strict command observability without making typo events appear as runtime failure.
 
+### Runtime status surfaces (WQ-078)
+
+The `/runtime` and `/debug` commands expose the following operator-facing fields introduced by WQ-078:
+
+| Field | Allowed Values | Purpose |
+|-------|---------------|---------|
+| `agent_topology` | `none`, `declared`, `active` | Whether process agents are absent, defined but inactive, or actively executing. Replaces `multi_agent_execution`. |
+| `orchestration_mode` | `single-router`, `multi-agent-handoff` | Whether routing is single-router (current) or multi-agent. When `single-router`, `agent_topology` must not be `active`. |
+| `integrity_mode` | `permissive`, `strict`, `enforced` | Current integrity enforcement level. `permissive` flags mismatches; `strict` and `enforced` block on mismatch. |
+| `persistent_facts_count` | integer >= 0 | Number of active persistent facts in Tier 4 storage. |
+| `persistence_state` | `active`, `empty`, `unavailable` | Whether persistence has facts (`active`), is writable but empty (`empty`), or path is missing/unwritable (`unavailable`). |
+
+**Warnings list**: `/runtime` may include a `warnings:` block when runtime softness is detected. Current warning conditions:
+
+- `provider_capability_gate: not_yet_evaluated during execution-ready state` — the provider gate has not been evaluated despite `execution_readiness: complete`.
+- `persistent_facts: zero` — persistent facts count is zero; operator should verify whether this is intentional.
+
+Warnings are informational. They do not block execution or downgrade readiness.
+
 ---
 
 ## Section 12 — Command Lifecycle

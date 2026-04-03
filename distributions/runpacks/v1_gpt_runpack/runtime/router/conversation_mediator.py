@@ -195,13 +195,13 @@ class ConversationMediator:
         from conversational content.  Unresolved agent context must not silently
         default to base mode without an explicit decision.
 
-        v1 reads `multi_agent_execution` from runtime health state as the
-        OS-level agent activation indicator.
+        WQ-078: reads `agent_topology` from runtime health state as the
+        OS-level agent activation indicator. Replaces `multi_agent_execution`.
         """
-        multi_agent = health.get("multi_agent_execution", "disabled")
-        _INACTIVE = {"disabled", "", None}
+        agent_topology = health.get("agent_topology", "none")
+        _INACTIVE = {"none", "declared", "", None}
 
-        active_agent = "" if multi_agent in _INACTIVE else str(multi_agent)
+        active_agent = "" if agent_topology in _INACTIVE else str(agent_topology)
 
         ctx.active_agent = active_agent
         ctx.agent_activation_resolved = True
