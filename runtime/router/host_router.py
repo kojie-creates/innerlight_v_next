@@ -297,7 +297,7 @@ class HostRouter:
             )
 
         stripped, observed_first_token, command_token, args_text, boundary_mode = (
-            self._resolve_command_boundary(raw_input)
+            self._resolve_multiline_boundary(raw_input)
         )
 
         # --- Conversation paths: events record normally (not command-admissible). ---
@@ -1650,7 +1650,17 @@ class HostRouter:
             # decisions, signal classification, memory tiers, or diagnostics.
             # No _finalize_route_state(), no _record_event() — only the
             # structurally isolated rejection counter is incremented.
+            # State packet IS populated so /runtime and /debug reflect current turn.
             self._inadmissible_rejection_count += 1
+            self.last_state_packet = asdict(self._build_state_packet(
+                mode="command",
+                command_name=command_name,
+                command_category="invalid",
+                validation_status="invalid_command",
+                execution_status="invalid_command",
+                blocked_stage="",
+                host_probe_results={},
+            ))
             return RouteResult(
                 mode="command",
                 response_text=self._format_invalid_command(command_name),
@@ -1660,21 +1670,28 @@ class HostRouter:
         schema = self.schemas.get(command_name)
         if not schema:
             # Section 6A — Non-realizable inadmissible state invariant.
-            # Schema-unbound commands produce zero observable change in routing
-            # decisions, signal classification, memory tiers, or diagnostics.
+            # Schema-unbound commands are structurally equivalent to invalid
+            # commands — a missing schema is not a resolvable runtime condition.
             # No _finalize_route_state(), no _record_event() — only the
             # structurally isolated rejection counter is incremented.
+            # State packet IS populated so /runtime and /debug reflect current turn.
             self._inadmissible_rejection_count += 1
+            self.last_state_packet = asdict(self._build_state_packet(
+                mode="command",
+                command_name=command_name,
+                command_category="invalid",
+                validation_status="invalid_command",
+                execution_status="invalid_command",
+                blocked_stage="",
+                host_probe_results={},
+            ))
             return RouteResult(
                 mode="command",
-                response_text=self._format_blocked(
-                    command_name, "schema_missing_or_unusable"
-                ),
+                response_text=self._format_invalid_command(command_name),
                 payload={
                     "command": command_name,
-                    "status": "blocked",
+                    "status": "invalid_command",
                     "reason": "schema_missing_or_unusable",
-                    "blocked_stage": "schema_binding",
                 },
             )
 
@@ -3089,6 +3106,35 @@ class HostRouter:
 
         return stripped, first_token, "", "", "conversation"
 
+    def _resolve_multiline_boundary(
+        self, raw_input: str
+    ) -> tuple[str, str, str, str, str]:
+        """Newline-aware command boundary resolution.
+
+        Scans each line of multiline input independently. The first
+        slash-prefixed line wins command routing; lines after it are
+        appended to args_text. If no slash-prefixed line exists, falls
+        through to single-line conversation behavior.
+
+        Zero behavioral change for single-line input.
+        """
+        if "\n" not in raw_input:
+            return self._resolve_command_boundary(raw_input)
+
+        lines = raw_input.split("\n")
+        for idx, line in enumerate(lines):
+            result = self._resolve_command_boundary(line)
+            _stripped, _first, _cmd, _args, _mode = result
+            if _mode == "slash_prefixed":
+                # Append remaining lines as continuation args.
+                remaining = "\n".join(lines[idx + 1 :]).strip()
+                if remaining:
+                    _args = f"{_args}\n{remaining}".strip() if _args else remaining
+                return _stripped, _first, _cmd, _args, _mode
+
+        # No slash-prefixed line found — full input is conversation.
+        return self._resolve_command_boundary(raw_input)
+
     @staticmethod
     def _extract_client_target(args_text: str) -> str:
         if not args_text.strip():
@@ -3208,13 +3254,12 @@ class HostRouter:
         Returns True when the RouteResult was produced by a path that should
         leave zero observable change on routing, signal, memory, or diagnostics
         surfaces. Used by route() to skip deferred event recording.
+
+        After schema-missing reclassification, all inadmissible paths produce
+        status == "invalid_command". The blocked+schema_missing branch is
+        eliminated.
         """
-        status = result.payload.get("status")
-        if status == "invalid_command":
-            return True
-        if status == "blocked" and result.payload.get("reason") == "schema_missing_or_unusable":
-            return True
-        return False
+        return result.payload.get("status") == "invalid_command"
 
     @staticmethod
     def _single_line(value: str) -> str:
