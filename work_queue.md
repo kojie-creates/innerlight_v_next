@@ -2081,6 +2081,41 @@
   - `runtime/router/test_command_classification.py` (new)
   - `handoff_packets/architect_command_classification_boundaries.md` (new)
 
+## WQ-083 — Define and verify registry-to-runtime authority check for MCP-exposed commands
+
+- **date:** 2026-04-03
+- **status:** closed
+- **closed_date:** 2026-04-03
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:**
+  - Engineering
+  - QA Tester
+  - Runtime Truth Keeper
+- **source:** live observation — `/runtime` status showed `provider_capability_gate: not_yet_evaluated`; question surfaced whether successful `/runtime` execution proves command registry enforcement is intact
+- **goal:**
+  - Define the canonical two-layer authority model separating MCP capability gate enforcement from HostRouter registry enforcement, and produce a verification suite that proves each layer independently
+- **tasks:**
+  - Define canonical verification procedure for confirming a command exposed on MCP is still registered, schema-bound, and routed through live runtime correctly
+  - Specify minimum check set for command health: valid command execution, schema-shape compliance, invalid-command rejection semantics
+  - Determine whether MCP tool surface is sufficient to test invalid-command registry enforcement or whether raw dispatch surface is required
+  - Bound the distinction between endpoint availability and true registry authority
+  - Produce acceptance criteria for detecting status drift where invalid_command, incomplete, and blocked collapse at the runtime boundary
+- **success_criteria:**
+  - A command can be proven canonically valid only by matching registry presence and live runtime behavior
+  - MCP command health checks distinguish endpoint liveness from registry enforcement
+  - Invalid slash command handling is directly testable via HostRouter surface (declared untestable through MCP surface — gate intercepts first)
+  - Registry drift at the runtime boundary is detectable without inference
+- **constraints:**
+  - Do not treat successful /runtime execution alone as proof that command registry enforcement is intact
+  - Do not infer invalid-command behavior from valid-command success
+  - Do not introduce new status vocabulary
+  - Keep authority aligned to command_registry.md, innerlight_schemas.md, host_wrapper_spec.md, and runtime output
+- **resolution:** Two-layer authority model defined by Architect. Verification suite implemented as `test_registry_authority.py` (16 tests, 3 classes): `TestMCPCapabilityGate` (Layer 1 — MCP frozenset gate via `server.dispatch()`), `TestHostRouterRegistryEnforcement` (Layer 2 — registry + schema via `HostRouter.route()`), `TestRegistryMCPDrift` (cross-layer drift detection with bounded known gaps `/trace`, `/remember`). 16/16 pass; 234 total suite passes. QA PASS. RTK truth_cleared.
+- **files_changed:**
+  - `test_registry_authority.py` (new — 16 tests)
+
 ## WQ-082 — `/profile --save` must own full ingestion path for new slugs
 
 - **date:** 2026-04-03
