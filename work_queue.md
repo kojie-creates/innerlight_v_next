@@ -2004,3 +2004,42 @@
   - Preserve current command routing path
   - Do not enable multi-agent execution during validation work
   - Do not change packet validation semantics without a dedicated contract update
+
+## WQ-079 — Align Claude Runpack Manifest to Hierarchical Package Layout
+
+- **date:** 2026-04-03
+- **status:** closed
+- **closed_date:** 2026-04-03
+- **resolution:** Claude manifest (`claude_runpack_v1.md`) converted from flat to hierarchical layout matching GPT. All shared core files added (governance ×16, identity ×3, schemas ×7, runtime memory, authority-only mediation contract). Claude host overlay added (5 shim files + adapter). `__init__.py` required at all runtime subdirectory levels. Repackaged to `v1_claude_runpack.zip` (101 files, 187K). QA: 11/11 PASS. RTK: 6/6 PASS. Host purity verified — zero cross-host contamination. WQ-078 fields confirmed present in packaged entrypoint.
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:**
+  - Engineering (manifest update and repackage)
+  - QA Tester (post-implementation validation)
+  - Runtime Truth Keeper (post-QA truth check)
+  - Distribution Packager (repackage after implementation)
+- **source:** runtime observation — Claude manifest uses flat layout while GPT uses hierarchical; flat layout breaks Python relative imports and is missing files present in GPT manifest
+- **goal:**
+  - Align the Claude runpack manifest (`claude_runpack_v1.md`) to the same hierarchical Python package layout used by the GPT runpack manifest
+  - Ensure the Claude manifest includes all files present in the GPT shared core sections
+  - Add Claude-specific host shim files if they exist
+- **tasks:**
+  - Compare GPT and Claude manifests to identify missing shared core files in Claude manifest
+  - Update Claude manifest packaging rules from flat to hierarchical (matching GPT)
+  - Add missing canonical governance, identity, schemas, and runtime files to Claude manifest
+  - Add Claude host shim overlay section (claude_runtime_snapshot.py and any other claude shims)
+  - Require __init__.py at all runtime subdirectory levels (matching GPT)
+  - Require innerlight_bootstrap.py at runpack root (matching GPT)
+  - Repackage Claude runpack from updated manifest
+- **success_criteria:**
+  - Claude manifest uses hierarchical layout matching GPT manifest structure
+  - All shared core files from GPT manifest are present in Claude manifest
+  - Claude host-specific overlay includes all Claude shim files
+  - Repackaged Claude runpack resolves Python relative imports correctly
+  - No GPT or Grok adapters or shims included (host purity preserved)
+- **constraints:**
+  - Do not modify GPT manifest or runpack
+  - Do not change any runtime source files
+  - Preserve host purity rule
+  - Only update the manifest and repackage
