@@ -11,6 +11,14 @@ Four enforced properties:
   (3) Temporal composition safety  — multi-step flows validated across transitions
   (4) Post-execution integrity     — dispatch tokens consumed, no stale state after dispatch
 
+Relationship to host_wrapper_spec.md Section 6A:
+  The non-realizable inadmissible state invariant (Section 6A) complements this
+  guard. Section 6A prevents inadmissible command inputs from reaching any
+  state-mutating code path by design (zero _record_event, zero _finalize_route_state).
+  This guard provides runtime enforcement for the broader system lifecycle, including
+  conversation routing, signal resolution, and multi-step flow composition. Together
+  they ensure inadmissible influence is eliminated both structurally and defensively.
+
 Architecture:
   Prerequisites: WQ-067 (gate), WQ-068 (choke point), WQ-069 (attestation)
   Defined in work_queue.md WQ-070.
