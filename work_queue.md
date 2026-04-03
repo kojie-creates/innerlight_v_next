@@ -2043,3 +2043,100 @@
   - Do not change any runtime source files
   - Preserve host purity rule
   - Only update the manifest and repackage
+
+## WQ-080 — Restore canonical command classification and kernel state packet formation
+
+- **date:** 2026-04-03
+- **status:** closed
+- **closed_date:** 2026-04-03
+- **resolution:** Four structural boundaries defined and implemented. (1) Schema-missing commands reclassified from `blocked` to `invalid_command` — a missing schema is not a resolvable runtime condition. (2) Multiline routing added via `_resolve_multiline_boundary()` — first slash-prefixed line wins command routing; zero behavioral change for single-line input. (3) `last_state_packet` now populated on inadmissible paths so `/runtime` and `/debug` reflect current turn instead of stale prior state. (4) `_is_inadmissible_result()` simplified to single `invalid_command` check after schema-missing reclassification eliminated the `blocked+schema_missing_or_unusable` branch. `/client` readiness boundary confirmed already correct — no change needed. 19 new tests added. 213 total tests pass. QA: 9/9 PASS. RTK: 6/6 PASS.
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:**
+  - Engineering (implementation)
+  - QA Tester (post-implementation validation)
+  - Runtime Truth Keeper (post-QA truth check)
+- **source:** runtime observation — host_router collapsed distinct command outcomes into admissibility_gate, stale state packet after invalid input, no multiline slash-command routing
+- **goal:**
+  - Restore canonical command classification and kernel state packet formation so routed command outcomes match declared status semantics and runtime reporting remains truth-supportable
+- **tasks:**
+  - Define classification boundary separating invalid_command, incomplete, blocked, and executed
+  - Define multiline routing behavior for slash-prefixed lines in mixed input
+  - Define readiness boundary for /client profile hydration
+  - Define last_state_packet field population contract for inadmissible paths
+  - Produce bounded Architect handoff routing implementation to Engineering
+- **success_criteria:**
+  - Invalid slash input structurally classified as invalid_command rather than blocked
+  - Missing /client profile resolution structurally classified as incomplete rather than blocked
+  - Mixed multiline input preserves slash-command routing per line
+  - last_state_packet populated with declared kernel support layer fields before runtime reporting
+- **constraints:**
+  - Use canonical status vocabulary only: executed, blocked, incomplete, invalid_command
+  - Do not modify command registry semantics
+  - Do not expand scope beyond classification, routing, and state packet formation
+  - Do not treat verification findings as implementation completion
+- **files_changed:**
+  - `runtime/router/host_router.py`
+  - `runtime/router/test_command_classification.py` (new)
+  - `handoff_packets/architect_command_classification_boundaries.md` (new)
+
+## WQ-082 — `/profile --save` must own full ingestion path for new slugs
+
+- **date:** 2026-04-03
+- **status:** closed
+- **closed_date:** 2026-04-03
+- **priority:** P1
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:**
+  - QA Tester
+- **source:** live observation — `/profile amelie-kingsbury-barry --save` returned `incomplete` with `missing_inputs: build_eligible_profile` because no candidate JSON existed; `write_profile_candidate` was required as a manual prerequisite
+- **goal:**
+  - When `/profile <slug> --save` is called and no candidate exists but candidate data is staged, the command completes ingestion and save internally without requiring a prior `write_profile_candidate` call
+- **tasks:**
+  - Detect `--save` flag inside `_execute_profile()` before `profile_resolver` check
+  - If `profile_resolver` returns `None` and `--save` is present, attempt internal candidate ingestion from `runtime/data/profile_candidates/<slug>.json`
+  - If candidate data is available and written, retry hydration and proceed to save
+  - If no candidate data exists, return `incomplete` with `missing_inputs: profile_source_data` (not `build_eligible_profile`)
+  - Update incomplete reason strings to distinguish "no source data" from "not build eligible"
+- **files_to_review:**
+  - `runtime/router/host_router.py` (`_execute_profile()`, `_extract_profile_flags()`)
+  - `runtime/resolution/profile_resolver.py`
+  - `innerlight_mcp.py` (write_profile_candidate contract — reference only)
+- **success_criteria:**
+  - `/profile <new-slug> --save` with candidate data staged → executes and saves without prior `write_profile_candidate` call
+  - `/profile <new-slug> --save` with no candidate data → returns `incomplete` with `missing_inputs: profile_source_data`
+  - `/profile <existing-slug> --save` behavior unchanged
+  - `incomplete` reason strings distinguish "no source data" from "not build eligible"
+  - Existing `/profile` tests pass
+- **constraints:**
+  - Do not change the `write_profile_candidate` MCP tool contract
+  - Do not modify `profile_resolver` hydration behavior for already-existing candidates
+  - Do not introduce a parallel execution path outside `_execute_profile()`
+  - Use canonical status vocabulary only: executed, blocked, incomplete, invalid_command
+  - Stop at `_execute_profile()` boundary — do not expand into `/client` build path
+- **resolution:** Early ingestion gate implemented in `command_model_executor()` in `runtime/entry/runtime_entrypoint_wired.py`. When `--save` is set and `profile_resolver` returns `None`, candidate is read and written to `runtime_state` before `_render_profile_resolution()` is called. Missing inputs labels updated: `target_client_identifier` (no slug), `profile_source_data` (no candidate). 5 new tests added; 218 total pass. QA PASS. RTK truth_cleared.
+- **files_changed:**
+  - `runtime/entry/runtime_entrypoint_wired.py`
+  - `runtime/entry/test_profile_save_ingestion.py` (new)
+
+## WQ-081 — Align exposed MCP tool surface with canonical command registry
+
+- **date:** 2026-04-03
+- **status:** closed
+- **closed_date:** 2026-04-03
+- **resolution:** End state already satisfied in current source-of-truth. `innerlight_mcp.py` `PUBLIC_MCP_COMMANDS` = {/profile, /client, /advice, /reveal, /help} matches canonical public registry exactly. `/profile` and `/client` are already invokable MCP actions. All exposed actions dispatch through `HostRouter.route()` (canonical runtime boundary). `/verify` is present in `DEV_MCP_COMMANDS`. No implementation required. Separate gap noted: `/trace` and `/remember` are in the canonical developer registry but absent from `DEV_MCP_COMMANDS` — out of scope for this item, should be tracked as a separate work item if needed.
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:** []
+- **source:** runtime observation — premise that /profile and /client were missing from MCP surface was incorrect; gap did not exist in current source
+- **goal:**
+  - Align the exposed MCP tool surface with the canonical command registry so valid public commands are invokable from the host surface
+- **success_criteria:**
+  - Commands present in the intended host-facing command surface are exposed as callable MCP actions ✓ (already satisfied)
+  - /profile and /client become invokable from the MCP host surface ✓ (already satisfied)
+  - Exposed actions dispatch through the canonical runtime boundary ✓ (already satisfied)
+  - /verify can confirm status semantics remain aligned ✓ (already satisfied)
+- **files_changed:** none

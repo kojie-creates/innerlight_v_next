@@ -1200,8 +1200,23 @@ def command_model_executor(ctx: CommandContext) -> str:
                 "status: incomplete\n\n"
                 f"{_hybrid_banner('/profile', 'incomplete')}\n\n"
                 "missing_inputs:\n"
-                "- build_eligible_profile\n"
+                "- target_client_identifier\n"
             )
+
+        # Early ingestion: if --save and profile not yet in runtime_state,
+        # write from candidate first so _render_profile_resolution succeeds.
+        if save_profile and profile_resolver(slug) is None:
+            candidate_payload = _build_profile_save_candidate(slug)
+            if candidate_payload is None:
+                return (
+                    "command: /profile\n"
+                    "status: incomplete\n\n"
+                    f"{_hybrid_banner('/profile', 'incomplete')}\n\n"
+                    f"target_client: {slug}\n"
+                    "missing_inputs:\n"
+                    "- profile_source_data\n"
+                )
+            _save_profile_payload(slug, candidate_payload)
 
         result = _render_profile_resolution(slug)
 
