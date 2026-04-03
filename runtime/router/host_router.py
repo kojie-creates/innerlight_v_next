@@ -188,6 +188,12 @@ class HostRouter:
         # influence paths, multi-step composition, and post-execution state.
         self._closure_guard = AdmissibilityClosureGuard()
 
+        # Section 6A — Structurally isolated rejection counter.
+        # Tracks inadmissible command rejections (invalid_command, schema_missing)
+        # for /debug observability only. This counter is NOT fed into routing,
+        # signal classification, memory tiers, or runtime health state.
+        self._inadmissible_rejection_count: int = 0
+
         # Load canonical identity context once at init.
         # Stored here so _handle_general_conversation() can prepend it each turn.
         from ..identity.identity_loader import load_identity_context
@@ -279,13 +285,14 @@ class HostRouter:
         stripped, observed_first_token, command_token, args_text, boundary_mode = (
             self._resolve_command_boundary(raw_input)
         )
-        self._record_event(
-            "router.input_received",
-            raw_input_length=len(raw_input),
-            first_token=observed_first_token,
-        )
 
+        # --- Conversation paths: events record normally (not command-admissible). ---
         if not stripped:
+            self._record_event(
+                "router.input_received",
+                raw_input_length=len(raw_input),
+                first_token=observed_first_token,
+            )
             result = self._route_conversation(raw_input)
             self._finalize_route_state(
                 input_type="empty",
@@ -308,6 +315,11 @@ class HostRouter:
             return result
 
         if not command_token:
+            self._record_event(
+                "router.input_received",
+                raw_input_length=len(raw_input),
+                first_token=observed_first_token,
+            )
             result = self._route_conversation(raw_input)
             self._finalize_route_state(
                 input_type="conversation",
@@ -329,11 +341,13 @@ class HostRouter:
             )
             return result
 
-        self._record_event(
-            "router.command_detected",
-            token=command_token,
-            classification_result=boundary_mode,
-        )
+        # --- Command path: defer events until admissibility is known. ---
+        # Section 6A — Non-realizable inadmissible state invariant.
+        # Events (router.input_received, router.command_detected) are deferred
+        # past _route_command(). If the result is inadmissible (invalid_command
+        # or schema_missing_or_unusable), the events are never recorded,
+        # preserving zero observable change on all pre-execution surfaces.
+
         # Execution lock — command_router.md section 11.
         # Lock is held for the entire duration of _route_command().
         # Any attempt to invoke _route_conversation() while locked is a
@@ -383,6 +397,24 @@ class HostRouter:
                 )
         finally:
             self.app_state.command_mode_active = False
+
+        # Section 6A — INVARIANT: non-realizable inadmissible state.
+        # If the command was inadmissible, return immediately.
+        # No events are recorded, no route state is finalized.
+        if self._is_inadmissible_result(result):
+            return result
+
+        # Admissible command — record deferred events normally.
+        self._record_event(
+            "router.input_received",
+            raw_input_length=len(raw_input),
+            first_token=observed_first_token,
+        )
+        self._record_event(
+            "router.command_detected",
+            token=command_token,
+            classification_result=boundary_mode,
+        )
         self._record_event(
             "router.command_completed",
             command=command_token,
@@ -1583,36 +1615,34 @@ class HostRouter:
     ) -> RouteResult:
         command_name = first_token
         validity = self._classify_command(command_name)
-        self._record_event(
-            "router.command_validated", command=command_name, category=validity
-        )
+
+        # Section 6A — Event recording deferred past admissibility check.
+        # router.command_validated is recorded only for admissible commands
+        # (after Gate 2 and Gate 3 pass). Inadmissible paths return before
+        # any _record_event() call.
 
         if validity == "invalid":
-            result = RouteResult(
+            # Section 6A — Non-realizable inadmissible state invariant.
+            # Invalid commands produce zero observable change in routing
+            # decisions, signal classification, memory tiers, or diagnostics.
+            # No _finalize_route_state(), no _record_event() — only the
+            # structurally isolated rejection counter is incremented.
+            self._inadmissible_rejection_count += 1
+            return RouteResult(
                 mode="command",
                 response_text=self._format_invalid_command(command_name),
                 payload={"command": command_name, "status": "invalid_command"},
             )
-            self._finalize_route_state(
-                input_type="command",
-                first_token=first_token,
-                command_name=command_name,
-                command_category="invalid",
-                mode="command",
-                target_slug="",
-                validation_status="invalid_command",
-                execution_status="invalid_command",
-                blocked_stage="",
-                host_probe_results={},
-            )
-            self._record_event(
-                "router.command_rejected", token=command_name, reason="invalid_command"
-            )
-            return result
 
         schema = self.schemas.get(command_name)
         if not schema:
-            result = RouteResult(
+            # Section 6A — Non-realizable inadmissible state invariant.
+            # Schema-unbound commands produce zero observable change in routing
+            # decisions, signal classification, memory tiers, or diagnostics.
+            # No _finalize_route_state(), no _record_event() — only the
+            # structurally isolated rejection counter is incremented.
+            self._inadmissible_rejection_count += 1
+            return RouteResult(
                 mode="command",
                 response_text=self._format_blocked(
                     command_name, "schema_missing_or_unusable"
@@ -1624,55 +1654,20 @@ class HostRouter:
                     "blocked_stage": "schema_binding",
                 },
             )
-            self._finalize_route_state(
-                input_type="command",
-                first_token=first_token,
-                command_name=command_name,
-                command_category=validity,
-                mode="command",
-                target_slug="",
-                validation_status="valid",
-                execution_status="blocked",
-                blocked_stage="schema_binding",
-                host_probe_results={},
-            )
-            self._record_event(
-                "router.command_blocked",
-                command=command_name,
-                blocked_stage="schema_binding",
-                reason="schema_missing_or_unusable",
-            )
-            return result
 
         # Argument grammar validation.
         # Commands that define no argument grammar must reject trailing args.
         # Only /profile, /client, and /advice accept freeform args_text.
         _ARGS_PERMITTED = {"/profile", "/client", "/advice", "/memory", "/remember"}
         if command_name not in _ARGS_PERMITTED and args_text.strip():
-            result = RouteResult(
+            # Section 6A — Non-realizable inadmissible state invariant.
+            # Argument grammar violations are inadmissible — zero state mutation.
+            self._inadmissible_rejection_count += 1
+            return RouteResult(
                 mode="command",
                 response_text=self._format_invalid_command(command_name),
                 payload={"command": command_name, "status": "invalid_command"},
             )
-            self._finalize_route_state(
-                input_type="command",
-                first_token=first_token,
-                command_name=command_name,
-                command_category=validity,
-                mode="command",
-                target_slug="",
-                validation_status="invalid_command",
-                execution_status="invalid_command",
-                blocked_stage="",
-                host_probe_results={},
-            )
-            self._record_event(
-                "router.command_rejected",
-                token=command_name,
-                reason="unsupported_trailing_arguments",
-                args_text=args_text,
-            )
-            return result
 
         ctx = CommandContext(
             raw_input=raw_input,
@@ -1681,6 +1676,11 @@ class HostRouter:
             command_name=command_name,
             args_text=args_text,
             schema=schema,
+        )
+        # Section 6A — Deferred event: command is now confirmed admissible
+        # (passed Gate 2 registry + Gate 3 schema). Record validation event.
+        self._record_event(
+            "router.command_validated", command=command_name, category=validity
         )
         self._record_event(
             "router.dispatched",
@@ -1804,6 +1804,14 @@ class HostRouter:
             verdict_action=_cv.action if _cv is not None else None,
             active_experiment=self.app_state.active_experiment is not None,
         )
+
+        # Section 6B — Commitment predicate (execution-boundary proof condition).
+        # Independent re-verification of admissibility at the point of commitment,
+        # before model/builder invocation. Structural constraints (Section 6A)
+        # reduce influence surface but do not replace execution-boundary enforcement.
+        _predicate_block = self._verify_commitment_predicate(ctx)
+        if _predicate_block is not None:
+            return _predicate_block
 
         # WQ-053 — approved state snapshot: captured after both gates clear,
         # before execution begins. Records command identity and active skill
@@ -3105,6 +3113,76 @@ class HostRouter:
     @staticmethod
     def _format_blocked(command_name: str, reason: str) -> str:
         return f"command: {command_name}\nstatus: blocked\nreason: {reason}\n"
+
+    def _verify_commitment_predicate(self, ctx: CommandContext) -> RouteResult | None:
+        """Section 6B — Execution-boundary proof condition.
+
+        Independent re-verification of admissibility at the point of commitment,
+        immediately before model/builder invocation. Three conditions must hold:
+
+        1. Registry re-check: command_name still classifies as valid.
+        2. Schema binding: ctx.schema is non-None.
+        3. Context integrity: command_name matches command_token (no mutation
+           between classification and commitment).
+
+        Returns None when all conditions pass (execution may proceed).
+        Returns a blocked RouteResult on any failure.
+        """
+        # Condition 1 — Registry re-check.
+        if self._classify_command(ctx.command_name) == "invalid":
+            return RouteResult(
+                mode="command",
+                response_text=self._format_blocked(
+                    ctx.command_name, "commitment_predicate_failed_registry_invalid"
+                ),
+                payload={
+                    "command": ctx.command_name,
+                    "status": "blocked",
+                    "reason": "commitment_predicate_failed_registry_invalid",
+                },
+            )
+        # Condition 2 — Schema binding.
+        if ctx.schema is None:
+            return RouteResult(
+                mode="command",
+                response_text=self._format_blocked(
+                    ctx.command_name, "commitment_predicate_failed_schema_unbound"
+                ),
+                payload={
+                    "command": ctx.command_name,
+                    "status": "blocked",
+                    "reason": "commitment_predicate_failed_schema_unbound",
+                },
+            )
+        # Condition 3 — Context integrity.
+        if ctx.command_name != ctx.command_token:
+            return RouteResult(
+                mode="command",
+                response_text=self._format_blocked(
+                    ctx.command_name, "commitment_predicate_failed_context_mismatch"
+                ),
+                payload={
+                    "command": ctx.command_name,
+                    "status": "blocked",
+                    "reason": "commitment_predicate_failed_context_mismatch",
+                },
+            )
+        return None
+
+    @staticmethod
+    def _is_inadmissible_result(result: RouteResult) -> bool:
+        """Section 6A — Identify results from inadmissible command paths.
+
+        Returns True when the RouteResult was produced by a path that should
+        leave zero observable change on routing, signal, memory, or diagnostics
+        surfaces. Used by route() to skip deferred event recording.
+        """
+        status = result.payload.get("status")
+        if status == "invalid_command":
+            return True
+        if status == "blocked" and result.payload.get("reason") == "schema_missing_or_unusable":
+            return True
+        return False
 
     @staticmethod
     def _single_line(value: str) -> str:

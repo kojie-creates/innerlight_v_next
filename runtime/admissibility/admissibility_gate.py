@@ -14,6 +14,15 @@ Two evaluation points:
   commit_boundary — evaluated after signal resolution, before any
                     forward-affecting state mutation or _dispatch() call.
 
+Command-level admissibility (Section 6A/6B of host_wrapper_spec.md):
+  The non-realizable inadmissible state invariant (Section 6A) and the
+  execution-boundary commitment predicate (Section 6B) provide command-specific
+  admissibility enforcement. These live in HostRouter because they require
+  access to CommandContext, registry methods, and schema state. This gate
+  provides the routing-level and signal-level admissibility checks; the
+  command-level predicate (_verify_commitment_predicate) provides the
+  execution-boundary proof condition. Together they form defense-in-depth.
+
 WQ-066 structural conditions enforced:
   (1) Gate monopoly: all _dispatch() paths pass through evaluate_commit_boundary()
   (2) Gate encompasses forward-affecting mutations: commit boundary evaluates
