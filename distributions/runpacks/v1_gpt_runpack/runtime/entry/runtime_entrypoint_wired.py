@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 import sys
 import re
+from dataclasses import dataclass, field
 from typing import Callable
 
 from ..diagnostics.friction_mapper import map_friction
@@ -28,7 +29,45 @@ from ..state.runtime_bootstrap import ensure_runtime_dirs
 from ..router.host_router import HostRouter, CommandContext
 from ..resolution.profile_resolver import profile_resolver
 from .execution_proof import run_execution_proof
-from ..memory.memory_store import count as _mem_count, read_all as _mem_read_all
+from .hook_dispatcher import fire_pre_model_hook, fire_post_turn_hook
+from ..memory.memory_store import count as _mem_count
+from ..memory.memory_access import bounded_query as _mem_bounded_query
+from ..memory.memory_retrieval import query as _mem_query
+from ..memory.persistent_context import (
+    write_fact as _pc_write_fact,
+    get_metadata as _pc_get_metadata,
+    was_session_extracted as _pc_was_session_extracted,
+    mark_session_extracted as _pc_mark_session_extracted,
+    _CONTEXT_FILE as _pc_context_file,
+)
+
+@dataclass
+class TurnResult:
+    """Structured return from handle_user_turn_structured().
+
+    Carries both the textual output and routing metadata so host wrappers
+    can branch on structured fields instead of regex-scanning the output string.
+
+    Fields:
+        output: The full textual response from the runtime.
+        command_name: The resolved command (e.g. "/runtime", "/client") or None for conversation.
+        execution_status: Status from the router event state (e.g. "complete", "blocked").
+        mode: The route mode (e.g. "command", "conversation", "batch").
+        blocked_stage: If execution_status is "blocked", the stage that blocked.
+        requires_snapshot_append: True when the host wrapper should append a runtime snapshot.
+        requires_artifact_handoff: True when the host wrapper should finalize artifact handoff.
+        target_slug: The resolved profile slug for /client and /profile commands, or empty.
+    """
+
+    output: str = ""
+    command_name: str | None = None
+    execution_status: str = ""
+    mode: str = ""
+    blocked_stage: str = ""
+    requires_snapshot_append: bool = False
+    requires_artifact_handoff: bool = False
+    target_slug: str = ""
+
 
 RUNTIME_ROOT = Path(__file__).resolve().parents[2]
 BOOTSTRAP_PATHS = ensure_runtime_dirs(RUNTIME_ROOT)
@@ -47,6 +86,7 @@ EXECUTED_COMMANDS = {
     "/profile",
     "/advice",
     "/reveal",
+    "/remember",
 }
 
 
@@ -104,8 +144,16 @@ def _hybrid_banner(command_name: str, status: str) -> str:
     return f"{command_name} — {status}"
 
 
-def normal_prompt_assembly(user_text: str) -> str:
-    return user_text
+def normal_prompt_assembly(payload) -> str:
+    """Passthrough stub — accepts new dict contract or legacy str.
+
+    When called via host_router._dispatch the argument is a dict with
+    ``system_context`` and ``user_input`` keys.  Legacy callers may still
+    pass a plain string.  Both paths return the user text unchanged.
+    """
+    if isinstance(payload, dict):
+        return payload.get("user_input") or ""
+    return payload
 
 
 def _parse_profile_args(ctx: CommandContext) -> tuple[str, bool]:
@@ -330,8 +378,12 @@ def _runtime_identity() -> dict[str, str]:
         "runtime_loop": str(state.get("runtime_loop") or "host_router").strip(),
         "verify_suite": str(state.get("verify_suite") or "basic").strip(),
         "command_layer": str(state.get("command_layer") or "active").strip(),
-        "multi_agent_execution": str(
-            state.get("multi_agent_execution") or "disabled"
+        # WQ-078 — topology and orchestration replace multi_agent_execution.
+        "agent_topology": str(
+            state.get("agent_topology") or "none"
+        ).strip(),
+        "orchestration_mode": str(
+            state.get("orchestration_mode") or "single-router"
         ).strip(),
     }
 
@@ -459,7 +511,9 @@ def _render_debug() -> str:
         f"activation_delta: {activation.get('delta', 'none')}\n\n"
         "runtime_stage: wired_entrypoint\n"
         "context_state: local_runtime_pack\n"
-        "orchestration_status: single-router\n"
+        f"agent_topology: {identity['agent_topology']}\n"
+        f"orchestration_mode: {identity['orchestration_mode']}\n"
+        f"integrity_mode: {router.integrity_mode}\n"
         f"last_command: {event_state.get('command_name', '') or 'none'}\n"
         f"last_status: {event_state.get('execution_status', '') or 'none'}\n"
         f"blocked_stage: {event_state.get('blocked_stage', '') or 'none'}\n"
@@ -479,6 +533,46 @@ def _render_debug() -> str:
         f"- signal: {friction['friction_signal']}\n"
         "Ownership auto-check\n"
         f"{ownership_lines}\n\n"
+        "Provider capability gate\n"
+        f"- allowed: {(health_state.get('provider_capability_gate') or {}).get('allowed', 'skipped')}\n"
+        f"- tier: {(health_state.get('provider_capability_gate') or {}).get('tier', 'skipped')}\n"
+        f"- reason: {(health_state.get('provider_capability_gate') or {}).get('reason', '') or 'none'}\n\n"
+        "Permission gate\n"
+        f"- decision: {router.app_state.last_permission_decision.decision if router.app_state.last_permission_decision else 'none'}\n"
+        f"- reason: {router.app_state.last_permission_decision.reason if router.app_state.last_permission_decision else 'none'}\n"
+        f"- tool_name: {router.app_state.last_permission_decision.tool_name if router.app_state.last_permission_decision else 'none'}\n\n"
+        "Ask confirmation (WQ-076)\n"
+        f"- pending: {'yes' if router.app_state.pending_confirmation else 'no'}\n"
+        f"- tool: {router.app_state.pending_confirmation.tool_name if router.app_state.pending_confirmation else 'none'}\n"
+        f"- requested_at_turn: {router.app_state.pending_confirmation.requested_at_turn if router.app_state.pending_confirmation else 'none'}\n"
+        f"- turns_remaining: {max(0, router.ASK_CONFIRMATION_TURN_WINDOW - (router.app_state.turn_number - router.app_state.pending_confirmation.requested_at_turn)) if router.app_state.pending_confirmation else 'n/a'}\n\n"
+        "Skill dispatch gate\n"
+        f"- active_skill: {router.app_state.active_skill.name if router.app_state.active_skill else 'none'}\n"
+        f"- tools_restricted: {str(router.app_state.active_skill.tools_restricted).lower() if router.app_state.active_skill else 'false'}\n"
+        f"- allowed_tools: {sorted(router.app_state.active_skill.allowed_tools) if router.app_state.active_skill and router.app_state.active_skill.tools_restricted else 'unrestricted'}\n\n"
+        "Integrity check\n"
+        f"- status: {router.app_state.last_integrity_result.status if router.app_state.last_integrity_result else 'none'}\n"
+        f"- mismatch_fields: {list(router.app_state.last_integrity_result.mismatch_fields) if router.app_state.last_integrity_result else 'none'}\n"
+        f"- integrity_mode: {router.integrity_mode}\n\n"
+        + (lambda m: (
+            "Persistent context\n"
+            f"- persistent_facts: {m.get('fact_count', 0)}\n"
+            f"- last_extraction: {m.get('last_extraction_at') or 'none'}\n\n"
+        ))(_pc_get_metadata())
+        + "Signal pipeline\n"
+        f"- prior_signal: {router.app_state.prior_signal or 'none'}\n\n"
+        + "Admissibility gate\n"
+        + f"- admissible: {str(router.app_state.last_admissibility_result.admissible).lower() if router.app_state.last_admissibility_result else 'none'}\n"
+        + f"- reason: {router.app_state.last_admissibility_result.reason if router.app_state.last_admissibility_result else 'none'}\n\n"
+        + "Context pressure (WQ-074)\n"
+        + f"- turn_number: {router.app_state.turn_number}\n"
+        + f"- last_extraction_turn: {router.app_state.last_extraction_turn}\n"
+        + f"- threshold: {router.CONTEXT_PRESSURE_TURN_THRESHOLD}\n"
+        + f"- debounce: {router.CONTEXT_PRESSURE_DEBOUNCE}\n"
+        + f"- turns_until_trigger: {max(0, router.CONTEXT_PRESSURE_TURN_THRESHOLD - router.app_state.turn_number) if router.app_state.turn_number < router.CONTEXT_PRESSURE_TURN_THRESHOLD else max(0, router.CONTEXT_PRESSURE_DEBOUNCE - (router.app_state.turn_number - router.app_state.last_extraction_turn))}\n\n"
+        + "Outcome boundary (WQ-077)\n"
+        + f"- last_verdict: {router.app_state.last_outcome_validation_verdict or 'none'}\n"
+        + f"- last_reason: {router.app_state.last_outcome_validation_reason or 'none'}\n\n"
     )
 
 
@@ -502,6 +596,48 @@ def _render_runtime() -> str:
         (router.runtime_health_state or {}).get("ingress_surface") or "unspecified"
     ).strip()
 
+    # WQ-078 — Persistent facts count and persistence state.
+    _pc_meta = _pc_get_metadata()
+    _persistent_facts_count = _pc_meta.get("fact_count", 0)
+    if _persistent_facts_count > 0:
+        _persistence_state = "active"
+    elif _pc_context_file.parent.exists():
+        try:
+            # Check if persistence path is writable.
+            _test_path = _pc_context_file.parent / ".writable_check"
+            _test_path.touch()
+            _test_path.unlink()
+            _persistence_state = "empty"
+        except OSError:
+            _persistence_state = "unavailable"
+    else:
+        _persistence_state = "unavailable"
+
+    # WQ-078 — Warnings list. Collects runtime softness signals.
+    _warnings: list[str] = []
+
+    # WQ-078 Task 3 — Provider gate unevaluated during execution-ready state.
+    _provider_gate = health_state.get("provider_capability_gate") or {}
+    if (
+        _provider_gate.get("tier") == "not_yet_evaluated"
+        and execution_readiness == "complete"
+    ):
+        _warnings.append(
+            "provider_capability_gate: not_yet_evaluated during execution-ready state"
+        )
+
+    # WQ-078 Task 5 — Persistent facts zero-state warning.
+    if _persistent_facts_count == 0:
+        _warnings.append(
+            "persistent_facts: zero — verify whether persistence is intentionally absent or missing"
+        )
+
+    _warnings_block = ""
+    if _warnings:
+        _warnings_block = "warnings:\n" + "".join(
+            f"- {w}\n" for w in _warnings
+        )
+
     return (
         "command: /runtime\n"
         "status: executed\n\n"
@@ -518,13 +654,19 @@ def _render_runtime() -> str:
         f"runtime_loop: {identity['runtime_loop']}\n"
         f"verify_suite: {identity['verify_suite']}\n"
         f"command_layer: {identity['command_layer']}\n"
-        f"multi_agent_execution: {identity['multi_agent_execution']}\n"
+        f"agent_topology: {identity['agent_topology']}\n"
+        f"orchestration_mode: {identity['orchestration_mode']}\n"
+        f"integrity_mode: {router.integrity_mode}\n"
         f"last_command: {event_state.get('command_name', '') or 'none'}\n"
         f"last_status: {event_state.get('execution_status', '') or 'none'}\n"
         f"packaging_readiness: {packaging_readiness}\n"
         f"execution_readiness: {execution_readiness}\n"
         f"identity_context_loaded: {str(health_state.get('identity_context_loaded', False)).lower()}\n"
         f"memory_events_recorded: {_mem_count()}\n"
+        f"persistent_facts_count: {_persistent_facts_count}\n"
+        f"persistence_state: {_persistence_state}\n"
+        f"provider_capability_gate: {_provider_gate.get('allowed', 'skipped')}\n"
+        + _warnings_block
     )
 
 
@@ -543,7 +685,8 @@ def _render_help() -> str:
         "- /verify\n"
         "- /debug\n"
         "- /test\n"
-        "- /trace\n\n"
+        "- /trace\n"
+        "- /remember\n\n"
         "Short descriptions:\n"
         "- /profile: resolve profile-backed build context for a target\n"
         "- /client: build client-facing artifact outputs for a target\n"
@@ -554,7 +697,8 @@ def _render_help() -> str:
         "- /verify: run the verification suite\n"
         "- /debug: expose bounded structural diagnostics\n"
         "- /test: execute sandboxed runtime tests\n"
-        "- /trace: replay bounded structural view of the last decisive execution path\n\n"
+        "- /trace: replay bounded structural view of the last decisive execution path\n"
+        "- /remember: persist a durable semantic fact to persistent context (Tier 4)\n\n"
         "Example usage:\n"
         "- /profile chelsea-schoonover\n"
         "- /client chelsea-schoonover\n"
@@ -775,16 +919,48 @@ invalid: /clent test-user
     return "command: /verify\nstatus: executed\n\nSYSTEM VERIFIED\n" + proof_block
 
 
-def _render_memory() -> str:
-    events = _mem_read_all(n=20)
+def _parse_memory_filters(args_text: str) -> dict:
+    """
+    Parse optional dimension filter tokens from /memory args.
+
+    Supported tokens: who:<value>  where:<value>  how:<value>
+    Tokens are space-separated and case-sensitive.
+    Unknown tokens are silently ignored — additive, no breaking change.
+    """
+    filters: dict = {}
+    for token in (args_text or "").split():
+        if ":" in token:
+            key, _, value = token.partition(":")
+            if key in {"who", "where", "how"} and value:
+                filters[key] = value
+    return filters
+
+
+def _render_memory(args_text: str = "") -> str:
+    filters = _parse_memory_filters(args_text)
     total = _mem_count()
 
+    if filters:
+        # Filtered path — use memory_retrieval.query() with parsed dimensions (WQ-021).
+        events = _mem_query(
+            who=filters.get("who"),
+            where=filters.get("where"),
+            how=filters.get("how"),
+        )
+        filter_summary = "  ".join(f"{k}:{v}" for k, v in filters.items())
+    else:
+        # Unfiltered path — governed Tier 2 cap via bounded_query() (WQ-020).
+        events = _mem_bounded_query()
+        filter_summary = ""
+
     if not events:
+        filter_note = f"filter: {filter_summary}\n" if filter_summary else ""
         return (
             "command: /memory\n"
             "status: executed\n\n"
             "MEMORY — /memory · executed\n\n"
-            "total_events: 0\n"
+            f"total_events: {total}\n"
+            f"{filter_note}"
             "events: none\n"
         )
 
@@ -795,8 +971,11 @@ def _render_memory() -> str:
         "MEMORY — /memory · executed",
         "",
         f"total_events: {total}",
-        "",
+        f"showing: {len(events)}",
     ]
+    if filter_summary:
+        lines.append(f"filter: {filter_summary}")
+    lines.append("")
 
     for i, event in enumerate(events, 1):
         who = event.get("who", [])
@@ -887,6 +1066,110 @@ def _render_test(ctx: CommandContext) -> str:
     )
 
 
+def _render_remember(args_text: str) -> str:
+    """Handle /remember command — persist a semantic fact to Tier 4 (WQ-046)."""
+    fact_text = args_text.strip()
+    if not fact_text:
+        return (
+            "command: /remember\n"
+            "status: blocked\n\n"
+            "missing_inputs:\n"
+            "- fact_text\n"
+            "\n"
+            "Usage: /remember <fact text>\n"
+        )
+
+    session_id = router.app_state.runtime_run_id
+    written = _pc_write_fact(fact_text, source_session=session_id)
+    meta = _pc_get_metadata()
+    fact_count = meta.get("fact_count", 0)
+
+    # Compute fact_id for confirmation (mirrors persistent_context._fact_id logic)
+    import hashlib, re as _re
+    _norm = _re.sub(r" +", " ", fact_text.strip().lower())
+    fid = hashlib.sha256(_norm.encode()).hexdigest()
+
+    if written:
+        return (
+            "command: /remember\n"
+            "status: executed\n\n"
+            f"result: written\n"
+            f"fact_id: {fid}\n"
+            f"fact_count: {fact_count}\n"
+        )
+    else:
+        return (
+            "command: /remember\n"
+            "status: executed\n\n"
+            f"result: duplicate\n"
+            f"fact_id: {fid}\n"
+            f"fact_count: {fact_count}\n"
+        )
+
+
+def handle_session_end(
+    facts: list[str] | None = None,
+    *,
+    session_id: str | None = None,
+) -> dict:
+    """Trigger semantic extraction at session termination (WQ-073).
+
+    Evaluates and persists provided semantic facts before the session closes.
+    Uses the same write path as /remember (_pc_write_fact). Idempotent via
+    was_session_extracted() guard. Marks the session as evaluated even when no
+    facts are written, preventing re-triggering on repeated close signals.
+
+    Fail safe: all exceptions are suppressed. Session termination is never
+    blocked by extraction failure.
+
+    Args:
+        facts:      Optional list of fact strings to persist. When None or empty,
+                    no facts are written but the session is still marked as evaluated.
+        session_id: Session ID override for testing. Defaults to
+                    router.app_state.runtime_run_id.
+
+    Returns:
+        dict with keys: session_id (str), skipped (bool), written (int), failed (int).
+        On unexpected failure: adds key error="fail_safe".
+    """
+    try:
+        # WQ-067 — Pre-routing admissibility gate at lifecycle boundary.
+        # evaluate_pre_routing() is context-free: it checks command_mode_active only.
+        # If a command is currently executing, extraction is inadmissible — skip.
+        # evaluate_commit_boundary() is NOT called here: it requires turn-context
+        # inputs (turn_class, resolved_provider, signal_ctx) that do not exist at
+        # session-end. WQ-070 closure guard is NOT called here: it governs app_state
+        # mutations, not Tier 4 persistent storage writes. (Architect ruling.)
+        _gate_verdict = router._admissibility_gate.evaluate_pre_routing(router.app_state)
+        if not _gate_verdict.admissible:
+            sid = session_id if session_id is not None else router.app_state.runtime_run_id
+            return {"session_id": sid, "skipped": True, "written": 0, "failed": 0, "reason": "admissibility_gate_blocked"}
+
+        sid = session_id if session_id is not None else router.app_state.runtime_run_id
+        if _pc_was_session_extracted(sid):
+            return {"session_id": sid, "skipped": True, "written": 0, "failed": 0}
+
+        written = 0
+        failed = 0
+        if facts:
+            for fact_text in facts:
+                try:
+                    ok = _pc_write_fact(fact_text, source_session=sid)
+                    if ok:
+                        written += 1
+                except Exception:
+                    failed += 1
+
+        # Mark session as evaluated even when no facts were written so repeated
+        # close signals cannot trigger duplicate extraction attempts.
+        _pc_mark_session_extracted(sid)
+
+        return {"session_id": sid, "skipped": False, "written": written, "failed": failed}
+    except Exception:
+        # Fail safe: never block session termination on extraction failure.
+        return {"session_id": "", "skipped": False, "written": 0, "failed": 0, "error": "fail_safe"}
+
+
 def command_model_executor(ctx: CommandContext) -> str:
     if ctx.command_name == "/help":
         return _render_help()
@@ -899,9 +1182,11 @@ def command_model_executor(ctx: CommandContext) -> str:
     if ctx.command_name == "/test":
         return _render_test(ctx)
     if ctx.command_name == "/memory":
-        return _render_memory()
+        return _render_memory(ctx.args_text)
     if ctx.command_name == "/trace":
         return _render_trace()
+    if ctx.command_name == "/remember":
+        return _render_remember(ctx.args_text)
     if ctx.command_name == "/reveal":
         return _render_reveal()
     if ctx.command_name == "/advice":
@@ -939,6 +1224,14 @@ router = HostRouter(
     conversation_handler=normal_prompt_assembly,
     profile_resolver=profile_resolver,
 )
+
+# WQ-073 — Register session-end extraction as a process-exit handler.
+# Handles the implicit termination boundary (process close / host shutdown).
+# Explicit termination boundaries (user exit, session reset) call handle_session_end()
+# directly. No facts are provided at atexit; the handler marks the session as
+# evaluated so post-mortem re-runs do not trigger duplicate extraction.
+import atexit as _atexit
+_atexit.register(handle_session_end)
 
 
 def _looks_like_standalone_command(line: str) -> bool:
@@ -1228,6 +1521,109 @@ def handle_user_turn(
         if text:
             outputs.append(text)
     return "\n\n".join(outputs).rstrip() + ("\n" if outputs else "")
+
+
+def handle_user_turn_structured(
+    raw_user_input: str,
+    *,
+    suppress_startup_ack: bool = False,
+    artifact_handoff_handler: Callable[[Path], bool] | None = None,
+    model_host: str | None = None,
+    ingress_surface: str | None = None,
+) -> TurnResult:
+    """Structured variant of handle_user_turn().
+
+    Returns a TurnResult carrying the textual output plus routing metadata
+    extracted from the router's last_event_state. Host wrappers should call
+    this instead of handle_user_turn() and branch on the structured fields
+    rather than regex-scanning output text.
+
+    The textual output is identical to what handle_user_turn() produces.
+    """
+    # Turn ID: generated once per structured turn, shared across pre and post hooks.
+    # Enables WQ-015 closure logic to correlate pre_model and post_turn results by turn.
+    # Format: YYYYMMDDTHHMMSSZ — consistent with execution_proof session ID format.
+    from datetime import datetime, timezone as _tz
+    _turn_id = datetime.now(_tz.utc).strftime("%Y%m%dT%H%M%SZ")
+
+    # Pre-model lifecycle hook — fires before execution begins.
+    fire_pre_model_hook(
+        state_root=STATE_ROOT,
+        router=router,
+        raw_user_input=raw_user_input,
+        turn_id=_turn_id,
+    )
+
+    output = handle_user_turn(
+        raw_user_input,
+        suppress_startup_ack=suppress_startup_ack,
+        artifact_handoff_handler=artifact_handoff_handler,
+        model_host=model_host,
+        ingress_surface=ingress_surface,
+    )
+
+    event_state = router.last_event_state or {}
+    command_name = event_state.get("command_name") or None
+    execution_status = str(event_state.get("execution_status") or "")
+    mode = str(event_state.get("mode") or "")
+    blocked_stage = str(event_state.get("blocked_stage") or "")
+    target_slug = str(event_state.get("target_slug") or "")
+
+    requires_snapshot_append = (
+        command_name == "/runtime"
+        and execution_status in {"complete", ""}
+    )
+    requires_artifact_handoff = command_name == "/client"
+
+    # Post-turn lifecycle hook — fires after TurnResult is assembled.
+    fire_post_turn_hook(
+        state_root=STATE_ROOT,
+        router=router,
+        output=output,
+        command_name=command_name,
+        execution_status=execution_status,
+        mode=mode,
+        blocked_stage=blocked_stage,
+        target_slug=target_slug,
+        turn_id=_turn_id,
+    )
+
+    # Closure gate — automatic post-turn eligibility evaluation (WQ-019).
+    # Reads the hook record written by fire_post_turn_hook() for this turn_id,
+    # evaluates ClosureGate, and writes the verdict alongside the hook files.
+    # Non-blocking: all exceptions are suppressed; gate failure never affects the turn.
+    try:
+        import json as _json
+        from .verification_result_consumer import VerificationResultConsumer
+        from .closure_gate import ClosureGate
+        _hook_result = VerificationResultConsumer(STATE_ROOT).get_post_turn(_turn_id)
+        _closure_verdict = ClosureGate().evaluate(_hook_result)
+        _verdict_record = {
+            "turn_id": _turn_id,
+            "timestamp_utc": datetime.now(_tz.utc).strftime("%Y%m%dT%H%M%SZ"),
+            "eligible": _closure_verdict.eligible,
+            "basis": _closure_verdict.basis,
+            "gap": _closure_verdict.gap,
+            "verdict_turn_id": _closure_verdict.turn_id,
+        }
+        _verdict_path = STATE_ROOT / "hooks" / f"closure_verdict_{_turn_id}.json"
+        _verdict_path.parent.mkdir(parents=True, exist_ok=True)
+        _verdict_path.write_text(
+            _json.dumps(_verdict_record, indent=2), encoding="utf-8"
+        )
+    except Exception:
+        pass
+
+    return TurnResult(
+        output=output,
+        command_name=command_name,
+        execution_status=execution_status,
+        mode=mode,
+        blocked_stage=blocked_stage,
+        requires_snapshot_append=requires_snapshot_append,
+        requires_artifact_handoff=requires_artifact_handoff,
+        target_slug=target_slug,
+    )
 
 
 if __name__ == "__main__":

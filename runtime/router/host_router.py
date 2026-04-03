@@ -94,7 +94,10 @@ class RuntimeStateUpdate:
     runtime_loop: str = ""
     verify_suite: str = ""
     command_layer: str = ""
-    multi_agent_execution: str = ""
+    # WQ-078 — Replaced multi_agent_execution with two fields that separate
+    # topology definition from active execution state.
+    agent_topology: str = ""       # "none" | "declared" | "active"
+    orchestration_mode: str = ""   # "single-router" | "multi-agent-handoff"
 
 
 def _new_run_id() -> str:
@@ -147,8 +150,19 @@ class HostRouter:
         # WQ-053 — operator configuration for mismatch handling.
         # "permissive": flag mismatch, do not block (default).
         # "strict":     mismatch returns a blocked RouteResult.
+        # "enforced":   identical to strict — mismatch returns blocked RouteResult.
+        #               (WQ-078: added to make enforcement reachable via config.)
         # Lives on HostRouter, not AppState (policy ≠ observable state).
+        _VALID_INTEGRITY_MODES = {"permissive", "strict", "enforced"}
+        if integrity_mode not in _VALID_INTEGRITY_MODES:
+            raise ValueError(
+                f"integrity_mode must be one of {sorted(_VALID_INTEGRITY_MODES)}, "
+                f"got {integrity_mode!r}"
+            )
         self.integrity_mode: str = integrity_mode
+        # WQ-078 — Track whether provider gate unevaluated warning has fired
+        # this session. Prevents per-turn spam.
+        self._provider_gate_warning_fired: bool = False
 
         self.registry_path = _PROJECT_ROOT / "canonical" / "commands" / "command_registry.md"
         self.schemas_path = _PROJECT_ROOT / "canonical" / "schemas" / "innerlight_schemas.md"
@@ -541,6 +555,15 @@ class HostRouter:
             if _cap_gate_result
             else {"allowed": True, "tier": "skipped", "reason": ""}
         )
+
+        # WQ-078 Task 3 — Provider gate unevaluated warning.
+        # Fire once per session when the gate is still not_yet_evaluated.
+        _gate_tier = (
+            self.runtime_health_state.get("provider_capability_gate") or {}
+        ).get("tier", "")
+        if _gate_tier == "not_yet_evaluated" and not self._provider_gate_warning_fired:
+            self._record_event("router.provider_gate_unevaluated_warning")
+            self._provider_gate_warning_fired = True
 
         # WQ-057: store last resolved provider for /debug surfacing.
         self._last_resolved_provider = resolved_provider
@@ -1864,7 +1887,8 @@ class HostRouter:
                 command=command_name,
                 mismatch_fields=list(_integrity_result.mismatch_fields),
             )
-            if self.integrity_mode == "strict":
+            # WQ-078: "enforced" behaves identically to "strict".
+            if self.integrity_mode in ("strict", "enforced"):
                 return RouteResult(
                     mode="command",
                     response_text=self._format_blocked(
@@ -2667,7 +2691,9 @@ class HostRouter:
             "runtime_loop": "host_router",
             "verify_suite": "basic",
             "command_layer": "active",
-            "multi_agent_execution": "disabled",
+            # WQ-078 — topology and orchestration replace multi_agent_execution.
+            "agent_topology": "none",
+            "orchestration_mode": "single-router",
         }
 
     @classmethod
@@ -2712,8 +2738,11 @@ class HostRouter:
                 "runtime_loop": rs.runtime_loop or runtime_defaults["runtime_loop"],
                 "verify_suite": rs.verify_suite or runtime_defaults["verify_suite"],
                 "command_layer": rs.command_layer or runtime_defaults["command_layer"],
-                "multi_agent_execution": rs.multi_agent_execution
-                or runtime_defaults["multi_agent_execution"],
+                # WQ-078 — topology and orchestration replace multi_agent_execution.
+                "agent_topology": rs.agent_topology
+                or runtime_defaults["agent_topology"],
+                "orchestration_mode": rs.orchestration_mode
+                or runtime_defaults["orchestration_mode"],
             }
         )
 
@@ -2784,8 +2813,11 @@ class HostRouter:
             "runtime_loop": rs.runtime_loop or runtime_defaults["runtime_loop"],
             "verify_suite": rs.verify_suite or runtime_defaults["verify_suite"],
             "command_layer": rs.command_layer or runtime_defaults["command_layer"],
-            "multi_agent_execution": rs.multi_agent_execution
-            or runtime_defaults["multi_agent_execution"],
+            # WQ-078 — topology and orchestration replace multi_agent_execution.
+            "agent_topology": rs.agent_topology
+            or runtime_defaults["agent_topology"],
+            "orchestration_mode": rs.orchestration_mode
+            or runtime_defaults["orchestration_mode"],
         }
         self.last_route_state = self.last_event_state
         self.last_state_packet = asdict(
@@ -3215,7 +3247,8 @@ def demo_model_executor(ctx: CommandContext) -> str:
             "runtime_loop: host_router\n"
             "verify_suite: pending\n"
             "command_layer: active\n"
-            "multi_agent_execution: disabled\n"
+            "agent_topology: none\n"
+            "orchestration_mode: single-router\n"
         )
 
     return f"command: {ctx.command_name}\nstatus: blocked\nreason: no_demo_executor_for_command\n"

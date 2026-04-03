@@ -38,6 +38,7 @@ from ..memory.persistent_context import (
     get_metadata as _pc_get_metadata,
     was_session_extracted as _pc_was_session_extracted,
     mark_session_extracted as _pc_mark_session_extracted,
+    _CONTEXT_FILE as _pc_context_file,
 )
 
 @dataclass
@@ -377,8 +378,12 @@ def _runtime_identity() -> dict[str, str]:
         "runtime_loop": str(state.get("runtime_loop") or "host_router").strip(),
         "verify_suite": str(state.get("verify_suite") or "basic").strip(),
         "command_layer": str(state.get("command_layer") or "active").strip(),
-        "multi_agent_execution": str(
-            state.get("multi_agent_execution") or "disabled"
+        # WQ-078 — topology and orchestration replace multi_agent_execution.
+        "agent_topology": str(
+            state.get("agent_topology") or "none"
+        ).strip(),
+        "orchestration_mode": str(
+            state.get("orchestration_mode") or "single-router"
         ).strip(),
     }
 
@@ -506,7 +511,9 @@ def _render_debug() -> str:
         f"activation_delta: {activation.get('delta', 'none')}\n\n"
         "runtime_stage: wired_entrypoint\n"
         "context_state: local_runtime_pack\n"
-        "orchestration_status: single-router\n"
+        f"agent_topology: {identity['agent_topology']}\n"
+        f"orchestration_mode: {identity['orchestration_mode']}\n"
+        f"integrity_mode: {router.integrity_mode}\n"
         f"last_command: {event_state.get('command_name', '') or 'none'}\n"
         f"last_status: {event_state.get('execution_status', '') or 'none'}\n"
         f"blocked_stage: {event_state.get('blocked_stage', '') or 'none'}\n"
@@ -589,6 +596,48 @@ def _render_runtime() -> str:
         (router.runtime_health_state or {}).get("ingress_surface") or "unspecified"
     ).strip()
 
+    # WQ-078 — Persistent facts count and persistence state.
+    _pc_meta = _pc_get_metadata()
+    _persistent_facts_count = _pc_meta.get("fact_count", 0)
+    if _persistent_facts_count > 0:
+        _persistence_state = "active"
+    elif _pc_context_file.parent.exists():
+        try:
+            # Check if persistence path is writable.
+            _test_path = _pc_context_file.parent / ".writable_check"
+            _test_path.touch()
+            _test_path.unlink()
+            _persistence_state = "empty"
+        except OSError:
+            _persistence_state = "unavailable"
+    else:
+        _persistence_state = "unavailable"
+
+    # WQ-078 — Warnings list. Collects runtime softness signals.
+    _warnings: list[str] = []
+
+    # WQ-078 Task 3 — Provider gate unevaluated during execution-ready state.
+    _provider_gate = health_state.get("provider_capability_gate") or {}
+    if (
+        _provider_gate.get("tier") == "not_yet_evaluated"
+        and execution_readiness == "complete"
+    ):
+        _warnings.append(
+            "provider_capability_gate: not_yet_evaluated during execution-ready state"
+        )
+
+    # WQ-078 Task 5 — Persistent facts zero-state warning.
+    if _persistent_facts_count == 0:
+        _warnings.append(
+            "persistent_facts: zero — verify whether persistence is intentionally absent or missing"
+        )
+
+    _warnings_block = ""
+    if _warnings:
+        _warnings_block = "warnings:\n" + "".join(
+            f"- {w}\n" for w in _warnings
+        )
+
     return (
         "command: /runtime\n"
         "status: executed\n\n"
@@ -605,14 +654,19 @@ def _render_runtime() -> str:
         f"runtime_loop: {identity['runtime_loop']}\n"
         f"verify_suite: {identity['verify_suite']}\n"
         f"command_layer: {identity['command_layer']}\n"
-        f"multi_agent_execution: {identity['multi_agent_execution']}\n"
+        f"agent_topology: {identity['agent_topology']}\n"
+        f"orchestration_mode: {identity['orchestration_mode']}\n"
+        f"integrity_mode: {router.integrity_mode}\n"
         f"last_command: {event_state.get('command_name', '') or 'none'}\n"
         f"last_status: {event_state.get('execution_status', '') or 'none'}\n"
         f"packaging_readiness: {packaging_readiness}\n"
         f"execution_readiness: {execution_readiness}\n"
         f"identity_context_loaded: {str(health_state.get('identity_context_loaded', False)).lower()}\n"
         f"memory_events_recorded: {_mem_count()}\n"
-        f"provider_capability_gate: {(health_state.get('provider_capability_gate') or {}).get('allowed', 'skipped')}\n"
+        f"persistent_facts_count: {_persistent_facts_count}\n"
+        f"persistence_state: {_persistence_state}\n"
+        f"provider_capability_gate: {_provider_gate.get('allowed', 'skipped')}\n"
+        + _warnings_block
     )
 
 

@@ -8,6 +8,7 @@ host_wrapper_spec.md. It is designed to sit *before* normal prompt assembly.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import shlex
@@ -21,7 +22,18 @@ from typing import Any, Callable, Optional
 from datetime import datetime, timezone
 from ..diagnostics.friction_mapper import map_friction
 from ..diagnostics.handoff_packet import build_handoff_packet
-from ..memory.memory_store import create_event as _mem_create_event, append as _mem_append, count as _mem_count, read_all as _mem_read_all
+from ..memory.memory_store import create_event as _mem_create_event, append as _mem_append, count as _mem_count, session_events as _mem_session_events
+from ..memory.memory_access import bounded_query as _mem_bounded_query
+from ..memory.persistent_context import read_facts as _pc_read_facts, write_fact as _pc_write_fact, get_metadata as _pc_get_metadata
+from ..signal.signal_engine import SignalEngine as _SignalEngine
+from ..signal.continuation_validator import (
+    ContinuationValidator as _ContinuationValidator,
+    ExperimentRecord as _ExperimentRecord,
+)
+from ..admissibility.admissibility_gate import AdmissibilityGate
+from ..admissibility.admissibility_closure import AdmissibilityClosureGuard
+from ..skills.skill_loader import SkillMetadata
+from .app_state import AppState, AdmissibilityResult, AttestationPayload, IntegrityResult, IntegritySnapshot, PendingConfirmation, PermissionDecision
 
 try:
     from pypdf import PdfReader
@@ -82,7 +94,10 @@ class RuntimeStateUpdate:
     runtime_loop: str = ""
     verify_suite: str = ""
     command_layer: str = ""
-    multi_agent_execution: str = ""
+    # WQ-078 — Replaced multi_agent_execution with two fields that separate
+    # topology definition from active execution state.
+    agent_topology: str = ""       # "none" | "declared" | "active"
+    orchestration_mode: str = ""   # "single-router" | "multi-agent-handoff"
 
 
 def _new_run_id() -> str:
@@ -92,20 +107,62 @@ def _new_run_id() -> str:
 class HostRouter:
     APPROVED_THEME_MODES = {"dark", "minimal", "classic"}
 
+    # WQ-074 — Context-pressure extraction constants.
+    # CONTEXT_PRESSURE_TURN_THRESHOLD: extraction triggers after this many turns
+    # since session start or last extraction. Rationale: a typical context window
+    # fills meaningfully after ~30 general conversation turns. Threshold fires
+    # before truncation risk (conservative).
+    CONTEXT_PRESSURE_TURN_THRESHOLD: int = 30
+    # CONTEXT_PRESSURE_DEBOUNCE: minimum turns between extraction triggers.
+    # Prevents rapid-fire extraction under sustained pressure.
+    CONTEXT_PRESSURE_DEBOUNCE: int = 15
+
+    # WQ-076 — `ask` confirmation turn window. If user does not respond
+    # within this many turns, the pending confirmation expires (fail-closed).
+    ASK_CONFIRMATION_TURN_WINDOW: int = 3
+
     def __init__(
         self,
         runtime_root: str | Path,
         *,
         model_executor: Optional[Callable[[CommandContext], str]] = None,
-        conversation_handler: Optional[Callable[[str], str]] = None,
+        conversation_handler: Optional[Callable] = None,
+        host_registry: Optional[dict[str, Callable]] = None,
         profile_resolver: Optional[Callable[[str], JSONDict | None]] = None,
         allow_legacy_commands: bool = False,
+        integrity_mode: str = "permissive",
     ) -> None:
         self.runtime_root = Path(runtime_root)
         self.model_executor = model_executor
         self.conversation_handler = conversation_handler
+        # WQ-057: optional per-turn host registry.
+        # When non-empty, conversation turns are dispatched to the handler
+        # matching the policy-resolved provider name. Falls back to
+        # conversation_handler when registry is absent or provider not found.
+        # InnerLight runtime remains reasoning authority — only generation
+        # backend changes; payload contract is identical regardless of host.
+        self.host_registry: dict[str, Callable] = host_registry or {}
+        # Tracks the provider resolved for the most recent conversation turn.
+        # Surfaced in /debug for observability. Empty string until first turn.
+        self._last_resolved_provider: str = ""
         self.profile_resolver = profile_resolver
         self.allow_legacy_commands = allow_legacy_commands
+        # WQ-053 — operator configuration for mismatch handling.
+        # "permissive": flag mismatch, do not block (default).
+        # "strict":     mismatch returns a blocked RouteResult.
+        # "enforced":   identical to strict — mismatch returns blocked RouteResult.
+        #               (WQ-078: added to make enforcement reachable via config.)
+        # Lives on HostRouter, not AppState (policy ≠ observable state).
+        _VALID_INTEGRITY_MODES = {"permissive", "strict", "enforced"}
+        if integrity_mode not in _VALID_INTEGRITY_MODES:
+            raise ValueError(
+                f"integrity_mode must be one of {sorted(_VALID_INTEGRITY_MODES)}, "
+                f"got {integrity_mode!r}"
+            )
+        self.integrity_mode: str = integrity_mode
+        # WQ-078 — Track whether provider gate unevaluated warning has fired
+        # this session. Prevents per-turn spam.
+        self._provider_gate_warning_fired: bool = False
 
         self.registry_path = _PROJECT_ROOT / "canonical" / "commands" / "command_registry.md"
         self.schemas_path = _PROJECT_ROOT / "canonical" / "schemas" / "innerlight_schemas.md"
@@ -116,7 +173,14 @@ class HostRouter:
         self.verifier = VerifierAgent()
         self.host_environment = resolve_host_environment(self.runtime_root)
 
-        self.runtime_run_id = _new_run_id()
+        # WQ-044 — Explicit shared runtime context object.
+        # Replaces 4 formerly scattered HostRouter instance fields:
+        #   runtime_run_id, _command_mode_active, _active_skill,
+        #   last_permission_decision.
+        # Router-private diagnostic state (last_event_state,
+        # runtime_health_state, route_log, etc.) remains on HostRouter.
+        self.app_state = AppState(runtime_run_id=_new_run_id())
+
         self.last_event_state: JSONDict = {}
         self.runtime_health_state: JSONDict = self._runtime_health_defaults()
         self.pending_state_packet: JSONDict = {}
@@ -124,6 +188,25 @@ class HostRouter:
         self.last_state_packet: JSONDict = {}
         self.route_log: list[JSONDict] = []
         self.last_handoff_packet: JSONDict = {}
+
+        # WQ-047 — Signal processing pipeline (stateless, single instance).
+        self._signal_engine = _SignalEngine()
+        self._continuation_validator = _ContinuationValidator()
+
+        # WQ-067 — Admissibility gate. Single owner, non-overridable.
+        # Evaluates at pre-routing and commit-boundary points every turn.
+        self._admissibility_gate = AdmissibilityGate()
+
+        # WQ-070 — Admissibility closure guard.
+        # Enforces system-wide admissibility invariant across state mutations,
+        # influence paths, multi-step composition, and post-execution state.
+        self._closure_guard = AdmissibilityClosureGuard()
+
+        # Section 6A — Structurally isolated rejection counter.
+        # Tracks inadmissible command rejections (invalid_command, schema_missing)
+        # for /debug observability only. This counter is NOT fed into routing,
+        # signal classification, memory tiers, or runtime health state.
+        self._inadmissible_rejection_count: int = 0
 
         # Load canonical identity context once at init.
         # Stored here so _handle_general_conversation() can prepend it each turn.
@@ -158,16 +241,72 @@ class HostRouter:
 
     def route(self, raw_input: str) -> RouteResult:
         started = time.time()
+
+        # WQ-074 — Increment monotonic turn counter for context-pressure tracking.
+        self.app_state.turn_number += 1
+
+        # WQ-076 — Resolve pending `ask` confirmation before normal routing.
+        _pending = self.app_state.pending_confirmation
+        if _pending is not None:
+            _confirmation_result = self._resolve_ask_confirmation(raw_input, _pending)
+            if _confirmation_result is not None:
+                return _confirmation_result
+
+        # WQ-053 — default integrity result for non-command routes and
+        # commands blocked before execution. Overwritten with a real
+        # pass/fail result when gate-cleared execution completes.
+        _skip_snap = IntegritySnapshot(
+            command_name="", active_skill_name=None, response_hash=None
+        )
+        self.app_state.last_integrity_result = IntegrityResult(
+            status="skip",
+            mismatch_fields=(),
+            approved=_skip_snap,
+            outbound=_skip_snap,
+        )
+
+        # WQ-067 — Pre-routing admissibility gate.
+        # Evaluates before signal resolution and routing. Covers all turn classes.
+        # Gate is unconditional — runs on every route() invocation.
+        _pre_route_verdict = self._admissibility_gate.evaluate_pre_routing(self.app_state)
+        self.app_state.last_admissibility_result = _pre_route_verdict
+        if not _pre_route_verdict.admissible:
+            self._record_event(
+                "router.admissibility_blocked",
+                stage="pre_routing",
+                reason=_pre_route_verdict.reason,
+            )
+            # WQ-070 — Neutralize inadmissible influence on block.
+            for _cv in self._closure_guard.neutralize_influence_on_block(
+                self.app_state, "admissibility_gate_pre_routing"
+            ):
+                self._record_event(
+                    "router.closure_violation",
+                    property=_cv.property,
+                    reason=_cv.reason,
+                    zeroed=_cv.zeroed,
+                )
+            return RouteResult(
+                mode="command",
+                response_text=self._format_blocked("", "admissibility_gate"),
+                payload={
+                    "status": "blocked",
+                    "blocked_stage": "admissibility_gate_pre_routing",
+                    "reason": _pre_route_verdict.reason,
+                },
+            )
+
         stripped, observed_first_token, command_token, args_text, boundary_mode = (
             self._resolve_command_boundary(raw_input)
         )
-        self._record_event(
-            "router.input_received",
-            raw_input_length=len(raw_input),
-            first_token=observed_first_token,
-        )
 
+        # --- Conversation paths: events record normally (not command-admissible). ---
         if not stripped:
+            self._record_event(
+                "router.input_received",
+                raw_input_length=len(raw_input),
+                first_token=observed_first_token,
+            )
             result = self._route_conversation(raw_input)
             self._finalize_route_state(
                 input_type="empty",
@@ -190,6 +329,11 @@ class HostRouter:
             return result
 
         if not command_token:
+            self._record_event(
+                "router.input_received",
+                raw_input_length=len(raw_input),
+                first_token=observed_first_token,
+            )
             result = self._route_conversation(raw_input)
             self._finalize_route_state(
                 input_type="conversation",
@@ -211,16 +355,79 @@ class HostRouter:
             )
             return result
 
+        # --- Command path: defer events until admissibility is known. ---
+        # Section 6A — Non-realizable inadmissible state invariant.
+        # Events (router.input_received, router.command_detected) are deferred
+        # past _route_command(). If the result is inadmissible (invalid_command
+        # or schema_missing_or_unusable), the events are never recorded,
+        # preserving zero observable change on all pre-execution surfaces.
+
+        # Execution lock — command_router.md section 11.
+        # Lock is held for the entire duration of _route_command().
+        # Any attempt to invoke _route_conversation() while locked is a
+        # protocol violation and will return status: blocked.
+        self.app_state.command_mode_active = True
+        try:
+            result = self._route_command(
+                raw_input=raw_input,
+                stripped=stripped,
+                first_token=command_token,
+                args_text=args_text,
+            )
+            # Post-execution mode assertion — command_router.md section 11.
+            # _route_command() must always produce mode="command".
+            # If it does not, surface this as an explicit execution lock violation
+            # rather than silently allowing a non-command result to propagate.
+            if result.mode != "command":
+                _observed_mode = result.mode  # capture before reassignment
+                result = RouteResult(
+                    mode="command",
+                    response_text=self._format_blocked(
+                        command_token, "execution_lock_violation"
+                    ),
+                    payload={
+                        "command": command_token,
+                        "status": "blocked",
+                        "reason": "execution_lock_violation",
+                        "blocked_stage": "execution_lock",
+                    },
+                )
+                self._finalize_route_state(
+                    input_type="command",
+                    first_token=command_token,
+                    command_name=command_token,
+                    command_category="unknown",
+                    mode="command",
+                    target_slug="",
+                    validation_status="lock_violation",
+                    execution_status="blocked",
+                    blocked_stage="execution_lock",
+                    host_probe_results={},
+                )
+                self._record_event(
+                    "router.execution_lock_violation",
+                    command=command_token,
+                    observed_mode=_observed_mode,
+                )
+        finally:
+            self.app_state.command_mode_active = False
+
+        # Section 6A — INVARIANT: non-realizable inadmissible state.
+        # If the command was inadmissible, return immediately.
+        # No events are recorded, no route state is finalized.
+        if self._is_inadmissible_result(result):
+            return result
+
+        # Admissible command — record deferred events normally.
+        self._record_event(
+            "router.input_received",
+            raw_input_length=len(raw_input),
+            first_token=observed_first_token,
+        )
         self._record_event(
             "router.command_detected",
             token=command_token,
             classification_result=boundary_mode,
-        )
-        result = self._route_command(
-            raw_input=raw_input,
-            stripped=stripped,
-            first_token=command_token,
-            args_text=args_text,
         )
         self._record_event(
             "router.command_completed",
@@ -231,6 +438,27 @@ class HostRouter:
         return result
 
     def _route_conversation(self, raw_input: str) -> RouteResult:
+        # Execution lock guard — command_router.md section 11.
+        # Conversation routing must never be invoked while command execution is active.
+        # If this guard fires, it means a code path inside _route_command() attempted
+        # to re-enter conversation routing — a protocol violation.
+        if self.app_state.command_mode_active:
+            self._record_event(
+                "router.execution_lock_violation",
+                reason="conversation_routing_attempted_during_command_execution",
+            )
+            return RouteResult(
+                mode="command",
+                response_text=self._format_blocked(
+                    "", "execution_lock_violation"
+                ),
+                payload={
+                    "status": "blocked",
+                    "reason": "execution_lock_violation — conversation routing attempted during command execution",
+                    "blocked_stage": "execution_lock",
+                },
+            )
+
         from .conversation_mediator import (
             ConversationMediator,
             TURN_CLASS_COMMAND_FOLLOWUP,
@@ -259,6 +487,36 @@ class HostRouter:
         ).strip()
         resolved_provider = resolve_provider(mediation_ctx.turn_class, deployment_default)
 
+        # Capability gate — enforce provider capability boundaries before dispatch.
+        # Skips when:
+        #   - required_capabilities is empty (no requirement declared for this turn class)
+        #   - resolved_provider is "host_unspecified" (documented fallback, not a failure)
+        # Fires when a real provider is resolved but lacks a declared required capability.
+        _cap_gate_result = None
+        if policy.required_capabilities and resolved_provider != "host_unspecified":
+            from ..providers.capability_gate import check_all_capabilities
+            _cap_gate_result = check_all_capabilities(
+                resolved_provider, policy.required_capabilities
+            )
+            if not _cap_gate_result.allowed:
+                self._record_event(
+                    "router.provider_capability_gate_blocked",
+                    turn_class=mediation_ctx.turn_class,
+                    provider=resolved_provider,
+                    reason=_cap_gate_result.reason,
+                )
+                return RouteResult(
+                    mode="conversation",
+                    response_text=self._format_blocked(
+                        "", "provider_capability_gate"
+                    ),
+                    payload={
+                        "status": "blocked",
+                        "reason": _cap_gate_result.reason,
+                        "blocked_stage": "provider_capability_gate",
+                    },
+                )
+
         mediation_summary: JSONDict = {
             "mediated": True,
             "turn_class": mediation_ctx.turn_class,
@@ -269,22 +527,61 @@ class HostRouter:
             "model_required": policy.model_required,
             "preferred_provider": policy.preferred_provider,  # None = defer to default
             "resolved_provider": resolved_provider,
+            # Capability gate result — None when skipped, GatingResult when evaluated
+            "capability_gate": (
+                {"allowed": _cap_gate_result.allowed, "tier": _cap_gate_result.tier}
+                if _cap_gate_result else {"allowed": True, "tier": "skipped"}
+            ),
         }
+
+         # WQ-018: surface capability_gate result in runtime_health_state for /runtime and /debug.
+        self.runtime_health_state["provider_capability_gate"] = (
+            {
+                "allowed": _cap_gate_result.allowed,
+                "tier": _cap_gate_result.tier,
+                "reason": _cap_gate_result.reason if not _cap_gate_result.allowed else "",
+            }
+            if _cap_gate_result
+            else {"allowed": True, "tier": "skipped", "reason": ""}
+        )
+        
+        # WQ-018: surface capability_gate result in runtime_health_state for /runtime and /debug.
+        self.runtime_health_state["provider_capability_gate"] = (
+            {
+                "allowed": _cap_gate_result.allowed,
+                "tier": _cap_gate_result.tier,
+                "reason": _cap_gate_result.reason if not _cap_gate_result.allowed else "",
+            }
+            if _cap_gate_result
+            else {"allowed": True, "tier": "skipped", "reason": ""}
+        )
+
+        # WQ-078 Task 3 — Provider gate unevaluated warning.
+        # Fire once per session when the gate is still not_yet_evaluated.
+        _gate_tier = (
+            self.runtime_health_state.get("provider_capability_gate") or {}
+        ).get("tier", "")
+        if _gate_tier == "not_yet_evaluated" and not self._provider_gate_warning_fired:
+            self._record_event("router.provider_gate_unevaluated_warning")
+            self._provider_gate_warning_fired = True
+
+        # WQ-057: store last resolved provider for /debug surfacing.
+        self._last_resolved_provider = resolved_provider
 
         # Decision policy — explicit routing based on turn_class.
         # Each class routes to a named path. Paths may produce similar output
         # today but are structurally distinct for future differentiation.
         if mediation_ctx.turn_class == TURN_CLASS_COMMAND_FOLLOWUP:
-            return self._handle_command_followup(raw_input, mediation_summary)
+            return self._handle_command_followup(raw_input, mediation_summary, resolved_provider)
 
         if mediation_ctx.turn_class == TURN_CLASS_SYSTEM_QUERY:
-            return self._handle_system_query(raw_input, mediation_summary)
+            return self._handle_system_query(raw_input, mediation_summary, resolved_provider)
 
         # TURN_CLASS_GENERAL — default path.
-        return self._handle_general_conversation(raw_input, mediation_summary)
+        return self._handle_general_conversation(raw_input, mediation_summary, resolved_provider)
 
     def _handle_command_followup(
-        self, raw_input: str, mediation_summary: JSONDict
+        self, raw_input: str, mediation_summary: JSONDict, resolved_provider: str = ""
     ) -> RouteResult:
         """
         Handle a turn that follows a recently completed command.
@@ -302,20 +599,78 @@ class HostRouter:
         """
         context_block = self._build_command_followup_context()
 
-        if context_block:
-            enriched_input = f"{context_block}\n{raw_input}"
-        else:
-            enriched_input = raw_input
-
         mediation_summary["command_followup_context_injected"] = bool(context_block)
 
-        if self.conversation_handler is None:
+        if self.conversation_handler is None and not self.host_registry:
+            # WQ-053: return safe fallback — do not return context.
             return RouteResult(
                 mode="conversation",
-                response_text=enriched_input,
-                payload={"status": "conversation", **mediation_summary},
+                response_text="I'm here. What's on your mind?",
+                payload={"status": "no_handler", **mediation_summary},
             )
-        response_text = self.conversation_handler(enriched_input)
+        payload = {"system_context": context_block or "", "user_input": raw_input}
+
+        # WQ-067 — Commit boundary admissibility gate.
+        # Evaluates before _dispatch(). No signal_ctx for this turn class.
+        _commit_verdict = self._admissibility_gate.evaluate_commit_boundary(
+            turn_class=mediation_summary.get("turn_class", ""),
+            resolved_provider=resolved_provider,
+            app_state=self.app_state,
+        )
+        self.app_state.last_admissibility_result = _commit_verdict
+        if not _commit_verdict.admissible:
+            self._record_event(
+                "router.admissibility_blocked",
+                stage="commit_boundary",
+                turn_class=mediation_summary.get("turn_class", ""),
+                reason=_commit_verdict.reason,
+            )
+            # WQ-070 — Neutralize inadmissible influence on block.
+            for _cv in self._closure_guard.neutralize_influence_on_block(
+                self.app_state, "admissibility_gate_commit_boundary"
+            ):
+                self._record_event(
+                    "router.closure_violation",
+                    property=_cv.property,
+                    reason=_cv.reason,
+                    zeroed=_cv.zeroed,
+                )
+            return RouteResult(
+                mode="conversation",
+                response_text=self._format_blocked("", "admissibility_gate"),
+                payload={
+                    "status": "blocked",
+                    "blocked_stage": "admissibility_gate_commit_boundary",
+                    "reason": _commit_verdict.reason,
+                },
+            )
+
+        # WQ-069 — Issue attestation proof before setting dispatch clearance.
+        self.app_state.attestation_sequence_counter += 1
+        self.app_state.pending_attestation = AttestationPayload(
+            attester="commit_boundary_gate",
+            turn_class=mediation_summary.get("turn_class", ""),
+            resolved_provider=resolved_provider,
+            admissibility_reason=_commit_verdict.reason,
+            dispatch_sequence=self.app_state.attestation_sequence_counter,
+        )
+        # WQ-068 — Set one-shot dispatch clearance after commit boundary gate passes.
+        self.app_state.dispatch_cleared = True
+        response_text = self._dispatch(payload, resolved_provider)
+        # WQ-070 — Post-execution closure validation.
+        for _cv in self._closure_guard.validate_post_execution(self.app_state):
+            self._record_event(
+                "router.closure_violation",
+                property=_cv.property,
+                reason=_cv.reason,
+                zeroed=_cv.zeroed,
+            )
+        if not response_text:
+            return RouteResult(
+                mode="conversation",
+                response_text="I'm here. What's on your mind?",
+                payload={"status": "no_handler", **mediation_summary},
+            )
         return RouteResult(
             mode="conversation",
             response_text=response_text,
@@ -371,7 +726,7 @@ class HostRouter:
         return "[INNERLIGHT COMMAND CONTEXT]\n" + "\n".join(fields) + "\n[/INNERLIGHT COMMAND CONTEXT]"
 
     def _handle_system_query(
-        self, raw_input: str, mediation_summary: JSONDict
+        self, raw_input: str, mediation_summary: JSONDict, resolved_provider: str = ""
     ) -> RouteResult:
         """
         Handle a turn asking about InnerLight OS state or behavior.
@@ -388,20 +743,78 @@ class HostRouter:
         """
         context_block = self._build_system_query_context()
 
-        if context_block:
-            enriched_input = f"{context_block}\n{raw_input}"
-        else:
-            enriched_input = raw_input
-
         mediation_summary["system_query_context_injected"] = bool(context_block)
 
-        if self.conversation_handler is None:
+        if self.conversation_handler is None and not self.host_registry:
+            # WQ-053: return safe fallback — do not return context.
             return RouteResult(
                 mode="conversation",
-                response_text=enriched_input,
-                payload={"status": "conversation", **mediation_summary},
+                response_text="I'm here. What's on your mind?",
+                payload={"status": "no_handler", **mediation_summary},
             )
-        response_text = self.conversation_handler(enriched_input)
+        payload = {"system_context": context_block or "", "user_input": raw_input}
+
+        # WQ-067 — Commit boundary admissibility gate.
+        # Evaluates before _dispatch(). No signal_ctx for this turn class.
+        _commit_verdict = self._admissibility_gate.evaluate_commit_boundary(
+            turn_class=mediation_summary.get("turn_class", ""),
+            resolved_provider=resolved_provider,
+            app_state=self.app_state,
+        )
+        self.app_state.last_admissibility_result = _commit_verdict
+        if not _commit_verdict.admissible:
+            self._record_event(
+                "router.admissibility_blocked",
+                stage="commit_boundary",
+                turn_class=mediation_summary.get("turn_class", ""),
+                reason=_commit_verdict.reason,
+            )
+            # WQ-070 — Neutralize inadmissible influence on block.
+            for _cv in self._closure_guard.neutralize_influence_on_block(
+                self.app_state, "admissibility_gate_commit_boundary"
+            ):
+                self._record_event(
+                    "router.closure_violation",
+                    property=_cv.property,
+                    reason=_cv.reason,
+                    zeroed=_cv.zeroed,
+                )
+            return RouteResult(
+                mode="conversation",
+                response_text=self._format_blocked("", "admissibility_gate"),
+                payload={
+                    "status": "blocked",
+                    "blocked_stage": "admissibility_gate_commit_boundary",
+                    "reason": _commit_verdict.reason,
+                },
+            )
+
+        # WQ-069 — Issue attestation proof before setting dispatch clearance.
+        self.app_state.attestation_sequence_counter += 1
+        self.app_state.pending_attestation = AttestationPayload(
+            attester="commit_boundary_gate",
+            turn_class=mediation_summary.get("turn_class", ""),
+            resolved_provider=resolved_provider,
+            admissibility_reason=_commit_verdict.reason,
+            dispatch_sequence=self.app_state.attestation_sequence_counter,
+        )
+        # WQ-068 — Set one-shot dispatch clearance after commit boundary gate passes.
+        self.app_state.dispatch_cleared = True
+        response_text = self._dispatch(payload, resolved_provider)
+        # WQ-070 — Post-execution closure validation.
+        for _cv in self._closure_guard.validate_post_execution(self.app_state):
+            self._record_event(
+                "router.closure_violation",
+                property=_cv.property,
+                reason=_cv.reason,
+                zeroed=_cv.zeroed,
+            )
+        if not response_text:
+            return RouteResult(
+                mode="conversation",
+                response_text="I'm here. What's on your mind?",
+                payload={"status": "no_handler", **mediation_summary},
+            )
         return RouteResult(
             mode="conversation",
             response_text=response_text,
@@ -443,8 +856,162 @@ class HostRouter:
 
         return "[INNERLIGHT OS CONTEXT]\n" + "\n".join(fields) + "\n[/INNERLIGHT OS CONTEXT]"
 
+    # ------------------------------------------------------------------
+    # WQ-076 — `ask` confirmation resolution
+    # ------------------------------------------------------------------
+
+    def _resolve_ask_confirmation(
+        self, raw_input: str, pending: PendingConfirmation
+    ) -> RouteResult | None:
+        """Resolve a pending `ask` confirmation based on user input.
+
+        Called at the top of route() when pending_confirmation is set.
+
+        Returns:
+            RouteResult if the confirmation was resolved (allow/deny/expired).
+            None if the input is not a confirmation response — normal routing
+            continues (but the pending confirmation remains, aging toward expiry).
+        """
+        stripped = raw_input.strip().lower()
+
+        # Check turn-window expiry (fail-closed).
+        turns_elapsed = self.app_state.turn_number - pending.requested_at_turn
+        if turns_elapsed > self.ASK_CONFIRMATION_TURN_WINDOW:
+            self.app_state.pending_confirmation = None
+            self._record_event(
+                "router.ask_confirmation_expired",
+                command=pending.tool_name,
+                turns_elapsed=turns_elapsed,
+                window=self.ASK_CONFIRMATION_TURN_WINDOW,
+            )
+            return RouteResult(
+                mode="command",
+                response_text=(
+                    f"⚠️ Confirmation for `{pending.tool_name}` expired "
+                    f"(no response within {self.ASK_CONFIRMATION_TURN_WINDOW} turns). "
+                    "Action was not executed (fail-closed)."
+                ),
+                payload={
+                    "command": pending.tool_name,
+                    "status": "blocked",
+                    "blocked_stage": "ask_confirmation_expired",
+                    "reason": "turn_window_expired",
+                },
+            )
+
+        # Explicit approval.
+        if stripped in ("yes", "y", "confirm", "allow", "approve"):
+            self.app_state.pending_confirmation = None
+            self._record_event(
+                "router.ask_confirmation_approved",
+                command=pending.tool_name,
+                turn=self.app_state.turn_number,
+            )
+            # Re-route the original input through normal command dispatch,
+            # but bypass the permission gate this time (user confirmed).
+            return self._dispatch_confirmed_command(pending)
+
+        # Explicit denial.
+        if stripped in ("no", "n", "cancel", "deny", "reject"):
+            self.app_state.pending_confirmation = None
+            self._record_event(
+                "router.ask_confirmation_denied",
+                command=pending.tool_name,
+                turn=self.app_state.turn_number,
+            )
+            return RouteResult(
+                mode="command",
+                response_text=(
+                    f"❌ `{pending.tool_name}` was cancelled by user."
+                ),
+                payload={
+                    "command": pending.tool_name,
+                    "status": "blocked",
+                    "blocked_stage": "ask_confirmation_denied",
+                    "reason": "user_denied",
+                },
+            )
+
+        # Input is not a confirmation response — let normal routing proceed.
+        # Pending confirmation ages but remains active.
+        return None
+
+    def _dispatch_confirmed_command(
+        self, pending: PendingConfirmation
+    ) -> RouteResult:
+        """Re-dispatch a confirmed command through the normal command path.
+
+        Overrides the permission gate to "allow" (user already confirmed).
+        All other gates (skill gate, admissibility, attestation) still apply.
+        """
+        # Temporarily override permission_check to return allow for this command.
+        _original_check = self.permission_check
+
+        def _confirmed_allow(tool_name: str) -> PermissionDecision:
+            if tool_name == pending.tool_name:
+                return PermissionDecision(
+                    decision="allow",
+                    reason="user_confirmed_ask",
+                    tool_name=tool_name,
+                )
+            return _original_check(tool_name)
+
+        self.permission_check = _confirmed_allow  # type: ignore[assignment]
+        try:
+            result = self._route_command(pending.raw_input)
+        finally:
+            self.permission_check = _original_check  # type: ignore[assignment]
+        return result
+
+    def _check_context_pressure(self) -> dict:
+        """WQ-074 — Check context pressure and trigger extraction if threshold exceeded.
+
+        Fires when turn_number >= CONTEXT_PRESSURE_TURN_THRESHOLD AND at least
+        CONTEXT_PRESSURE_DEBOUNCE turns have elapsed since the last extraction.
+
+        Uses the same extraction path as handle_session_end (WQ-073) / /remember:
+        _pc_write_fact via handle_session_end(). Idempotent via was_session_extracted
+        guard in handle_session_end.
+
+        Fail safe: all exceptions suppressed. Never degrades runtime responsiveness.
+
+        Returns:
+            dict with keys: triggered (bool), turn_number (int), reason (str).
+        """
+        try:
+            tn = self.app_state.turn_number
+            last = self.app_state.last_extraction_turn
+
+            # Not enough total turns yet.
+            if tn < self.CONTEXT_PRESSURE_TURN_THRESHOLD:
+                return {"triggered": False, "turn_number": tn, "reason": "below_threshold"}
+
+            # Debounce: too soon since last extraction.
+            if (tn - last) < self.CONTEXT_PRESSURE_DEBOUNCE:
+                return {"triggered": False, "turn_number": tn, "reason": "debounce"}
+
+            # Threshold crossed. Trigger extraction.
+            # No facts passed — extraction checkpoint marks the session so
+            # handle_session_end can make an informed decision at termination.
+            # The extraction call uses the same WQ-073 path which is idempotent.
+            from runtime.entry import runtime_entrypoint_wired as _ep
+            result = _ep.handle_session_end(
+                facts=None,
+                session_id=self.app_state.runtime_run_id,
+            )
+
+            self.app_state.last_extraction_turn = tn
+            self._record_event(
+                "router.context_pressure_extraction",
+                turn_number=tn,
+                extraction_result=result,
+            )
+            return {"triggered": True, "turn_number": tn, "reason": "pressure_threshold", "extraction_result": result}
+        except Exception:
+            return {"triggered": False, "turn_number": self.app_state.turn_number, "reason": "fail_safe"}
+
     def _handle_general_conversation(
-        self, raw_input: str, mediation_summary: JSONDict
+        self, raw_input: str, mediation_summary: JSONDict, resolved_provider: str = ""
     ) -> RouteResult:
         """
         Handle a general conversation turn.
@@ -462,8 +1029,25 @@ class HostRouter:
         """
         enriched_input = raw_input
 
-        # Build memory context block from persistent store.
-        memory_events = _mem_read_all(n=20)
+        # Build persistent context block — Tier 4 injection (WQ-046).
+        # read_facts() enforces the v1 cap (10 facts) via persistent_context module.
+        # Tier 4 injects BEFORE the Tier 2 event window — persistent truth anchors first.
+        # Only fires on TURN_CLASS_GENERAL (same restriction as Tier 2).
+        # Authority: canonical/schemas/memory_tier_definitions.md — Tier 4 definition.
+        persistent_facts = _pc_read_facts(max_n=10)
+        if persistent_facts:
+            pc_lines = ["[INNERLIGHT PERSISTENT CONTEXT]"]
+            for fact in persistent_facts:
+                pc_lines.append(f"- {fact.strip()}")
+            pc_lines.append("[/INNERLIGHT PERSISTENT CONTEXT]")
+            persistent_context_block = "\n".join(pc_lines)
+        else:
+            persistent_context_block = ""
+
+        # Build memory context block via governed Tier 2 path (WQ-020).
+        # bounded_query() enforces the Tier 2 injection cap (20 events) through
+        # memory_access, per canonical/schemas/memory_tier_definitions.md.
+        memory_events = _mem_bounded_query()
         if memory_events:
             memory_lines = ["[INNERLIGHT MEMORY CONTEXT]"]
             for event in memory_events:
@@ -477,20 +1061,390 @@ class HostRouter:
         else:
             memory_block = ""
 
-        if self._identity_context and memory_block:
-            enriched_input = f"{self._identity_context}\n{memory_block}\n{raw_input}"
-        elif self._identity_context:
-            enriched_input = f"{self._identity_context}\n{raw_input}"
-        elif memory_block:
-            enriched_input = f"{memory_block}\n{raw_input}"
+        # WQ-047 — Run signal processing pipeline before model generation.
+        # SignalContext determines dominant signal, archetype, and response type.
+        # prior_signal enables cross-turn persistence scoring.
+        signal_ctx = self._signal_engine.process(
+            raw_input, prior_signal=self.app_state.prior_signal
+        )
 
-        if self.conversation_handler is None:
+        # WQ-067 — Commit boundary admissibility gate.
+        # Evaluates after signal resolution and before any forward-affecting
+        # state mutation (prior_signal, active_experiment, last_continuation_verdict)
+        # or _dispatch() call. Gate is unconditional on this turn class.
+        _commit_verdict = self._admissibility_gate.evaluate_commit_boundary(
+            turn_class=mediation_summary.get("turn_class", ""),
+            resolved_provider=resolved_provider,
+            app_state=self.app_state,
+            signal_ctx=signal_ctx,
+        )
+        self.app_state.last_admissibility_result = _commit_verdict
+        if not _commit_verdict.admissible:
+            self._record_event(
+                "router.admissibility_blocked",
+                stage="commit_boundary",
+                turn_class=mediation_summary.get("turn_class", ""),
+                reason=_commit_verdict.reason,
+            )
+            # WQ-070 — Neutralize inadmissible influence on block.
+            for _cv in self._closure_guard.neutralize_influence_on_block(
+                self.app_state, "admissibility_gate_commit_boundary"
+            ):
+                self._record_event(
+                    "router.closure_violation",
+                    property=_cv.property,
+                    reason=_cv.reason,
+                    zeroed=_cv.zeroed,
+                )
             return RouteResult(
                 mode="conversation",
-                response_text=enriched_input,
-                payload={"status": "conversation", **mediation_summary},
+                response_text=self._format_blocked("", "admissibility_gate"),
+                payload={
+                    "status": "blocked",
+                    "blocked_stage": "admissibility_gate_commit_boundary",
+                    "reason": _commit_verdict.reason,
+                },
             )
-        response_text = self.conversation_handler(enriched_input)
+
+        # Update cross-turn state: store dominant signal for next turn.
+        # WQ-070 — Validate state transition before forward-affecting mutation.
+        if signal_ctx.dominant_signal:
+            _st_violation = self._closure_guard.validate_state_transition(
+                self.app_state, "prior_signal"
+            )
+            if _st_violation is None:
+                self.app_state.prior_signal = signal_ctx.dominant_signal
+            else:
+                self._record_event(
+                    "router.closure_violation",
+                    property=_st_violation.property,
+                    reason=_st_violation.reason,
+                    zeroed=_st_violation.zeroed,
+                )
+
+        # WQ-055 — Discrete continuation validation checkpoint.
+        # If an experiment is active, validate whether it should continue.
+        # Triggered by user return (this turn) while experiment is in progress.
+        # Does not run continuously. Does not modify the signal pipeline.
+        # WQ-070 — Validate temporal composition before continuation checkpoint.
+        continuation_verdict = None
+        if self.app_state.active_experiment is not None:
+            _tc_violation = self._closure_guard.validate_temporal_composition(
+                self.app_state, "continuation_checkpoint"
+            )
+            if _tc_violation is not None:
+                self._record_event(
+                    "router.closure_violation",
+                    property=_tc_violation.property,
+                    reason=_tc_violation.reason,
+                    zeroed=_tc_violation.zeroed,
+                )
+            continuation_verdict = self._continuation_validator.validate(
+                signal_ctx, self.app_state.active_experiment
+            )
+            # WQ-057 — Persist verdict so the execution enforcement gate
+            # in _route_command() can read it on subsequent command turns.
+            # WQ-070 — Validate state transition before forward-affecting mutation.
+            _st_violation = self._closure_guard.validate_state_transition(
+                self.app_state, "last_continuation_verdict"
+            )
+            if _st_violation is None:
+                self.app_state.last_continuation_verdict = continuation_verdict
+            else:
+                self._record_event(
+                    "router.closure_violation",
+                    property=_st_violation.property,
+                    reason=_st_violation.reason,
+                    zeroed=_st_violation.zeroed,
+                )
+            if continuation_verdict.action == "terminate_and_recompute":
+                # Clear the experiment — signal loop will re-establish.
+                # WQ-070 — Validate state transition before forward-affecting mutation.
+                _st_violation = self._closure_guard.validate_state_transition(
+                    self.app_state, "active_experiment"
+                )
+                if _st_violation is None:
+                    self.app_state.active_experiment = None
+                else:
+                    self._record_event(
+                        "router.closure_violation",
+                        property=_st_violation.property,
+                        reason=_st_violation.reason,
+                        zeroed=_st_violation.zeroed,
+                    )
+            else:
+                # Experiment continues — increment turn count.
+                # WQ-070 — Validate state transition before forward-affecting mutation.
+                exp = self.app_state.active_experiment
+                _st_violation = self._closure_guard.validate_state_transition(
+                    self.app_state, "active_experiment"
+                )
+                if _st_violation is None:
+                    self.app_state.active_experiment = _ExperimentRecord(
+                        originating_signal=exp.originating_signal,
+                        originating_archetype=exp.originating_archetype,
+                        experiment_summary=exp.experiment_summary,
+                        turn_count=exp.turn_count + 1,
+                    )
+                else:
+                    self._record_event(
+                        "router.closure_violation",
+                        property=_st_violation.property,
+                        reason=_st_violation.reason,
+                        zeroed=_st_violation.zeroed,
+                    )
+
+        # WQ-055 — Experiment initiation.
+        # When a resolve response is produced with a dominant signal and no
+        # experiment is currently active, record the experiment start.
+        # This enables continuation validation on subsequent turns.
+        # WQ-070 — Validate temporal composition before experiment initiation.
+        if (
+            self.app_state.active_experiment is None
+            and signal_ctx.response_type == "resolve"
+            and signal_ctx.dominant_signal
+        ):
+            _tc_violation = self._closure_guard.validate_temporal_composition(
+                self.app_state, "experiment_initiation"
+            )
+            if _tc_violation is not None:
+                self._record_event(
+                    "router.closure_violation",
+                    property=_tc_violation.property,
+                    reason=_tc_violation.reason,
+                    zeroed=_tc_violation.zeroed,
+                )
+            # WQ-070 — Validate state transitions before forward-affecting mutations.
+            _st_violation = self._closure_guard.validate_state_transition(
+                self.app_state, "active_experiment"
+            )
+            if _st_violation is None:
+                self.app_state.active_experiment = _ExperimentRecord(
+                    originating_signal=signal_ctx.dominant_signal,
+                    originating_archetype=signal_ctx.archetype,
+                    turn_count=0,
+                )
+            else:
+                self._record_event(
+                    "router.closure_violation",
+                    property=_st_violation.property,
+                    reason=_st_violation.reason,
+                    zeroed=_st_violation.zeroed,
+                )
+            # WQ-057 — New experiment means the signal loop has re-established
+            # valid state. Clear any stale termination verdict so the
+            # enforcement gate in _route_command() allows execution again.
+            # WQ-070 — Validate state transition before forward-affecting mutation.
+            _st_violation = self._closure_guard.validate_state_transition(
+                self.app_state, "last_continuation_verdict"
+            )
+            if _st_violation is None:
+                self.app_state.last_continuation_verdict = None
+            else:
+                self._record_event(
+                    "router.closure_violation",
+                    property=_st_violation.property,
+                    reason=_st_violation.reason,
+                    zeroed=_st_violation.zeroed,
+                )
+
+        # Build signal context injection block (WQ-047).
+        # Internal scores and candidate lists are never forwarded.
+        # WQ-054 — response_type behavioral instructions.
+        # Each response_type carries explicit shaping so the host model
+        # does not default to generic assistant scaffolding.
+        _RESPONSE_TYPE_INSTRUCTIONS: dict[str, str] = {
+            "clarify": (
+                "- instruction: ask one focused question. do not scaffold. "
+                "do not offer multiple options. one question only."
+            ),
+            "reflect": (
+                "- instruction: mirror back what the user said. name the signal. "
+                "stay short. do not ask clarifying questions unless the input "
+                "is genuinely ambiguous."
+            ),
+            "resolve": (
+                "- instruction: give a direct answer or direction. no hedging. "
+                "no options unless genuinely equivalent. do not ask clarifying "
+                "questions unless the input is genuinely ambiguous."
+            ),
+        }
+
+        # WQ-055/WQ-056 — continuation context lines for signal block.
+        # When continue: single status line (backward compatible).
+        # When terminate_and_recompute: invalidation context + gating instruction.
+        _continuation_lines = ""
+        if continuation_verdict is not None:
+            if continuation_verdict.action == "continue":
+                _continuation_lines = "- continuation_action: continue"
+            else:
+                # WQ-056 — Internal response gating on invalid continuation.
+                # Determine invalidation reason category for the host model.
+                #
+                # Precedence rule (explicit):
+                #   friction > drift-with-new-signal > ambiguous
+                #
+                # If both friction_detected and drift_detected are true,
+                # friction/boundary handling takes precedence over redirecting
+                # to a new experiment. Boundary first, always.
+                #
+                # "drift" only applies when a new dominant signal actually
+                # replaced the old one. If no signal resolved at all, that
+                # is "ambiguous" — not drift.
+                if continuation_verdict.friction_detected:
+                    _inv_reason = "friction"
+                    _inv_instruction = (
+                        "- gating_instruction: the prior path is invalidated by "
+                        "a boundary signal. honor the boundary first. do not "
+                        "redirect to a new experiment. do not reframe. the "
+                        "person said enough — hold that."
+                    )
+                elif (
+                    continuation_verdict.drift_detected
+                    and signal_ctx.dominant_signal
+                ):
+                    _inv_reason = "drift"
+                    _inv_instruction = (
+                        "- gating_instruction: the prior path is no longer "
+                        "valid. a new signal is dominant. orient to the current "
+                        "signal — do not bridge back to the old experiment. "
+                        "name what changed. respond from the new signal."
+                    )
+                else:
+                    _inv_reason = "ambiguous"
+                    _inv_instruction = (
+                        "- gating_instruction: the prior path cannot be "
+                        "confirmed. signal is unclear. re-enter the signal "
+                        "loop. do not continue the prior experiment. name "
+                        "what is present now."
+                    )
+                _continuation_lines = (
+                    f"- continuation_action: terminate_and_recompute\n"
+                    f"- continuation_invalidated: true\n"
+                    f"- invalidation_reason: {_inv_reason}\n"
+                    f"- response_boundary: do_not_continue_prior_experiment\n"
+                    f"{_inv_instruction}"
+                )
+
+        if signal_ctx.dominant_signal:
+            rt = signal_ctx.response_type
+            rt_instruction = _RESPONSE_TYPE_INSTRUCTIONS.get(rt, "")
+            cont_part = f"\n{_continuation_lines}" if _continuation_lines else ""
+            signal_context_block = (
+                "[INNERLIGHT SIGNAL CONTEXT]\n"
+                f"- dominant_signal: {signal_ctx.dominant_signal}\n"
+                f"- archetype: {signal_ctx.archetype}\n"
+                f"- response_type: {rt}\n"
+                f"{rt_instruction}"
+                f"{cont_part}\n"
+                "[/INNERLIGHT SIGNAL CONTEXT]"
+            )
+        elif signal_ctx.clarification_needed:
+            rt_instruction = _RESPONSE_TYPE_INSTRUCTIONS["clarify"]
+            cont_part = f"\n{_continuation_lines}" if _continuation_lines else ""
+            signal_context_block = (
+                "[INNERLIGHT SIGNAL CONTEXT]\n"
+                "- dominant_signal: unresolved\n"
+                "- response_type: clarify\n"
+                f"{rt_instruction}"
+                f"{cont_part}\n"
+                "[/INNERLIGHT SIGNAL CONTEXT]"
+            )
+        else:
+            signal_context_block = ""
+
+        # WQ-055/WQ-056 — Add continuation checkpoint result to mediation summary
+        # for observability via /debug. Only present when checkpoint ran.
+        if continuation_verdict is not None:
+            checkpoint_entry: dict[str, object] = {
+                "action": continuation_verdict.action,
+                "signal_valid": continuation_verdict.signal_valid,
+                "aligned": continuation_verdict.aligned,
+                "drift_detected": continuation_verdict.drift_detected,
+                "friction_detected": continuation_verdict.friction_detected,
+            }
+            # WQ-056 — include invalidation reason when gating is active.
+            if continuation_verdict.action == "terminate_and_recompute":
+                if continuation_verdict.friction_detected:
+                    checkpoint_entry["invalidation_reason"] = "friction"
+                elif (
+                    continuation_verdict.drift_detected
+                    and signal_ctx.dominant_signal
+                ):
+                    checkpoint_entry["invalidation_reason"] = "drift"
+                else:
+                    checkpoint_entry["invalidation_reason"] = "ambiguous"
+                checkpoint_entry["gating_active"] = True
+            mediation_summary["continuation_checkpoint"] = checkpoint_entry
+        if self.app_state.active_experiment is not None:
+            exp = self.app_state.active_experiment
+            mediation_summary["active_experiment"] = {
+                "originating_signal": exp.originating_signal,
+                "originating_archetype": exp.originating_archetype,
+                "turn_count": exp.turn_count,
+            }
+
+        # Injection order (WQ-047): identity → persistent context → signal context → event window
+        # These are runtime instruction material — they go in the system channel, NOT user text.
+        system_parts = [
+            p for p in [
+                self._identity_context,
+                persistent_context_block,
+                signal_context_block,
+                memory_block,
+            ]
+            if p
+        ]
+        system_context = "\n".join(system_parts) if system_parts else ""
+
+        if self.conversation_handler is None and not self.host_registry:
+            # WQ-053: conversation_handler is not connected — return a safe
+            # fallback instead of the assembled context. Returning
+            # context here leaks all internal context blocks
+            # ([INNERLIGHT IDENTITY CONTEXT], [INNERLIGHT SIGNAL CONTEXT],
+            # [INNERLIGHT MEMORY CONTEXT]) directly to the caller as if they
+            # were the model's reply. The fallback is intentionally generic
+            # so no internal state is visible on the product surface.
+            return RouteResult(
+                mode="conversation",
+                response_text="I'm here. What's on your mind?",
+                payload={"status": "no_handler", **mediation_summary},
+            )
+        payload = {"system_context": system_context, "user_input": raw_input}
+        # WQ-069 — Issue attestation proof before setting dispatch clearance.
+        self.app_state.attestation_sequence_counter += 1
+        self.app_state.pending_attestation = AttestationPayload(
+            attester="commit_boundary_gate",
+            turn_class=mediation_summary.get("turn_class", ""),
+            resolved_provider=resolved_provider,
+            admissibility_reason=_commit_verdict.reason,
+            dispatch_sequence=self.app_state.attestation_sequence_counter,
+        )
+        # WQ-068 — Set one-shot dispatch clearance after commit boundary gate passes.
+        self.app_state.dispatch_cleared = True
+        response_text = self._dispatch(payload, resolved_provider)
+        # WQ-070 — Post-execution closure validation.
+        for _cv in self._closure_guard.validate_post_execution(self.app_state):
+            self._record_event(
+                "router.closure_violation",
+                property=_cv.property,
+                reason=_cv.reason,
+                zeroed=_cv.zeroed,
+            )
+        # WQ-074 — Context-pressure extraction trigger.
+        # Fires after dispatch (post-execution, pre-return) so extraction
+        # evaluates the full context including the current turn's response.
+        # Non-blocking: fail-safe internally, result logged for /debug.
+        _pressure_result = self._check_context_pressure()
+        if _pressure_result.get("triggered"):
+            mediation_summary["context_pressure_extraction"] = _pressure_result
+
+        if not response_text:
+            return RouteResult(
+                mode="conversation",
+                response_text="I'm here. What's on your mind?",
+                payload={"status": "no_handler", **mediation_summary},
+            )
         return RouteResult(
             mode="conversation",
             response_text=response_text,
@@ -505,6 +1459,98 @@ class HostRouter:
             prior_probe=prior_probe if isinstance(prior_probe, dict) else None,
         )
         return dict(self.host_environment)
+
+    def _dispatch(self, payload: dict[str, str], resolved_provider: str) -> str:
+        """
+        WQ-057: dispatch structured payload to the correct generation backend.
+
+        Resolution order:
+        1. host_registry[resolved_provider] — per-turn provider match
+        2. conversation_handler              — legacy single-handler fallback
+        3. None                              — caller must handle (no_handler path)
+
+        Payload contract:
+            {"system_context": str, "user_input": str}
+
+        system_context = InnerLight runtime instruction material (identity,
+        persistent context, signal context, memory context, OS state, command
+        followup).  This MUST be sent via the model's system/instruction
+        channel — never in the user message.
+
+        user_input = only the human's words.
+
+        InnerLight runtime remains reasoning authority; only the generation
+        backend changes.
+        """
+        # WQ-068 — Non-Bypassable Execution Choke Point.
+        # This is the single execution path for all model generation.
+        # dispatch_cleared is a one-shot token set exclusively by the commit
+        # boundary gate pass path. Any call that reaches here without gate
+        # clearance is structurally inadmissible — fail closed immediately.
+        if not self.app_state.dispatch_cleared:
+            self._record_event(
+                "router.dispatch_choke_blocked",
+                reason="dispatch_cleared not set — commit boundary gate not cleared for this invocation",
+            )
+            return ""  # sentinel — callers use no_handler fallback
+        self.app_state.dispatch_cleared = False  # consume one-shot clearance
+
+        # WQ-069 — Attestation validation.
+        # Validates pending_attestation before any handler invocation.
+        # Fail closed: any structural or semantic failure blocks dispatch.
+        _attestation = self.app_state.pending_attestation
+        if _attestation is None:
+            self._record_event(
+                "router.dispatch_attestation_blocked",
+                reason="pending_attestation is None — no attestation issued for this dispatch",
+            )
+            return ""
+        _BLOCK_REASONS = ("authority_violation", "pipeline_bypass", "evaluation_failure")
+        _struct_ok = (
+            bool(_attestation.attester)
+            and bool(_attestation.turn_class)
+            and bool(_attestation.resolved_provider)
+            and bool(_attestation.admissibility_reason)
+            and isinstance(_attestation.dispatch_sequence, int)
+            and _attestation.dispatch_sequence > 0
+        )
+        if not _struct_ok:
+            self._record_event(
+                "router.dispatch_attestation_blocked",
+                reason="attestation failed structural validation — missing or empty required field",
+            )
+            self.app_state.pending_attestation = None
+            return ""
+        if _attestation.attester != "commit_boundary_gate":
+            self._record_event(
+                "router.dispatch_attestation_blocked",
+                reason=f"attester mismatch — expected 'commit_boundary_gate', got '{_attestation.attester}'",
+            )
+            self.app_state.pending_attestation = None
+            return ""
+        if any(_attestation.admissibility_reason.startswith(r) for r in _BLOCK_REASONS):
+            self._record_event(
+                "router.dispatch_attestation_blocked",
+                reason=f"admissibility_reason is a block-reason: {_attestation.admissibility_reason}",
+            )
+            self.app_state.pending_attestation = None
+            return ""
+        if _attestation.dispatch_sequence <= self.app_state.last_consumed_attestation_sequence:
+            self._record_event(
+                "router.dispatch_attestation_blocked",
+                reason=f"stale dispatch_sequence {_attestation.dispatch_sequence} — replay detected",
+            )
+            self.app_state.pending_attestation = None
+            return ""
+        # Consume attestation — clear payload, update last consumed sequence.
+        self.app_state.last_consumed_attestation_sequence = _attestation.dispatch_sequence
+        self.app_state.pending_attestation = None
+
+        if self.host_registry and resolved_provider in self.host_registry:
+            return self.host_registry[resolved_provider](payload)
+        if self.conversation_handler is not None:
+            return self.conversation_handler(payload)
+        return ""  # sentinel — callers check for None/empty and use no_handler fallback
 
     def _delivery_mode(self) -> str:
         host_environment = self._resolve_host_environment()
@@ -592,36 +1638,34 @@ class HostRouter:
     ) -> RouteResult:
         command_name = first_token
         validity = self._classify_command(command_name)
-        self._record_event(
-            "router.command_validated", command=command_name, category=validity
-        )
+
+        # Section 6A — Event recording deferred past admissibility check.
+        # router.command_validated is recorded only for admissible commands
+        # (after Gate 2 and Gate 3 pass). Inadmissible paths return before
+        # any _record_event() call.
 
         if validity == "invalid":
-            result = RouteResult(
+            # Section 6A — Non-realizable inadmissible state invariant.
+            # Invalid commands produce zero observable change in routing
+            # decisions, signal classification, memory tiers, or diagnostics.
+            # No _finalize_route_state(), no _record_event() — only the
+            # structurally isolated rejection counter is incremented.
+            self._inadmissible_rejection_count += 1
+            return RouteResult(
                 mode="command",
                 response_text=self._format_invalid_command(command_name),
                 payload={"command": command_name, "status": "invalid_command"},
             )
-            self._finalize_route_state(
-                input_type="command",
-                first_token=first_token,
-                command_name=command_name,
-                command_category="invalid",
-                mode="command",
-                target_slug="",
-                validation_status="invalid_command",
-                execution_status="invalid_command",
-                blocked_stage="",
-                host_probe_results={},
-            )
-            self._record_event(
-                "router.command_rejected", token=command_name, reason="invalid_command"
-            )
-            return result
 
         schema = self.schemas.get(command_name)
         if not schema:
-            result = RouteResult(
+            # Section 6A — Non-realizable inadmissible state invariant.
+            # Schema-unbound commands produce zero observable change in routing
+            # decisions, signal classification, memory tiers, or diagnostics.
+            # No _finalize_route_state(), no _record_event() — only the
+            # structurally isolated rejection counter is incremented.
+            self._inadmissible_rejection_count += 1
+            return RouteResult(
                 mode="command",
                 response_text=self._format_blocked(
                     command_name, "schema_missing_or_unusable"
@@ -633,55 +1677,20 @@ class HostRouter:
                     "blocked_stage": "schema_binding",
                 },
             )
-            self._finalize_route_state(
-                input_type="command",
-                first_token=first_token,
-                command_name=command_name,
-                command_category=validity,
-                mode="command",
-                target_slug="",
-                validation_status="valid",
-                execution_status="blocked",
-                blocked_stage="schema_binding",
-                host_probe_results={},
-            )
-            self._record_event(
-                "router.command_blocked",
-                command=command_name,
-                blocked_stage="schema_binding",
-                reason="schema_missing_or_unusable",
-            )
-            return result
 
         # Argument grammar validation.
         # Commands that define no argument grammar must reject trailing args.
         # Only /profile, /client, and /advice accept freeform args_text.
-        _ARGS_PERMITTED = {"/profile", "/client", "/advice"}
+        _ARGS_PERMITTED = {"/profile", "/client", "/advice", "/memory", "/remember"}
         if command_name not in _ARGS_PERMITTED and args_text.strip():
-            result = RouteResult(
+            # Section 6A — Non-realizable inadmissible state invariant.
+            # Argument grammar violations are inadmissible — zero state mutation.
+            self._inadmissible_rejection_count += 1
+            return RouteResult(
                 mode="command",
                 response_text=self._format_invalid_command(command_name),
                 payload={"command": command_name, "status": "invalid_command"},
             )
-            self._finalize_route_state(
-                input_type="command",
-                first_token=first_token,
-                command_name=command_name,
-                command_category=validity,
-                mode="command",
-                target_slug="",
-                validation_status="invalid_command",
-                execution_status="invalid_command",
-                blocked_stage="",
-                host_probe_results={},
-            )
-            self._record_event(
-                "router.command_rejected",
-                token=command_name,
-                reason="unsupported_trailing_arguments",
-                args_text=args_text,
-            )
-            return result
 
         ctx = CommandContext(
             raw_input=raw_input,
@@ -691,11 +1700,147 @@ class HostRouter:
             args_text=args_text,
             schema=schema,
         )
+        # Section 6A — Deferred event: command is now confirmed admissible
+        # (passed Gate 2 registry + Gate 3 schema). Record validation event.
+        self._record_event(
+            "router.command_validated", command=command_name, category=validity
+        )
         self._record_event(
             "router.dispatched",
             command=command_name,
             handler="client" if command_name == "/client" else "schema_bound",
             mode=validity,
+        )
+
+        # WQ-043 — global permission gate (runs before skill tool gate).
+        _perm = self.permission_check(tool_name=command_name)
+        self.app_state.last_permission_decision = _perm
+        if _perm.decision == "deny":
+            return RouteResult(
+                mode="command",
+                response_text=self._format_blocked(
+                    command_name, "permission_denied"
+                ),
+                payload={
+                    "command": command_name,
+                    "status": "blocked",
+                    "blocked_stage": "permission_denied",
+                    "reason": _perm.reason,
+                },
+            )
+        # WQ-076 — `ask` confirmation mechanism.
+        # When permission_check() returns "ask", pause execution and surface
+        # a confirmation request. Execution resumes only on explicit user
+        # approval in the next turn. Fail-closed on timeout.
+        if _perm.decision == "ask":
+            self.app_state.pending_confirmation = PendingConfirmation(
+                tool_name=command_name,
+                reason=_perm.reason,
+                requested_at_turn=self.app_state.turn_number,
+                raw_input=raw_input,
+                args_text=args_text,
+            )
+            self._record_event(
+                "router.ask_confirmation_requested",
+                command=command_name,
+                reason=_perm.reason,
+                turn=self.app_state.turn_number,
+            )
+            return RouteResult(
+                mode="command",
+                response_text=(
+                    f"⚠️ Confirmation required for `{command_name}`.\n"
+                    f"Reason: {_perm.reason}\n\n"
+                    "Reply **yes** to proceed or **no** to cancel."
+                ),
+                payload={
+                    "command": command_name,
+                    "status": "awaiting_confirmation",
+                    "blocked_stage": "ask_confirmation",
+                    "reason": _perm.reason,
+                },
+            )
+
+        # WQ-042 — skill tool gate check before dispatch.
+        # Uses app_state.active_skill set via set_active_skill().
+        # None (default) → gate always passes (unrestricted, backward compatible).
+        _gate_reason = self._skill_dispatch_hook(
+            tool_name=command_name,
+            active_skill=self.app_state.active_skill,
+        )
+        if _gate_reason is not None:
+            return RouteResult(
+                mode="command",
+                response_text=self._format_blocked(
+                    command_name, "skill_tool_gate_blocked"
+                ),
+                payload={
+                    "command": command_name,
+                    "status": "blocked",
+                    "blocked_stage": "skill_tool_gate",
+                    "reason": _gate_reason,
+                },
+            )
+
+        # WQ-057 — continuation admissibility gate.
+        # When an active experiment has been terminated by ContinuationValidator,
+        # system-executed commands are blocked until the signal loop
+        # re-establishes valid state.
+        # Precedence: friction > drift > ambiguous (consistent with WQ-056).
+        _cv = self.app_state.last_continuation_verdict
+        if _cv is not None and _cv.action == "terminate_and_recompute":
+            # Determine invalidation reason: friction takes precedence over drift.
+            if _cv.friction_detected:
+                _inv_reason = "friction"
+            elif _cv.drift_detected:
+                _inv_reason = "drift"
+            else:
+                _inv_reason = "ambiguous"
+
+            self._record_event(
+                "router.execution_enforcement_blocked",
+                command=command_name,
+                invalidation_reason=_inv_reason,
+                verdict_reason=_cv.reason,
+            )
+
+            return RouteResult(
+                mode="command",
+                response_text=self._format_blocked(
+                    command_name, "invalid_continuation"
+                ),
+                payload={
+                    "command": command_name,
+                    "status": "blocked",
+                    "blocked_stage": "continuation_admissibility",
+                    "execution_blocked": True,
+                    "block_reason": "invalid_continuation",
+                    "invalidation_reason": _inv_reason,
+                    "required_action": "reenter_signal_loop",
+                },
+            )
+
+        # WQ-057 — log enforcement allow for observability (/debug).
+        self._record_event(
+            "router.execution_enforcement_allowed",
+            command=command_name,
+            verdict_action=_cv.action if _cv is not None else None,
+            active_experiment=self.app_state.active_experiment is not None,
+        )
+
+        # Section 6B — Commitment predicate (execution-boundary proof condition).
+        # Independent re-verification of admissibility at the point of commitment,
+        # before model/builder invocation. Structural constraints (Section 6A)
+        # reduce influence surface but do not replace execution-boundary enforcement.
+        _predicate_block = self._verify_commitment_predicate(ctx)
+        if _predicate_block is not None:
+            return _predicate_block
+
+        # WQ-053 — approved state snapshot: captured after both gates clear,
+        # before execution begins. Records command identity and active skill
+        # context at the moment the system committed to executing this command.
+        _approved_snapshot = self._capture_integrity_snapshot(
+            command_name=command_name
         )
 
         result = (
@@ -727,7 +1872,229 @@ class HostRouter:
                 reason=str(result.payload.get("reason") or "blocked"),
             )
 
+        # WQ-053 — outbound state capture and integrity comparison.
+        # Runs after finalize, before return. Stores result on app_state.
+        _integrity_result = self._run_integrity_check(
+            approved=_approved_snapshot,
+            command_name=command_name,
+            result=result,
+        )
+        self.app_state.last_integrity_result = _integrity_result
+
+        if _integrity_result.status == "fail":
+            self._record_event(
+                "router.integrity_mismatch",
+                command=command_name,
+                mismatch_fields=list(_integrity_result.mismatch_fields),
+            )
+            # WQ-078: "enforced" behaves identically to "strict".
+            if self.integrity_mode in ("strict", "enforced"):
+                return RouteResult(
+                    mode="command",
+                    response_text=self._format_blocked(
+                        command_name, "integrity_check_failed"
+                    ),
+                    payload={
+                        "command": command_name,
+                        "status": "blocked",
+                        "blocked_stage": "integrity_check_failed",
+                        "mismatch_fields": list(_integrity_result.mismatch_fields),
+                    },
+                )
+
         return result
+
+    # ------------------------------------------------------------------
+    # WQ-043 — Global permission gate
+    # ------------------------------------------------------------------
+
+    def permission_check(self, tool_name: str) -> PermissionDecision:
+        """
+        Global permission gate. Called before any tool dispatch.
+
+        Returns a PermissionDecision with one of three states:
+          allow — proceed with dispatch (current default for all commands)
+          deny  — block; dispatch path returns blocked RouteResult
+          ask   — (WQ-076) pause execution, surface confirmation request to
+                  user. Execution resumes only on explicit user approval.
+                  Fail-closed on turn-window expiry.
+
+        Args:
+            tool_name: The command/tool name being evaluated.
+
+        Returns:
+            PermissionDecision with decision, reason, and tool_name set.
+
+        Default behavior: allow all commands. No behavioral change in
+        current executions — gate is present and wired but permissive.
+        Override this method or extend with policy rules to add real
+        permission logic.
+        """
+        # Add deny/ask rules here when permission policy is defined.
+        # Example: if tool_name in _DENIED_TOOLS: return PermissionDecision("deny", ...)
+        # Example: if tool_name in _ASK_TOOLS: return PermissionDecision("ask", ...)
+        return PermissionDecision(
+            decision="allow",
+            reason="default_allow — no permission policy defined",
+            tool_name=tool_name,
+        )
+
+    # ------------------------------------------------------------------
+    # WQ-042 — Active skill context management
+    # ------------------------------------------------------------------
+
+    def set_active_skill(self, skill: SkillMetadata | None) -> None:
+        """
+        Set the active skill context for per-skill tool gating.
+
+        Call before dispatching commands on behalf of a skill.
+        The gate in _skill_dispatch_hook will enforce allowed-tools
+        restrictions against this skill for all subsequent dispatches
+        until clear_active_skill() is called.
+
+        Args:
+            skill: SkillMetadata instance, or None to clear the context.
+                   Must not load or resolve skills — callers are responsible
+                   for loading via skill_loader.load_skill() before passing.
+        """
+        if skill is not None and not isinstance(skill, SkillMetadata):
+            raise TypeError(
+                f"set_active_skill requires SkillMetadata | None; got {type(skill).__name__}"
+            )
+        self.app_state.active_skill = skill
+
+    def clear_active_skill(self) -> None:
+        """
+        Clear the active skill context, restoring unrestricted dispatch.
+
+        Call after skill execution ends to prevent the skill's
+        tool restrictions from persisting to subsequent dispatches.
+        """
+        self.app_state.active_skill = None
+
+    # ------------------------------------------------------------------
+    # WQ-053 — Send-time state integrity
+    # ------------------------------------------------------------------
+
+    def _capture_integrity_snapshot(
+        self,
+        command_name: str,
+        response_text: str | None = None,
+    ) -> IntegritySnapshot:
+        """
+        Capture an IntegritySnapshot at the current execution point.
+
+        For the approved snapshot (pre-execution): response_text=None → response_hash=None.
+        For the outbound snapshot (post-execution): response_text is provided → hashed.
+
+        Uses SHA-256 for deterministic, process-stable hashing.
+        """
+        response_hash: str | None = None
+        if response_text is not None:
+            response_hash = hashlib.sha256(
+                response_text.encode()
+            ).hexdigest()
+
+        return IntegritySnapshot(
+            command_name=command_name,
+            active_skill_name=(
+                self.app_state.active_skill.name
+                if self.app_state.active_skill
+                else None
+            ),
+            response_hash=response_hash,
+        )
+
+    def _run_integrity_check(
+        self,
+        approved: IntegritySnapshot,
+        command_name: str,
+        result: RouteResult,
+    ) -> IntegrityResult:
+        """
+        Compare approved snapshot against outbound snapshot.
+
+        Captures the outbound snapshot from the completed RouteResult,
+        then checks command_name and active_skill_name for drift.
+        response_hash is recorded on outbound but not compared (no
+        approved hash exists — response is produced by execution).
+
+        Returns IntegrityResult with status "pass" or "fail".
+        """
+        outbound = self._capture_integrity_snapshot(
+            command_name=command_name,
+            response_text=result.response_text,
+        )
+
+        mismatches: list[str] = []
+        if approved.command_name != outbound.command_name:
+            mismatches.append("command_name")
+        if approved.active_skill_name != outbound.active_skill_name:
+            mismatches.append("active_skill_name")
+
+        return IntegrityResult(
+            status="fail" if mismatches else "pass",
+            mismatch_fields=tuple(mismatches),
+            approved=approved,
+            outbound=outbound,
+        )
+
+    # ------------------------------------------------------------------
+    # WQ-042 — Per-skill allowed-tools enforcement
+    #
+    # Wired by WQ-042. Foundation created by WQ-052.
+    #
+    # Call this method before any tool is dispatched.
+    # Returns None when dispatch is permitted.
+    # Returns a blocking reason string when the active skill's
+    # allowed-tools list does not include the requested tool.
+    #
+    # active_skill=None means no skill context is active → unrestricted.
+    # Skill tracking (passing non-None active_skill at call sites) is
+    # deferred to future work when skills gain runtime execution context.
+    #
+    # See: canonical/schemas/skill_schema.md — allowed-tools field
+    #      runtime/skills/skill_loader.py — SkillMetadata.allowed_tools
+    # ------------------------------------------------------------------
+
+    def _skill_dispatch_hook(
+        self,
+        tool_name: str,
+        active_skill: SkillMetadata | None = None,
+    ) -> str | None:
+        """
+        Per-skill allowed-tools enforcement gate.
+
+        Returns None when tool dispatch is permitted.
+        Returns a blocking reason string when the active skill's
+        allowed-tools declaration does not include tool_name.
+
+        Args:
+            tool_name:     Name of the tool being dispatched.
+            active_skill:  SkillMetadata for the currently active skill,
+                           or None if no skill context is active.
+
+        Returns:
+            None — dispatch permitted (no active skill, unrestricted skill,
+                   or tool is in the allowed set).
+            str  — blocking reason when tool is not in allowed_tools.
+        """
+        if active_skill is None:
+            return None  # no skill context → unrestricted
+
+        if not active_skill.tools_restricted:
+            return None  # skill declared no allowed-tools → unrestricted
+
+        if tool_name in active_skill.allowed_tools:
+            return None  # tool explicitly allowed
+
+        # Tool not in declared allowed set — block with explicit reason.
+        allowed_sorted = sorted(active_skill.allowed_tools)
+        return (
+            f"skill_tool_gate_blocked — skill '{active_skill.name}' "
+            f"does not permit tool '{tool_name}'; "
+            f"allowed: {allowed_sorted}"
+        )
 
     def _execute_schema_bound_command(self, ctx: CommandContext) -> RouteResult:
         if self.model_executor is None:
@@ -1324,7 +2691,9 @@ class HostRouter:
             "runtime_loop": "host_router",
             "verify_suite": "basic",
             "command_layer": "active",
-            "multi_agent_execution": "disabled",
+            # WQ-078 — topology and orchestration replace multi_agent_execution.
+            "agent_topology": "none",
+            "orchestration_mode": "single-router",
         }
 
     @classmethod
@@ -1339,6 +2708,9 @@ class HostRouter:
             "last_successful_status": "",
             "last_meaningful_status": "",
             "last_state_packet": {},
+            # WQ-018: pre-initialized so /runtime and /debug always show the field.
+            # Overwritten on every conversation turn by _route_conversation().
+            "provider_capability_gate": {"allowed": True, "tier": "not_yet_evaluated", "reason": ""},
         }
 
     def _update_runtime_health_state(
@@ -1366,8 +2738,11 @@ class HostRouter:
                 "runtime_loop": rs.runtime_loop or runtime_defaults["runtime_loop"],
                 "verify_suite": rs.verify_suite or runtime_defaults["verify_suite"],
                 "command_layer": rs.command_layer or runtime_defaults["command_layer"],
-                "multi_agent_execution": rs.multi_agent_execution
-                or runtime_defaults["multi_agent_execution"],
+                # WQ-078 — topology and orchestration replace multi_agent_execution.
+                "agent_topology": rs.agent_topology
+                or runtime_defaults["agent_topology"],
+                "orchestration_mode": rs.orchestration_mode
+                or runtime_defaults["orchestration_mode"],
             }
         )
 
@@ -1438,8 +2813,11 @@ class HostRouter:
             "runtime_loop": rs.runtime_loop or runtime_defaults["runtime_loop"],
             "verify_suite": rs.verify_suite or runtime_defaults["verify_suite"],
             "command_layer": rs.command_layer or runtime_defaults["command_layer"],
-            "multi_agent_execution": rs.multi_agent_execution
-            or runtime_defaults["multi_agent_execution"],
+            # WQ-078 — topology and orchestration replace multi_agent_execution.
+            "agent_topology": rs.agent_topology
+            or runtime_defaults["agent_topology"],
+            "orchestration_mode": rs.orchestration_mode
+            or runtime_defaults["orchestration_mode"],
         }
         self.last_route_state = self.last_event_state
         self.last_state_packet = asdict(
@@ -1524,9 +2902,7 @@ class HostRouter:
         if command_name == "/verify":
             already_verified = any(
                 "/verify" in (e.get("what") or "")
-                for e in []
-                # NOTE: retrieval not yet implemented; skip duplicate check for now.
-                # When retrieval is added, scan _store here.
+                for e in _mem_session_events()
             )
             if not already_verified:
                 event = _mem_create_event(
@@ -1770,6 +3146,76 @@ class HostRouter:
     def _format_blocked(command_name: str, reason: str) -> str:
         return f"command: {command_name}\nstatus: blocked\nreason: {reason}\n"
 
+    def _verify_commitment_predicate(self, ctx: CommandContext) -> RouteResult | None:
+        """Section 6B — Execution-boundary proof condition.
+
+        Independent re-verification of admissibility at the point of commitment,
+        immediately before model/builder invocation. Three conditions must hold:
+
+        1. Registry re-check: command_name still classifies as valid.
+        2. Schema binding: ctx.schema is non-None.
+        3. Context integrity: command_name matches command_token (no mutation
+           between classification and commitment).
+
+        Returns None when all conditions pass (execution may proceed).
+        Returns a blocked RouteResult on any failure.
+        """
+        # Condition 1 — Registry re-check.
+        if self._classify_command(ctx.command_name) == "invalid":
+            return RouteResult(
+                mode="command",
+                response_text=self._format_blocked(
+                    ctx.command_name, "commitment_predicate_failed_registry_invalid"
+                ),
+                payload={
+                    "command": ctx.command_name,
+                    "status": "blocked",
+                    "reason": "commitment_predicate_failed_registry_invalid",
+                },
+            )
+        # Condition 2 — Schema binding.
+        if ctx.schema is None:
+            return RouteResult(
+                mode="command",
+                response_text=self._format_blocked(
+                    ctx.command_name, "commitment_predicate_failed_schema_unbound"
+                ),
+                payload={
+                    "command": ctx.command_name,
+                    "status": "blocked",
+                    "reason": "commitment_predicate_failed_schema_unbound",
+                },
+            )
+        # Condition 3 — Context integrity.
+        if ctx.command_name != ctx.command_token:
+            return RouteResult(
+                mode="command",
+                response_text=self._format_blocked(
+                    ctx.command_name, "commitment_predicate_failed_context_mismatch"
+                ),
+                payload={
+                    "command": ctx.command_name,
+                    "status": "blocked",
+                    "reason": "commitment_predicate_failed_context_mismatch",
+                },
+            )
+        return None
+
+    @staticmethod
+    def _is_inadmissible_result(result: RouteResult) -> bool:
+        """Section 6A — Identify results from inadmissible command paths.
+
+        Returns True when the RouteResult was produced by a path that should
+        leave zero observable change on routing, signal, memory, or diagnostics
+        surfaces. Used by route() to skip deferred event recording.
+        """
+        status = result.payload.get("status")
+        if status == "invalid_command":
+            return True
+        if status == "blocked" and result.payload.get("reason") == "schema_missing_or_unusable":
+            return True
+        return False
+
     @staticmethod
     def _single_line(value: str) -> str:
         return re.sub(r"\s+", " ", value).strip()
@@ -1801,7 +3247,8 @@ def demo_model_executor(ctx: CommandContext) -> str:
             "runtime_loop: host_router\n"
             "verify_suite: pending\n"
             "command_layer: active\n"
-            "multi_agent_execution: disabled\n"
+            "agent_topology: none\n"
+            "orchestration_mode: single-router\n"
         )
 
     return f"command: {ctx.command_name}\nstatus: blocked\nreason: no_demo_executor_for_command\n"
@@ -1817,4 +3264,3 @@ if __name__ == "__main__":
     parser.add_argument("input", help="Raw user input")
     args = parser.parse_args()
     print(handle_user_turn(args.input), end="")
-                                                 

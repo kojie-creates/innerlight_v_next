@@ -110,8 +110,12 @@ def build_runtime_snapshot(router: Any) -> dict[str, Any]:
         "runtime_loop": str(runtime_health.get("runtime_loop") or "host_router"),
         "verify_suite": str(runtime_health.get("verify_suite") or "basic"),
         "command_layer": str(runtime_health.get("command_layer") or "active"),
-        "multi_agent_execution": str(
-            runtime_health.get("multi_agent_execution") or "disabled"
+        # WQ-078 — topology and orchestration replace multi_agent_execution.
+        "agent_topology": str(
+            runtime_health.get("agent_topology") or "none"
+        ),
+        "orchestration_mode": str(
+            runtime_health.get("orchestration_mode") or "single-router"
         ),
     }
 

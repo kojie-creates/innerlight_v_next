@@ -40,7 +40,8 @@ These fields identify the current runtime configuration. They are stored interna
 | `runtime_loop` | `runtime_health_state["runtime_loop"]` | `runtime_loop` | Direct (no alias) |
 | `verify_suite` | `runtime_health_state["verify_suite"]` | `verify_suite` | Direct (no alias) |
 | `command_layer` | `runtime_health_state["command_layer"]` | `command_layer` | Direct (no alias) |
-| `multi_agent_execution` | `runtime_health_state["multi_agent_execution"]` | `multi_agent_execution` | Direct (no alias) |
+| `agent_topology` | `runtime_health_state["agent_topology"]` | `agent_topology` | Direct (no alias) |
+| `orchestration_mode` | `runtime_health_state["orchestration_mode"]` | `orchestration_mode` | Direct (no alias) |
 
 **Prefix stripping rule:** `_runtime_identity()` in `runtime_entrypoint_wired.py` reads from
 `runtime_health_state` and strips the `runtime_` prefix when producing the output dict used

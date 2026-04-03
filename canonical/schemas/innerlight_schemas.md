@@ -153,11 +153,15 @@ Required order:
 - runtime_loop
 - verify_suite
 - command_layer
-- multi_agent_execution
+- agent_topology
+- orchestration_mode
+- integrity_mode
 - last_command
 - last_status
 - packaging_readiness
 - execution_readiness
+- persistent_facts_count
+- persistence_state
 
 Optional fields, when present, must appear after the required block in this order:
 

@@ -68,5 +68,15 @@ def load_identity_context(runtime_root: Path) -> str:
     if not sections:
         return ""
 
+    # WQ-054 — Append response-shape instruction derived from USER.md
+    # constraints. This reinforces identity-level tone at the system-prompt
+    # level so the host model does not drift into generic assistant framing.
+    # Additive line, not prose. Identity files themselves are not modified.
+    _RESPONSE_SHAPE_LINE = (
+        "- response_shape: Short. Grounded. Clear. "
+        "Do not offer three options when one direction is true. "
+        "Do not explain yourself in the middle of an interaction."
+    )
+
     body = "\n\n".join(sections)
-    return f"{_BLOCK_OPEN}\n{body}\n{_BLOCK_CLOSE}"
+    return f"{_BLOCK_OPEN}\n{body}\n{_RESPONSE_SHAPE_LINE}\n{_BLOCK_CLOSE}"

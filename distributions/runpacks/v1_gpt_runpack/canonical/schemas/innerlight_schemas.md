@@ -153,11 +153,15 @@ Required order:
 - runtime_loop
 - verify_suite
 - command_layer
-- multi_agent_execution
+- agent_topology
+- orchestration_mode
+- integrity_mode
 - last_command
 - last_status
 - packaging_readiness
 - execution_readiness
+- persistent_facts_count
+- persistence_state
 
 Optional fields, when present, must appear after the required block in this order:
 
@@ -298,6 +302,23 @@ Rules:
 - no args accepted
 - if no completed turn exists, return `trace_available: false` with `reason: no_completed_turn`
 - bounded to the last decisive turn only
+- developer command only — not surfaced in public /help output
+
+### /remember
+
+Fields:
+
+- status (written | duplicate | blocked)
+- fact_id (when written or duplicate)
+- fact_count (total facts after operation)
+
+Rules:
+
+- accepts freeform text argument as the fact to persist
+- status: written — fact was new and appended
+- status: duplicate — fact already present; no write performed
+- status: blocked — no fact text provided
+- never expose fact content in any other command output
 - developer command only — not surfaced in public /help output
 
 ## Developer Command Output Format

@@ -7,9 +7,16 @@ Single source of truth for:
   - which turn classes require model invocation
   - which provider is preferred for a given turn class
   - the fallback chain when policy has no preference
+  - which capabilities a turn class requires from the selected provider
 
 Fallback chain (explicit, never magic):
   turn_class policy → deployment default (MODEL_HOST) → registry fallback
+
+Capability gating (WQ-011):
+  SelectionPolicy.required_capabilities declares the capability surface a
+  provider must support for this turn class. The routing layer calls
+  capability_gate.check_all_capabilities(provider, required_capabilities)
+  before dispatching. Empty frozenset means no capability requirement.
 
 Design intent:
   - Declarative: one file, no hidden branching in handlers
@@ -18,7 +25,7 @@ Design intent:
   - 5c will use this to derive model_host as output, not input
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True)
@@ -36,12 +43,19 @@ class SelectionPolicy:
         str  — prefer this provider when available (must be a known registry key).
         None — no preference; defer to deployment default (MODEL_HOST env var).
 
+    required_capabilities:
+        frozenset of capability strings the resolved provider must declare.
+        Empty frozenset means no capability requirement for this turn class.
+        The routing layer gates against this before dispatching — see
+        capability_gate.check_all_capabilities().
+
     Frozen so records are safe to cache and pass around.
     Designed to extend cleanly for Phase 5c (cost, latency, capability fields).
     """
     turn_class: str
     model_required: bool
     preferred_provider: str | None  # None = defer to deployment default
+    required_capabilities: frozenset[str] = field(default_factory=frozenset)
 
 
 # ---------------------------------------------------------------------------
@@ -78,10 +92,14 @@ _POLICY: dict[str, SelectionPolicy] = {
 
     # General conversation always requires model invocation.
     # No specific provider preference — defer to deployment default.
+    # Requires host_wrapper capability: general conversation needs a live model
+    # adapter (host shim). Providers without host_wrapper cannot handle this turn class.
+    # Gate skips for host_unspecified (documented fallback mode, not a capability failure).
     "general_conversation": SelectionPolicy(
         turn_class="general_conversation",
         model_required=True,
         preferred_provider=None,
+        required_capabilities=frozenset({"host_wrapper"}),
     ),
 }
 
@@ -144,6 +162,17 @@ def resolve_provider(turn_class: str, deployment_default: str) -> str:
     if deployment_default and deployment_default.strip():
         return deployment_default.strip().lower()
     return "host_unspecified"
+
+
+def required_capabilities_for(turn_class: str) -> frozenset[str]:
+    """
+    Return the required capability set for a given turn class.
+
+    Returns an empty frozenset when the turn class has no capability requirement
+    or is unknown. The routing layer passes this to capability_gate.check_all_capabilities()
+    before dispatching to a provider.
+    """
+    return get_policy(turn_class).required_capabilities
 
 
 def known_turn_classes() -> list[str]:

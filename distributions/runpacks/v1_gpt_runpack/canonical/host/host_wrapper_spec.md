@@ -585,6 +585,123 @@ Model hosts may retain native presentation characteristics as long as the behavi
 
 ---
 
+## Section 6A — Non-Realizable Inadmissible State Invariant
+
+### Purpose
+
+Ensure that inputs which fail command validation (Gate 2 — registry validation) or schema binding (Gate 3 — schema binder) produce zero observable change in any pre-execution surface.
+
+### Definition
+
+An **inadmissible input** is any input that fails Gate 2 (registry validation) or Gate 3 (schema binding).
+
+A **non-realizable inadmissible state** means: it is structurally impossible for an inadmissible input to produce observable effects on routing decisions, signal classification, memory tiers (T1–T4), or diagnostics outputs.
+
+### Scope — five protected surfaces
+
+The invariant covers exactly five observable surfaces:
+
+1. **Routing decisions** — `route_log`, `last_route_state` must contain no entry attributable to the inadmissible input.
+2. **Signal classification** — no signal pipeline invocation, no `prior_signal` mutation.
+3. **Memory tiers** — no T1–T4 event written for the inadmissible input.
+4. **Diagnostics outputs** — `last_event_state` and `runtime_health_state` must reflect the most recent **admissible** command, not the rejected input.
+5. **Internal optimization** — no health-state degradation, no routing weight adjustment.
+
+### Enforcement mechanism — STATE WRITE BOUNDARY
+
+The conceptual boundary between Gate 3 (schema binding) and Gate 4 (execution dispatch) is the **STATE WRITE BOUNDARY**.
+
+All state-mutating operations (`_record_event()`, `_finalize_route_state()`, signal pipeline invocation, memory writes) occur only **after** the input has been confirmed admissible — i.e. after passing both Gate 2 and Gate 3.
+
+In the `route()` method, event recording (`router.input_received`, `router.command_detected`, `router.command_completed`) is **deferred** for command paths until after `_route_command()` returns. If the result is inadmissible, no events are recorded.
+
+### Structurally isolated rejection counter
+
+A single counter — `_inadmissible_rejection_count` — tracks the number of inadmissible rejections. This counter:
+
+- is incremented on every inadmissible rejection (Gate 2 or Gate 3 failure)
+- is observable via `/debug` only
+- is never fed into routing decisions, signal classification, memory tiers, or runtime health state
+- exists for operational monitoring, not for system behavior
+
+### Boundary with admissible-but-unexecutable state
+
+A command that passes Gate 2 and Gate 3 but fails at Gate 4 (execution dispatch) with `status: incomplete` is **admissible but unexecutable**. Such commands:
+
+- remain observable in routing state, diagnostics, and event logs
+- are NOT treated as inadmissible under this invariant
+- represent a legitimate execution outcome, not a validation failure
+
+### Observable guarantees
+
+When an inadmissible input is processed:
+
+1. `route_log` has no new entry for the rejected input
+2. `last_event_state` is unchanged
+3. `last_route_state` is unchanged
+4. `runtime_health_state` is unchanged
+5. No signal pipeline invocation occurs
+6. No memory tier (T1–T4) event is written
+7. No `_finalize_route_state()` call is made
+8. No `_record_event()` call is made (except the isolated rejection counter)
+9. The only mutation is `_inadmissible_rejection_count += 1`
+
+### Relationship to execution-boundary enforcement (Section 6B)
+
+Section 6A is **prevention by design** — inadmissible inputs cannot reach state-mutating code paths.
+
+Section 6B is **proof at execution** — an independent predicate that re-verifies admissibility at the commitment boundary before model/builder invocation.
+
+These are complementary. Neither is sufficient alone.
+
+### Diagnostic observation
+
+The `/debug` command may expose `_inadmissible_rejection_count` as an operational metric. This exposure is observability, not influence — the counter must never feed back into any routing, classification, or health computation.
+
+---
+
+## Section 6B — Execution-Boundary Proof Condition
+
+### Purpose
+
+Define the relationship between inadmissibility as a structural constraint (Section 6A) and inadmissibility enforcement at the execution boundary.
+
+### Principle
+
+Structural constraints (Section 6A) reduce the influence surface of inadmissible inputs but do not replace execution-boundary enforcement. Execution cannot begin unless admissibility checks pass at the point of commitment.
+
+### Definition — Commitment Predicate
+
+The **commitment predicate** is a function that evaluates immediately before model or builder invocation. It verifies three independent conditions:
+
+1. **Registry re-check** — The command name still classifies as valid against the canonical registry. Protects against registry mutation between classification and commitment.
+2. **Schema binding** — The command context carries a non-None schema. Protects against schema resolution failure or schema invalidation after binding.
+3. **Context integrity** — The command name matches the command token. Protects against context mutation between parsing and commitment.
+
+All three conditions must hold. If any fails, execution is blocked with a specific `commitment_predicate_failed_*` reason.
+
+### Failure reporting
+
+When the commitment predicate fails, the blocked result includes the specific failing condition:
+
+- `commitment_predicate_failed_registry_invalid` — registry re-check failed
+- `commitment_predicate_failed_schema_unbound` — schema binding condition failed
+- `commitment_predicate_failed_context_mismatch` — context integrity condition failed
+
+### Placement
+
+The commitment predicate runs after all pre-execution gates (permission gate, skill tool gate, continuation admissibility gate) and before the approved state snapshot capture. It is the final check before execution begins.
+
+### Relationship to Section 6A
+
+Section 6A prevents inadmissible inputs from reaching state-mutating code by design.
+
+Section 6B independently verifies that the input about to be executed is still admissible at the moment of commitment.
+
+Together they form a defense-in-depth: Section 6A ensures the fast path never leaks inadmissible influence; Section 6B ensures the execution path cannot proceed without proof of admissibility.
+
+---
+
 ## Section 7 — Blocking and Safety Rules
 
 ### Purpose
@@ -725,11 +842,30 @@ For runtime diagnostics, the host should keep event visibility separate from run
 
 Recommended distinction:
 
-- `last_command` and `last_status` reflect the most recent routed event, including invalid commands
+- `last_command` and `last_status` reflect the most recent **admissible** command (per Section 6A, inadmissible inputs produce zero change in diagnostics outputs)
 - readiness and capability fields reflect durable runtime health and latest known successful capability state
 - invalid slash commands must remain visible for debugging but must not degrade runtime health fields solely because the last event was invalid
 
 This preserves strict command observability without making typo events appear as runtime failure.
+
+### Runtime status surfaces (WQ-078)
+
+The `/runtime` and `/debug` commands expose the following operator-facing fields introduced by WQ-078:
+
+| Field | Allowed Values | Purpose |
+|-------|---------------|---------|
+| `agent_topology` | `none`, `declared`, `active` | Whether process agents are absent, defined but inactive, or actively executing. Replaces `multi_agent_execution`. |
+| `orchestration_mode` | `single-router`, `multi-agent-handoff` | Whether routing is single-router (current) or multi-agent. When `single-router`, `agent_topology` must not be `active`. |
+| `integrity_mode` | `permissive`, `strict`, `enforced` | Current integrity enforcement level. `permissive` flags mismatches; `strict` and `enforced` block on mismatch. |
+| `persistent_facts_count` | integer >= 0 | Number of active persistent facts in Tier 4 storage. |
+| `persistence_state` | `active`, `empty`, `unavailable` | Whether persistence has facts (`active`), is writable but empty (`empty`), or path is missing/unwritable (`unavailable`). |
+
+**Warnings list**: `/runtime` may include a `warnings:` block when runtime softness is detected. Current warning conditions:
+
+- `provider_capability_gate: not_yet_evaluated during execution-ready state` — the provider gate has not been evaluated despite `execution_readiness: complete`.
+- `persistent_facts: zero` — persistent facts count is zero; operator should verify whether this is intentional.
+
+Warnings are informational. They do not block execution or downgrade readiness.
 
 ---
 
