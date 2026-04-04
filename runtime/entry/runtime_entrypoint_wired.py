@@ -30,7 +30,7 @@ from ..router.host_router import HostRouter, CommandContext
 from ..resolution.profile_resolver import profile_resolver
 from .execution_proof import run_execution_proof
 from .hook_dispatcher import fire_pre_model_hook, fire_post_turn_hook
-from ..memory.memory_store import count as _mem_count
+from ..memory.memory_store import count as _mem_count, session_events as _mem_session_events
 from ..memory.memory_access import bounded_query as _mem_bounded_query
 from ..memory.memory_retrieval import query as _mem_query
 from ..memory.persistent_context import (
@@ -536,7 +536,9 @@ def _render_debug() -> str:
         "Provider capability gate\n"
         f"- allowed: {(health_state.get('provider_capability_gate') or {}).get('allowed', 'skipped')}\n"
         f"- tier: {(health_state.get('provider_capability_gate') or {}).get('tier', 'skipped')}\n"
-        f"- reason: {(health_state.get('provider_capability_gate') or {}).get('reason', '') or 'none'}\n\n"
+        f"- reason: {(health_state.get('provider_capability_gate') or {}).get('reason', '') or 'none'}\n"
+        f"- integrity_mode: {router.integrity_mode} (intentional — gate wired but non-blocking by default)\n"
+        f"- evaluation_note: gate fires on general_conversation turns only; not_yet_evaluated is expected before first qualifying turn\n\n"
         "Permission gate\n"
         f"- decision: {router.app_state.last_permission_decision.decision if router.app_state.last_permission_decision else 'none'}\n"
         f"- reason: {router.app_state.last_permission_decision.reason if router.app_state.last_permission_decision else 'none'}\n"
@@ -617,13 +619,16 @@ def _render_runtime() -> str:
     _warnings: list[str] = []
 
     # WQ-078 Task 3 — Provider gate unevaluated during execution-ready state.
+    # WQ-086: not_yet_evaluated is intentional pre-turn sentinel; gate fires on
+    # general_conversation turns only. integrity_mode: permissive is intentional default.
+    # Warning retained for observability but updated to reflect intentional bypass.
     _provider_gate = health_state.get("provider_capability_gate") or {}
     if (
         _provider_gate.get("tier") == "not_yet_evaluated"
         and execution_readiness == "complete"
     ):
         _warnings.append(
-            "provider_capability_gate: not_yet_evaluated during execution-ready state"
+            "provider_capability_gate: not_yet_evaluated — intentional; gate fires on general_conversation turns only; integrity_mode: permissive (non-blocking by design)"
         )
 
     # WQ-078 Task 5 — Persistent facts zero-state warning.
@@ -1244,10 +1249,30 @@ router = HostRouter(
 # WQ-073 — Register session-end extraction as a process-exit handler.
 # Handles the implicit termination boundary (process close / host shutdown).
 # Explicit termination boundaries (user exit, session reset) call handle_session_end()
-# directly. No facts are provided at atexit; the handler marks the session as
-# evaluated so post-mortem re-runs do not trigger duplicate extraction.
+# directly.
+#
+# WQ-085 — Extraction wrapper: converts current-session memory events to fact
+# strings using the 'what' field (observable, verifiable event) before calling
+# handle_session_end(). Falls back to fact-free marking on extraction failure,
+# preserving the existing fail-safe semantics and idempotency guard.
 import atexit as _atexit
-_atexit.register(handle_session_end)
+
+
+def _session_end_with_extraction() -> None:
+    """WQ-085 — Extract current-session memory events as facts before session-end marking."""
+    try:
+        events = _mem_session_events()
+        facts = [
+            e["what"]
+            for e in events
+            if isinstance(e.get("what"), str) and e["what"].strip()
+        ]
+    except Exception:
+        facts = None
+    handle_session_end(facts=facts or None)
+
+
+_atexit.register(_session_end_with_extraction)
 
 
 def _looks_like_standalone_command(line: str) -> bool:

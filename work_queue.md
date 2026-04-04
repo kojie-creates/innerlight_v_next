@@ -2,7 +2,8 @@
 ## WQ-084 — Fix verify suite re-entrancy: _run_verify() must use fresh HostRouter
 
 - **date:** 2026-04-04
-- **status:** open
+- **status:** closed
+- **closed_date:** 2026-04-04
 - **priority:** P1
 - **signal:** implementation
 - **primary_owner:** Engineering
@@ -10,6 +11,7 @@
   - QA Tester
   - Runtime Truth Keeper
 - **source:** handoff 2026-04-04 — verify suite re-entrancy root cause confirmed by reading verify suite source; not inferred
+- **resolution:** Two-part fix in `runtime/entry/runtime_entrypoint_wired.py`. (1) `_run_verify()` callsite changed to pass `HostRouter(RUNTIME_ROOT)` — fresh instance with `command_mode_active=False`, unblocking all direct `router.route()` calls in the verify suite. (2) `handle_user_turn()` received optional `_override_router` parameter; `_run_verify` passes fresh router through for the mixed-batch probe. `/verify host=claude` returns SYSTEM VERIFIED — 0 failures. `execution_proof` confirmed. QA PASS. RTK truth_cleared.
 - **goal:**
   - `_run_verify()` currently reuses the executing router instance. Because `command_mode_active=True` during `_route_command()`, every internal `router.route()` call made by the verify suite hits the admissibility gate and returns `admissible=False (authority_violation)` before the registry check runs. Fix: instantiate a fresh `HostRouter` inside `_run_verify()` so `command_mode_active=False` and the admissibility gate passes.
 - **tasks:**
@@ -34,12 +36,15 @@
 ## WQ-085 — Investigate and fix persistence pipeline: extraction events not writing persistent facts
 
 - **date:** 2026-04-04
-- **status:** open
+- **status:** closed
+- **closed_date:** 2026-04-03
 - **priority:** P1
-- **signal:** investigation
+- **signal:** implementation
 - **primary_owner:** Engineering
 - **supporting_roles:**
   - QA Tester
+  - Runtime Truth Keeper
+- **resolution:** Root cause: `atexit.register(handle_session_end)` passed no facts; `handle_session_end(facts=None)` hit `if facts:` guard and wrote 0 facts before marking session extracted. Fix: added `session_events as _mem_session_events` import and `_session_end_with_extraction()` wrapper in `runtime/entry/runtime_entrypoint_wired.py`; wrapper reads current-session memory events, extracts `what` fields as fact strings, passes to `handle_session_end()`. Admissibility gate, idempotency guard, and fail-safe semantics preserved. QA PASS. RTK truth_cleared.
 - **source:** handoff 2026-04-04 — standing warning: `persistent_facts: 0` while `memory_events_recorded: 40+`; every session starts with zero longitudinal context
 - **goal:**
   - 40+ memory events are recorded per session but zero persistent facts are written. The extraction-to-persistence pipeline is not completing. Determine whether the broken path is the session-end extraction trigger or the persistence write path itself, then fix it.
@@ -67,13 +72,15 @@
 ## WQ-086 — Investigate provider_capability_gate: tier never evaluated in execution-ready state
 
 - **date:** 2026-04-04
-- **status:** open
+- **status:** closed
+- **closed_date:** 2026-04-03
 - **priority:** P2
-- **signal:** investigation
+- **signal:** implementation
 - **primary_owner:** Engineering
 - **supporting_roles:**
   - Architect
 - **source:** handoff 2026-04-04 — standing warning: `provider_capability_gate: allowed=True, tier: not_yet_evaluated`; `integrity_mode: permissive` likely bypassing evaluation
+- **resolution:** Investigation confirmed intentional bypass. `not_yet_evaluated` is the intentional pre-turn sentinel — gate only fires on `general_conversation` turns (the only turn class with `required_capabilities` declared). `integrity_mode: permissive` is the intentional constructor default, explicitly documented in source. No missing evaluation call. Fix: documented rationale in `_runtime_state_defaults()` comment in `host_router.py`; updated `/debug` "Provider capability gate" section to surface `integrity_mode` and `evaluation_note`; updated `/runtime` warning text to clarify intentional bypass. 234 tests pass. QA PASS. RTK truth_cleared.
 - **goal:**
   - Gate shows `allowed=True` but `tier: not_yet_evaluated` during execution-ready state. In permissive mode this is non-blocking but the gate provides no real enforcement. Determine whether `integrity_mode: permissive` is intentional, locate where tier evaluation is supposed to fire, and either confirm intentional bypass or add the missing evaluation call.
 - **tasks:**
@@ -98,12 +105,14 @@
 ## WQ-087 — Resolve /trace and /remember surface gap in DEV_MCP_COMMANDS
 
 - **date:** 2026-04-04
-- **status:** open
+- **status:** closed
+- **closed_date:** 2026-04-03
 - **priority:** P3
 - **signal:** structural_design
 - **primary_owner:** Architect
 - **supporting_roles:**
   - Engineering
+- **resolution:** Architect confirmed `/trace` and `/remember` belong in `DEV_MCP_COMMANDS` — both are developer commands per `command_registry.md`, dispatch confirmed pre-existing in `runtime_entrypoint_wired.py`, `_ARGS_PERMITTED` for `/remember` pre-existing in `host_router.py`. Engineering added both to `DEV_MCP_COMMANDS` frozenset and `_COMMAND_DESCRIPTIONS` in `innerlight_mcp.py`; `KNOWN_SURFACE_GAPS` cleared to `set()` in `test_registry_authority.py` with WQ-087 reference. 16/16 authority tests pass. 234 full suite pass. QA PASS. RTK truth_cleared.
 - **source:** WQ-083 resolution — `/trace` and `/remember` present in `command_registry.md` developer section but absent from `DEV_MCP_COMMANDS`; tracked as `KNOWN_SURFACE_GAPS` in `test_registry_authority.py`
 - **goal:**
   - Resolve the known surface gap where `/trace` and `/remember` are registered in `command_registry.md` but not exposed in `DEV_MCP_COMMANDS`. Either add them to `DEV_MCP_COMMANDS` or formally document the intentional exclusion with rationale.
