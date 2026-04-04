@@ -1,5 +1,6 @@
 .tmp.drivedownload
 .tmp.driveupload
+'__pycache__/*.pyc'
 *.pyc
 *.session
 .DS_STORE
