@@ -137,7 +137,8 @@
 ## WQ-088 — Confirm persistent_facts fix is firing in live sessions
 
 - **date:** 2026-04-03
-- **status:** open
+- **status:** closed
+- **closed_date:** 2026-04-04
 - **priority:** P1
 - **signal:** implementation
 - **primary_owner:** Engineering
@@ -145,6 +146,7 @@
   - QA Tester
   - Runtime Truth Keeper
 - **source:** `/runtime` output — `memory_events_recorded: 32`, `persistent_facts_count: 0`, `persistence_state: empty` observed on 2026-04-03 after WQ-085 was closed
+- **resolution:** Confirmation-only run — no files changed. WQ-085 patch (`_session_end_with_extraction` at line 1261, `atexit.register` at line 1275) confirmed present and wiring correctly. Live `/runtime`: `persistent_facts_count: 1`, `persistence_state: active`. Live `/memory`: `total_events: 35`. `test_session_end_extraction.py`: 5/5 pass. 234 full suite pass. QA PASS. RTK truth_cleared.
 - **goal:**
   - Confirm the WQ-085 session-end extraction fix is actually executing in live sessions, and that persistent facts are being written and loaded at session start.
 - **tasks:**
@@ -171,13 +173,15 @@
 ## WQ-089 — Evaluate and harden integrity_mode: permissive
 
 - **date:** 2026-04-03
-- **status:** open
+- **status:** closed
+- **closed_date:** 2026-04-04
 - **priority:** P2
 - **signal:** structural_design
 - **primary_owner:** Architect
 - **supporting_roles:**
   - Engineering
 - **source:** `/runtime` observation — `integrity_mode: permissive`, `provider_capability_gate: not_yet_evaluated`; documented as intentional in WQ-086 but gate provides no enforcement in current state
+- **resolution:** ADR produced. `integrity_mode: permissive` confirmed intentional production default — flags schema mismatches without blocking; appropriate posture while schema set evolves. `strict`/`enforced` fully wired at lines 1908–1920; activation requires constructor callsite change only. Provider capability gate confirmed structurally independent — `not_yet_evaluated` is correct pre-turn sentinel, not a permissive bypass. No implementation required. No gate semantics changed.
 - **goal:**
   - Determine whether `integrity_mode: permissive` should remain the production default, and if not, define the conditions under which stricter enforcement should activate.
 - **tasks:**
@@ -200,3 +204,83 @@
   - Do not change gate semantics during investigation — observation only until ADR is complete
   - Do not remove permissive mode without confirming it is not required for current runtime operation
   - Architect sign-off required before any Engineering implementation
+
+## WQ-090 — Rebuild Claude runpack from canonical manifest sources
+
+- **date:** 2026-04-04
+- **status:** closed
+- **closed_date:** 2026-04-04
+- **priority:** P1
+- **signal:** implementation
+- **primary_owner:** Distribution Packager
+- **supporting_roles:**
+  - Engineering
+- **resolution:** Rebuilt v1_claude_runpack from canonical manifest sources. All 62 manifest-declared files verified present and copied. runtime_entrypoint_wired.py and host_router.py confirmed IDENTICAL to canonical source. Session fix set WQ-084 through WQ-089 confirmed present. innerlight_bootstrap.py present at runpack root and runtime/entry/. Zip updated at distributions/portable/v1_claude_runpack.zip (191K). packaged_successfully.
+- **source:** Session 2026-04-04 — diff confirmed 83-line drift in runtime_entrypoint_wired.py and 96-line drift in host_router.py between canonical source and v1_claude_runpack
+- **goal:**
+  - Rebuild the Claude runpack from current manifest sources so the distributed artifact matches canonical runtime authority in innerlight_v_next.
+- **tasks:**
+  - Verify the current Claude runpack against canonical source files before rebuild
+  - Rebuild the Claude runpack from manifest only
+  - Diff rebuilt runpack against canonical source for:
+    - runtime_entrypoint_wired.py
+    - runtime/router/host_router.py
+    - any Claude host overlay files affected by this session
+  - Verify the rebuilt pack includes the fixes from this session:
+    - fresh router in _run_verify (WQ-084)
+    - atexit extraction (WQ-085)
+    - debug output updates (WQ-086)
+    - /trace and /remember in DEV_MCP_COMMANDS (WQ-087)
+    - host_router.py documentation changes (WQ-089)
+  - Record packaging result and any remaining source-to-runpack drift
+- **success_criteria:**
+  - Claude runpack is rebuilt from canonical manifest sources with no manual file substitution
+  - Source-to-runpack diff is cleared for runtime_entrypoint_wired.py and runtime/router/host_router.py
+  - The session fix set (WQ-084 through WQ-089) is present in the rebuilt Claude pack
+  - Packaging report states the rebuilt Claude artifact matches canonical source for declared runpack files
+- **constraints:**
+  - Treat innerlight_v_next as runtime authority
+  - innerlight_mcp.py is MCP-server-only and out of scope for Claude runpack completeness
+  - No architecture changes
+  - No manifest inference — rebuild from declared manifest only
+  - Do not mark complete from reported diff counts alone; verify against source before closure
+
+## WQ-091 — Rebuild GPT runpack from canonical manifest sources
+
+- **date:** 2026-04-04
+- **status:** closed
+- **closed_date:** 2026-04-04
+- **priority:** P1
+- **signal:** implementation
+- **primary_owner:** Distribution Packager
+- **supporting_roles:**
+  - Engineering
+- **resolution:** Rebuilt v1_gpt_runpack from canonical manifest sources. All 62 manifest-declared files verified present and copied. runtime_entrypoint_wired.py and host_router.py confirmed IDENTICAL to canonical source. Session fix set WQ-084 through WQ-089 confirmed present. innerlight_bootstrap.py present at runpack root and runtime/entry/. Zip updated at distributions/portable/v1_gpt_runpack.zip (194K). packaged_successfully.
+- **source:** Session 2026-04-04 — diff confirmed 83-line drift in runtime_entrypoint_wired.py and 96-line drift in host_router.py between canonical source and v1_gpt_runpack
+- **goal:**
+  - Rebuild the GPT runpack from current manifest sources so the distributed artifact matches canonical runtime authority in innerlight_v_next.
+- **tasks:**
+  - Verify the current GPT runpack against canonical source files before rebuild
+  - Rebuild the GPT runpack from manifest only
+  - Diff rebuilt runpack against canonical source for:
+    - runtime_entrypoint_wired.py
+    - runtime/router/host_router.py
+    - GPT host overlay files affected by this session
+  - Verify the rebuilt pack includes the fixes from this session:
+    - fresh router in _run_verify (WQ-084)
+    - atexit extraction (WQ-085)
+    - debug output updates (WQ-086)
+    - /trace and /remember in DEV_MCP_COMMANDS (WQ-087)
+    - host_router.py documentation changes (WQ-089)
+  - Record packaging result and any remaining source-to-runpack drift
+- **success_criteria:**
+  - GPT runpack is rebuilt from canonical manifest sources with no manual file substitution
+  - Source-to-runpack diff is cleared for runtime_entrypoint_wired.py and runtime/router/host_router.py
+  - The session fix set (WQ-084 through WQ-089) is present in the rebuilt GPT pack
+  - Packaging report states the rebuilt GPT artifact matches canonical source for declared runpack files
+- **constraints:**
+  - Treat innerlight_v_next as runtime authority
+  - innerlight_mcp.py is MCP-server-only and out of scope for GPT runpack completeness
+  - No architecture changes
+  - No manifest inference — rebuild from declared manifest only
+  - Do not mark complete from reported diff counts alone; verify against source before closure

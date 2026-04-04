@@ -84,7 +84,7 @@ def test_normal_pass() -> bool:
     if integrity:
         print(f"  response_hash  : {integrity.outbound.response_hash[:16]}..." if integrity.outbound.response_hash else "  response_hash  : none")
 
-    return all_passed
+    assert all_passed
 
 
 # ---------------------------------------------------------------------------
@@ -150,7 +150,7 @@ def test_forced_mismatch() -> bool:
     print(f"  blocked_stage  : {result.payload.get('blocked_stage', 'none')}")
     print(f"  memory events  : {len(mismatch_events)} integrity_mismatch event(s)")
 
-    return all_passed
+    assert all_passed
 
 
 # ---------------------------------------------------------------------------
@@ -184,7 +184,7 @@ def test_skip_path() -> bool:
     print(f"\n  mode   : {result.mode}")
     print(f"  status : {integrity.status if integrity else 'none'}")
 
-    return all_passed
+    assert all_passed
 
 
 # ---------------------------------------------------------------------------
