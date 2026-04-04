@@ -133,3 +133,70 @@
   - Do not add commands to MCP surface without confirming dispatch path through `HostRouter.route()`
   - Do not remove `KNOWN_SURFACE_GAPS` tracking without a replacement (either expose or document)
   - Decision requires Architect sign-off before implementation
+
+## WQ-088 — Confirm persistent_facts fix is firing in live sessions
+
+- **date:** 2026-04-03
+- **status:** open
+- **priority:** P1
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:**
+  - QA Tester
+  - Runtime Truth Keeper
+- **source:** `/runtime` output — `memory_events_recorded: 32`, `persistent_facts_count: 0`, `persistence_state: empty` observed on 2026-04-03 after WQ-085 was closed
+- **goal:**
+  - Confirm the WQ-085 session-end extraction fix is actually executing in live sessions, and that persistent facts are being written and loaded at session start.
+- **tasks:**
+  - Run `/memory` and confirm memory events are present in current session
+  - Run `/remember <test fact>` and confirm it persists
+  - Trace `_session_end_with_extraction()` — confirm `atexit` registration is wiring correctly after WQ-085 patch
+  - Start a new session and confirm `persistent_facts_count > 0` in `/runtime` output
+  - If facts still zero: diff current `runtime_entrypoint_wired.py` against WQ-085 resolution — confirm patch is present and not regressed
+- **files_to_review:**
+  - `runtime/entry/runtime_entrypoint_wired.py` (`_session_end_with_extraction`, `atexit` registration)
+  - `runtime/memory/` (persistence write path)
+  - `runtime/memory/test_session_end_extraction.py`
+- **success_criteria:**
+  - `persistent_facts_count > 0` in `/runtime` after a session with recorded memory events
+  - `/remember <fact>` persists across session boundary
+  - New session opens with longitudinal context available
+  - `test_session_end_extraction.py` tests still passing
+- **constraints:**
+  - Do not change memory event semantics or raw store structure
+  - Fix must preserve existing admissibility + idempotency guards (WQ-067, WQ-070)
+  - Do not mark resolved until cross-session persistence is confirmed live, not just in tests
+- **stop_condition:** If `/remember` fails, stop and escalate — write path itself may be broken, not just the trigger
+
+## WQ-089 — Evaluate and harden integrity_mode: permissive
+
+- **date:** 2026-04-03
+- **status:** open
+- **priority:** P2
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:**
+  - Engineering
+- **source:** `/runtime` observation — `integrity_mode: permissive`, `provider_capability_gate: not_yet_evaluated`; documented as intentional in WQ-086 but gate provides no enforcement in current state
+- **goal:**
+  - Determine whether `integrity_mode: permissive` should remain the production default, and if not, define the conditions under which stricter enforcement should activate.
+- **tasks:**
+  - Review WQ-086 resolution rationale — confirm documented intent is still accurate
+  - Define what `integrity_mode: strict` would enforce that `permissive` does not
+  - Determine the correct lifecycle point for tier evaluation (boot vs. first `general_conversation` turn)
+  - Produce an ADR: recommend either (a) keep permissive with explicit documented scope boundary, or (b) define activation criteria for strict mode
+  - If (b): scope implementation ticket for Engineering with clear activation conditions
+- **files_to_review:**
+  - `runtime/router/host_router.py` (`_runtime_state_defaults`, integrity_mode initialization)
+  - `runtime/entry/runtime_entrypoint_wired.py` (boot sequence)
+  - `innerlight_mcp.py` (provider capability gate)
+  - `command_registry.md`
+- **success_criteria:**
+  - ADR produced — `integrity_mode: permissive` confirmed intentional OR strict mode activation criteria defined
+  - `/debug` output accurately surfaces enforcement state and rationale
+  - If strict mode defined: implementation ticket scoped and queued
+  - No gate semantics changed without this ticket as authority
+- **constraints:**
+  - Do not change gate semantics during investigation — observation only until ADR is complete
+  - Do not remove permissive mode without confirming it is not required for current runtime operation
+  - Architect sign-off required before any Engineering implementation
