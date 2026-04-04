@@ -2727,6 +2727,11 @@ class HostRouter:
             "last_state_packet": {},
             # WQ-018: pre-initialized so /runtime and /debug always show the field.
             # Overwritten on every conversation turn by _route_conversation().
+            # WQ-086: "not_yet_evaluated" is the intentional pre-turn sentinel — not an anomaly.
+            # The gate only fires for turn classes with required_capabilities declared (currently
+            # only "general_conversation"). Before the first qualifying conversation turn, the gate
+            # has no evaluation to report. integrity_mode: permissive is the intentional default
+            # (see HostRouter constructor) — gate is wired but non-blocking by design.
             "provider_capability_gate": {"allowed": True, "tier": "not_yet_evaluated", "reason": ""},
         }
 

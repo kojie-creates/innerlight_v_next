@@ -69,6 +69,8 @@ DEV_MCP_COMMANDS: frozenset[str] = frozenset({
     "/memory",
     "/runtime",
     "/test",
+    "/trace",
+    "/remember",
 })
 
 # Descriptions sourced from canonical/commands/command_registry.md
@@ -78,11 +80,13 @@ _COMMAND_DESCRIPTIONS: dict[str, str] = {
     "/advice":  "Provide structured InnerLight guidance.",
     "/reveal":  "Expose bounded runtime transparency permitted by policy.",
     "/help":    "Display available commands and usage guidance.",
-    "/debug":   "Expose bounded structural diagnostics.",
-    "/verify":  "Run the verification suite.",
-    "/memory":  "Display recorded memory events from the persistent memory store.",
-    "/runtime": "Display runtime health and execution fingerprint.",
-    "/test":    "Execute bounded system tests.",
+    "/debug":    "Expose bounded structural diagnostics.",
+    "/verify":   "Run the verification suite.",
+    "/memory":   "Display recorded memory events from the persistent memory store.",
+    "/runtime":  "Display runtime health and execution fingerprint.",
+    "/test":     "Execute bounded system tests.",
+    "/trace":    "Display a bounded structural replay of the last decisive execution path.",
+    "/remember": "Extract and persist a durable semantic fact to the persistent context layer (Tier 4).",
 }
 
 

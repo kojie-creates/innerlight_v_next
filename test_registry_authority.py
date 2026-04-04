@@ -256,7 +256,7 @@ class TestRegistryMCPDrift:
 
       (B) Command in command_registry.md but absent from MCP frozenset
           → Surface gap — command is valid but not exposed via MCP.
-          → /trace and /remember are known gaps as of 2026-04-03.
+          → /trace and /remember gaps resolved by WQ-087 (2026-04-03).
     """
 
     def test_all_public_mcp_commands_present_in_canonical_registry(self):
@@ -304,8 +304,8 @@ class TestRegistryMCPDrift:
         """
         Commands in registry["developer"] but absent from DEV_MCP_COMMANDS.
 
-        Known gaps as of 2026-04-03: /trace, /remember
-        These are registry-valid but not yet MCP-exposed.
+        As of WQ-087 (2026-04-03): /trace and /remember added to DEV_MCP_COMMANDS.
+        No known gaps remain.
 
         This test ensures no NEW surface gaps appear without explicit tracking.
         If a new gap is introduced, this test will fail — update KNOWN_SURFACE_GAPS
@@ -315,7 +315,7 @@ class TestRegistryMCPDrift:
         canonical_developer = router.registry["developer"]
         surface_gaps = canonical_developer - DEV_MCP_COMMANDS
 
-        KNOWN_SURFACE_GAPS = {"/trace", "/remember"}
+        KNOWN_SURFACE_GAPS: set[str] = set()  # WQ-087: /trace and /remember resolved
         unknown_gaps = surface_gaps - KNOWN_SURFACE_GAPS
 
         assert not unknown_gaps, (
