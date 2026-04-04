@@ -793,7 +793,8 @@ def _run_verify(router: HostRouter) -> str:
 wrapper: run /runtime
 /runtime
 invalid: /clent test-user
-"""
+""",
+        _override_router=router,
     )
     if (
         "command: /help" not in mixed_batch_probe
@@ -1176,7 +1177,7 @@ def command_model_executor(ctx: CommandContext) -> str:
     if ctx.command_name == "/runtime":
         return _render_runtime()
     if ctx.command_name == "/verify":
-        return _run_verify(router)
+        return _run_verify(HostRouter(RUNTIME_ROOT))
     if ctx.command_name == "/debug":
         return _render_debug()
     if ctx.command_name == "/test":
@@ -1430,6 +1431,7 @@ def handle_user_turn(
     artifact_handoff_handler: Callable[[Path], bool] | None = None,
     model_host: str | None = None,
     ingress_surface: str | None = None,
+    _override_router: "HostRouter | None" = None,
 ) -> str:
     # Ingress surface — where this turn entered the system.
     # Values: "ui" (FastAPI), "mcp" (MCP connector), "api" (future)
@@ -1470,7 +1472,7 @@ def handle_user_turn(
         if batch_mode and not is_command:
             continue
 
-        result = router.route(part)
+        result = (_override_router or router).route(part)
         set_runtime_host_identity(resolved_host or "host_unspecified", "none")
         text = result.response_text or ""
 
