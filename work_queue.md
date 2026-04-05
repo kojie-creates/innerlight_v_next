@@ -1,5 +1,4 @@
-
-## WQ-084 — Fix verify suite re-entrancy: _run_verify() must use fresh HostRouter
+## WQ-084 — Fix verify suite re-entrancy: \_run_verify() must use fresh HostRouter
 
 - **date:** 2026-04-04
 - **status:** closed
@@ -227,7 +226,7 @@
     - runtime/router/host_router.py
     - any Claude host overlay files affected by this session
   - Verify the rebuilt pack includes the fixes from this session:
-    - fresh router in _run_verify (WQ-084)
+    - fresh router in \_run_verify (WQ-084)
     - atexit extraction (WQ-085)
     - debug output updates (WQ-086)
     - /trace and /remember in DEV_MCP_COMMANDS (WQ-087)
@@ -267,7 +266,7 @@
     - runtime/router/host_router.py
     - GPT host overlay files affected by this session
   - Verify the rebuilt pack includes the fixes from this session:
-    - fresh router in _run_verify (WQ-084)
+    - fresh router in \_run_verify (WQ-084)
     - atexit extraction (WQ-085)
     - debug output updates (WQ-086)
     - /trace and /remember in DEV_MCP_COMMANDS (WQ-087)
@@ -287,15 +286,15 @@
 
 ## WQ-092 — Define canonical verification contract for deterministic admissibility
 
-- **date:** 2026-04-04  
-- **status:** open  
-- **priority:** P1  
-- **signal:** structural_design  
-- **primary_owner:** Runtime Truth Keeper  
+- **date:** 2026-04-04
+- **status:** open
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Runtime Truth Keeper
 - **supporting_roles:**
   - Engineering
   - QA Tester
-- **source:** architecture review — verification defined but not operationalized; non-determinism risk  
+- **source:** architecture review — verification defined but not operationalized; non-determinism risk
 - **goal:**
   - Define a canonical verification contract that produces deterministic admissibility outcomes across implementations.
 - **tasks:**
@@ -319,15 +318,15 @@
 
 ## WQ-093 — Enforce boundary topology: no execution path outside admissibility boundary
 
-- **date:** 2026-04-04  
-- **status:** open  
-- **priority:** P1  
-- **signal:** structural_design  
-- **primary_owner:** Engineering  
+- **date:** 2026-04-04
+- **status:** open
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Engineering
 - **supporting_roles:**
   - Runtime Truth Keeper
   - QA Tester
-- **source:** architecture review — boundary asserted but not provable  
+- **source:** architecture review — boundary asserted but not provable
 - **goal:**
   - Guarantee no execution path exists outside the admissibility boundary.
 - **tasks:**
@@ -350,14 +349,14 @@
 
 ## WQ-094 — Separate canonical memory and audit trace
 
-- **date:** 2026-04-04  
-- **status:** open  
-- **priority:** P1  
-- **signal:** structural_design  
-- **primary_owner:** Runtime Truth Keeper  
+- **date:** 2026-04-04
+- **status:** open
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Runtime Truth Keeper
 - **supporting_roles:**
   - Engineering
-- **source:** architecture review — non-participation conflicts with observability  
+- **source:** architecture review — non-participation conflicts with observability
 - **goal:**
   - Separate operational memory from audit trace.
 - **tasks:**
@@ -378,14 +377,14 @@
 
 ## WQ-095 — Bind authority to identity and execution context
 
-- **date:** 2026-04-04  
-- **status:** open  
-- **priority:** P1  
-- **signal:** structural_design  
-- **primary_owner:** Runtime Truth Keeper  
+- **date:** 2026-04-04
+- **status:** open
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Runtime Truth Keeper
 - **supporting_roles:**
   - Engineering
-- **source:** architecture review — authority model not enforceable  
+- **source:** architecture review — authority model not enforceable
 - **goal:**
   - Bind authority to identity and execution context.
 - **tasks:**
@@ -407,14 +406,14 @@
 
 ## WQ-096 — Define deterministic time model for admissibility
 
-- **date:** 2026-04-04  
-- **status:** open  
-- **priority:** P1  
-- **signal:** structural_design  
-- **primary_owner:** Engineering  
+- **date:** 2026-04-04
+- **status:** open
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Engineering
 - **supporting_roles:**
   - Runtime Truth Keeper
-- **source:** architecture review — time consistency undefined  
+- **source:** architecture review — time consistency undefined
 - **goal:**
   - Ensure deterministic evaluation at time t.
 - **tasks:**
@@ -434,14 +433,14 @@
 
 ## WQ-097 — Define admitted-output boundary contract
 
-- **date:** 2026-04-04  
-- **status:** open  
-- **priority:** P2  
-- **signal:** structural_design  
-- **primary_owner:** Architect  
+- **date:** 2026-04-04
+- **status:** open
+- **priority:** P2
+- **signal:** structural_design
+- **primary_owner:** Architect
 - **supporting_roles:**
   - Documentation
-- **source:** architecture review — boundary not externally enforced  
+- **source:** architecture review — boundary not externally enforced
 - **goal:**
   - Prevent downstream misuse of admitted outputs.
 - **tasks:**
@@ -460,14 +459,14 @@
 
 ## WQ-098 — Complete state transition model with triggers and actors
 
-- **date:** 2026-04-04  
-- **status:** open  
-- **priority:** P1  
-- **signal:** structural_design  
-- **primary_owner:** Runtime Truth Keeper  
+- **date:** 2026-04-04
+- **status:** open
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Runtime Truth Keeper
 - **supporting_roles:**
   - Engineering
-- **source:** architecture review — transition model incomplete  
+- **source:** architecture review — transition model incomplete
 - **goal:**
   - Fully specify state transitions.
 - **tasks:**
@@ -487,14 +486,14 @@
 
 ## WQ-099 — Define verification engine as first-class runtime component
 
-- **date:** 2026-04-04  
-- **status:** open  
-- **priority:** P1  
-- **signal:** structural_design  
-- **primary_owner:** Runtime Truth Keeper  
+- **date:** 2026-04-04
+- **status:** open
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Runtime Truth Keeper
 - **supporting_roles:**
   - Engineering
-- **source:** architecture review — verification is a black box  
+- **source:** architecture review — verification is a black box
 - **goal:**
   - Make verification explicit, composable, and enforceable.
 - **tasks:**
@@ -511,14 +510,14 @@
 
 ## WQ-100 — Establish mutation surface registry
 
-- **date:** 2026-04-04  
-- **status:** open  
-- **priority:** P1  
-- **signal:** structural_design  
-- **primary_owner:** Architect  
+- **date:** 2026-04-04
+- **status:** open
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Architect
 - **supporting_roles:**
   - Engineering
-- **source:** architecture review — mutation paths not enumerated  
+- **source:** architecture review — mutation paths not enumerated
 - **goal:**
   - Ensure all mutation paths are known and controlled.
 - **tasks:**
@@ -535,15 +534,15 @@
 
 ## WQ-101 — Enforce adapter propagation contract
 
-- **date:** 2026-04-04  
-- **status:** open  
-- **priority:** P1  
-- **signal:** structural_design  
-- **primary_owner:** Runtime Truth Keeper  
+- **date:** 2026-04-04
+- **status:** open
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Runtime Truth Keeper
 - **supporting_roles:**
   - Engineering
   - QA Tester
-- **source:** runtime observation — host propagation failure  
+- **source:** runtime observation — host propagation failure
 - **goal:**
   - Require explicit host and authority on all adapter calls.
 - **tasks:**
@@ -561,14 +560,14 @@
 
 ## WQ-102 — Build verification parity suite
 
-- **date:** 2026-04-04  
-- **status:** open  
-- **priority:** P1  
-- **signal:** validation  
-- **primary_owner:** QA Tester  
+- **date:** 2026-04-04
+- **status:** open
+- **priority:** P1
+- **signal:** validation
+- **primary_owner:** QA Tester
 - **supporting_roles:**
   - Runtime Truth Keeper
-- **source:** architecture review — schema vs execution gap  
+- **source:** architecture review — schema vs execution gap
 - **goal:**
   - Prove verification engine matches canonical contract.
 - **tasks:**
@@ -585,14 +584,14 @@
 
 ## WQ-103 — Implement runtime drift detection
 
-- **date:** 2026-04-04  
-- **status:** open  
-- **priority:** P1  
-- **signal:** validation  
-- **primary_owner:** Distribution Packager  
+- **date:** 2026-04-04
+- **status:** open
+- **priority:** P1
+- **signal:** validation
+- **primary_owner:** Distribution Packager
 - **supporting_roles:**
   - Engineering
-- **source:** architecture review — maintenance drift risk  
+- **source:** architecture review — maintenance drift risk
 - **goal:**
   - Prevent divergence between canonical source and runtime artifacts.
 - **tasks:**
@@ -609,15 +608,15 @@
 
 ## WQ-104 — Add runtime self-defense assertions
 
-- **date:** 2026-04-04  
-- **status:** open  
-- **priority:** P1  
-- **signal:** validation  
-- **primary_owner:** Engineering  
+- **date:** 2026-04-04
+- **status:** open
+- **priority:** P1
+- **signal:** validation
+- **primary_owner:** Engineering
 - **supporting_roles:**
   - Runtime Truth Keeper
   - QA Tester
-- **source:** architecture review — runtime relies on pre-release correctness  
+- **source:** architecture review — runtime relies on pre-release correctness
 - **goal:**
   - Enforce invariants at runtime.
 - **tasks:**
