@@ -656,3 +656,199 @@
 - **constraints:**
   - No non-blocking mode
   - If violated → runtime drift
+
+## WQ-105 — Implement governance contract enforcement gaps
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **priority:** P1
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:**
+  - QA Tester
+  - Runtime Truth Keeper
+- **source:** governance audit — 13 contracts written, enforcement code not yet implemented
+- **resolution:** All 5 implementation gaps closed. Files created/modified:
+  - `runtime/enforcement/__init__.py` (new)
+  - `runtime/enforcement/mutation_registry.py` (new) — REGISTERED_MUTATIONS frozenset MUT-001..030, UnregisteredMutationError, assert_mutation_registered()
+  - `runtime/enforcement/self_defense_assertions.py` (new) — AdapterPropagationError, VerificationShapeError, assert_adapter_propagation(), assert_verification_output_shape()
+  - `runtime/memory/audit_trace.py` (new) — append-only audit_trace write path, audit_event schema, non_influential literal True constant, no overwrite path
+  - `runtime/enforcement/drift_detection.py` (new) — DriftEvent, DriftReport, sha256_file(), check_runpack_drift(), check_all_manifests(), assert_no_drift(), DriftBlockError
+  - `runtime/agents/verifier_agent.py` (modified) — shell_contract check corrected to generic "command: " prefix for VPS-004 parity
+  - `tests/test_verification_parity_suite.py` (new) — 8-case VPS conformance suite, all 8 pass deterministically
+  QA PASS (8/8 VPS, all behavioral checks). RTK truth_cleared.
+- **goal:**
+  - Implement all enforcement gaps across the 13 governance contracts.
+- **tasks:**
+  - UnregisteredMutationError and registry enforcement (WQ-100)
+  - 3 hard-fail assertion points (WQ-104)
+  - audit_trace append-only write path (WQ-094/WQ-099)
+  - DriftReport pipeline with sha256 hard-block (WQ-103)
+  - VPS conformance test suite 8-case (WQ-102)
+- **files_to_review:**
+  - runtime/enforcement/
+  - runtime/memory/audit_trace.py
+  - runtime/agents/verifier_agent.py
+  - tests/test_verification_parity_suite.py
+- **success_criteria:**
+  - All 5 gaps closed with live execution evidence
+  - 8/8 VPS cases pass deterministically
+  - No hard-fail suppression paths
+- **constraints:**
+  - Implement against canonical schemas only
+  - No mutations outside MUT-001..030
+  - Hard-fail behavior is fail-closed
+  - audit_trace is append-only
+  - Conformance tests are deterministic and enumerable
+
+## WQ-106 — Define authority boundary for markdown-based project knowledge mechanism
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:** []
+- **goal:** Define the authority boundary for a markdown-based project knowledge mechanism so canonical files remain authoritative while derived wiki content preserves cross-session continuity.
+- **simplicity_rule:** The mechanism is a flat nested directory of .md, .png, and .csv files. No databases, no embeddings, no RAG infrastructure. Keep all design decisions compatible with this constraint.
+- **resolution:** Authority classes defined: canonical (immutable), operational (append-only), decision (append-only), handoff (append-only), derived (LLM-maintained). Read/write boundary established: raw/ and canonical/ are LLM read-only; wiki/ is LLM read-write; log.md is append-only; AGENTS.md is human-edited. Provenance frontmatter required on all derived pages (authority:, source:, last_updated:). Execution resolution rule: all decisions resolve against canonical/ or raw/ only — derived pages never authoritative. Failure modes defined: summary shadowing, synonym drift, contradiction overwrite — all detectable via lint.
+- **tasks:**
+  - Define authority classes: canonical, operational, decision, handoff, derived
+  - Define mutability rules per class (immutable / append-only / LLM-maintained)
+  - Define read/write boundary between canonical source files and wiki-maintained markdown
+  - Define citation and provenance rules for derived pages referencing canonical material
+  - Define rule that execution, routing, and validation decisions resolve against canonical files only
+  - Define failure modes: summary shadowing, synonym drift, unresolved contradiction overwrite
+- **success_criteria:**
+  - Canonical files are the only authority for frozen contracts and schemas
+  - Derived wiki content is explicitly classified as non-authoritative unless exact mirror
+  - Every derived page has a defined provenance requirement
+  - Authority class is visible and testable at the file level
+- **constraints:**
+  - No LLM rewrite authority over canonical files
+  - No silent merging of canonical and derived content into a single undifferentiated folder
+  - No execution-path consumer may treat derived wiki pages as authority
+  - No design decisions that require infrastructure beyond flat files and folders
+
+## WQ-107 — Define folder structure and markdown contracts for project knowledge mechanism
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:** []
+- **goal:** Define the folder structure and markdown contracts for a project knowledge mechanism that preserves raw project context, decisions, and cross-session continuity using files and folders.
+- **simplicity_rule:** Flat nested directories only. .md, .png, .csv files. Operating rules live in AGENTS.md at the root of the wiki. No custom infrastructure required — any tooling is optional and vibe-coded as needed.
+- **tasks:**
+  - Define top-level folder layout: raw inputs, canonical mirrors, derived wiki pages, indexes, logs, decision records, handoff context
+  - Define required markdown contract for each folder class: page purpose, allowed fields, backlink rules, update ownership
+  - Define index.md contract for navigation across the knowledge layer
+  - Define log.md contract for append-only chronology of ingests, queries, lint passes, major events
+  - Define AGENTS.md as the schema file — the operating rules document the LLM reads at session start
+  - Define distinction between exact-mirror files and synthesized pages
+  - Define naming conventions and stable path rules so links do not drift across sessions or actors
+- **success_criteria:**
+  - Every folder has a bounded purpose and authority class
+  - Every markdown page type has an explicit contract
+  - Mechanism supports navigation, chronology, and cross-linking without collapsing source classes
+  - A new actor can locate canonical, operational, and derived context without ambiguity
+  - AGENTS.md is sufficient for a fresh LLM session to operate the wiki correctly
+- **constraints:**
+  - No folder may mix canonical mirrors and synthesized content without explicit boundary markers
+  - No page contract may rely on implied meaning or undocumented frontmatter
+  - No path conventions that require session memory to interpret
+  - No infrastructure requirements — flat files only
+- **depends_on:** WQ-106
+- **resolution:** Top-level layout defined: project-wiki/ with AGENTS.md at root, raw/, canonical/, wiki/ (entities/, concepts/, decisions/, handoffs/, queries/). Authority class assigned per folder. Page contracts defined for derived, canonical-mirror, decision, handoff, and query-writeback types — all require frontmatter with authority:, source:, last_updated:. index.md and log.md contracts fully specified. Naming: kebab-case, stable paths, no session memory required.
+
+## WQ-108 — Define ingest, query, writeback, and lint workflows for project knowledge mechanism
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:** []
+- **goal:** Define the ingest, query, writeback, and lint workflows for the markdown knowledge mechanism so project context compounds across sessions without corrupting authority boundaries.
+- **tasks:**
+  - Define ingest workflow for adding raw project data (work items, decisions, references, handoffs, notes)
+  - Define update rules: which pages may be modified during ingest vs. append-only
+  - Define query workflow for generating answers while preserving citations back to source
+  - Define writeback workflow for filing query outputs back as derived artifacts
+  - Define lint workflow: contradiction detection, stale derived claims, orphan pages, missing cross-references, authority-boundary violations
+  - Define human-in-the-loop checkpoints for contradiction, ambiguity, or unresolved authority conflict
+- **success_criteria:**
+  - New project information can be ingested without manual reorganization
+  - Useful outputs can be preserved as derived artifacts without mutating canonical truth
+  - Linting can detect stale, conflicting, or boundary-violating pages
+  - Workflow behavior is explicit enough to encode into an agent schema file
+- **constraints:**
+  - No automatic overwrite of unresolved contradictions
+  - No writeback path from derived output into canonical files
+  - No ingest workflow that depends on hidden session context
+- **depends_on:** WQ-106, WQ-107
+- **resolution:** Ingest workflow defined (7-step: read AGENTS.md → index → source → write pages → update index → append log). Query workflow defined (6-step with human writeback decision). Writeback workflow defined (wiki/queries/ only, never touches canonical). Lint workflow defined (6 check types, no auto-resolve, human checkpoint on contradiction). All workflows explicit enough to encode in AGENTS.md.
+
+## WQ-109 — Create initial folder scaffold and markdown templates for project knowledge mechanism
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **priority:** P1
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:** []
+- **goal:** Create the initial folder scaffold and markdown templates for the project knowledge mechanism after authority boundary, folder contract, and workflow design are defined.
+- **simplicity_rule:** Output is flat nested directories of .md files only (plus .png and .csv placeholders where needed). AGENTS.md is the schema file. No scripts, no automation, no infrastructure. Any .py tooling is optional and added later by request.
+- **tasks:**
+  - Create approved folder structure exactly as defined by architectural contract
+  - Create markdown templates: canonical mirrors, derived wiki pages, decision pages, handoff pages, index pages, chronological logs
+  - Create starter index.md and log.md using approved format
+  - Create AGENTS.md with operating rules sufficient for a fresh LLM session to operate the wiki
+  - Add visible authority markers to every template so file class is inspectable at read time
+- **success_criteria:**
+  - Scaffold exists on disk with all required folders and templates
+  - Each template expresses its authority class and intended update behavior
+  - AGENTS.md is complete and self-contained
+  - Scaffold is usable as initial substrate for ingest and query workflows
+  - No runtime or canonical files modified outside approved scope
+- **constraints:**
+  - Do not invent folder purposes beyond the architectural contract
+  - Do not populate canonical mirrors by summarizing source files
+  - Do not add automation logic or scripts
+  - Output is flat files only
+- **depends_on:** WQ-106, WQ-107, WQ-108
+- **resolution:** Scaffold created at innerlight_v_next/project-wiki/. Files: AGENTS.md (full operating rules), wiki/index.md, wiki/log.md, templates for entities, concepts, decisions, handoffs, queries, and canonical-mirror. All templates carry authority: frontmatter. raw/ stubbed with .gitkeep. No automation, no scripts, no canonical files modified.
+
+## WQ-110 — Validate project knowledge mechanism preserves continuity without violating canonical authority
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **priority:** P1
+- **signal:** validation
+- **primary_owner:** QA Tester
+- **supporting_roles:** []
+- **goal:** Validate that the project knowledge mechanism preserves continuity without violating canonical authority boundaries.
+- **tasks:**
+  - Validate canonical mirrors remain exact where exactness is required
+  - Validate derived pages carry visible provenance and authority markers
+  - Validate index and log behavior matches defined markdown contracts
+  - Validate that ingest, query writeback, and lint examples do not mutate canonical files
+  - Validate a new actor can distinguish canonical truth from derived continuity artifacts using only files on disk
+- **success_criteria:**
+  - Canonical and derived layers are distinguishable without session memory
+  - Derived pages do not masquerade as authority
+  - Template and folder behavior matches approved contracts
+  - Boundary violations are detectable through file inspection
+- **constraints:**
+  - No validation by intention alone; inspect actual files
+  - No pass on partial authority labeling
+  - No assumption that readable means safe
+- **depends_on:** WQ-109
+- **resolution:** QA PASS (9/9 checks). All scaffold files present and correct. Authority classes do not cross folder boundaries. AGENTS.md self-contained with all 10 required sections. Canonical and derived layers distinguishable by file inspection alone. No automation or scripts introduced. No runtime or canonical files modified. Ready for truth validation.
