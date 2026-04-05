@@ -1,7 +1,7 @@
 # Index
 
 _authority: operational_
-_Updated: 2026-04-05_
+_Updated: 2026-04-05 (auto-ingest)_
 
 This file is the primary navigation catalog for the wiki. The LLM reads it at the start of every query and updates it on every ingest. Do not summarize canonical content here — link and describe only.
 
@@ -47,6 +47,10 @@ This file is the primary navigation catalog for the wiki. The LLM reads it at th
 - [Work Queue Ticket Conventions](concepts/docs-work-queue-tickets.md) — How to write well-formed work queue items with clear scope and success criteria
 - [Ownership Lane Validation](concepts/docs-ownership-validation.md) — Validation results confirming correct ownership routing across all execution lanes
 - [InnerLight OS Whitepaper](concepts/innerlight-os-whitepaper.md) — Verification-constrained execution runtime with execution boundary, admissibility, and state mutation enforcement
+- [InnerLight OS Whitepaper v4 — With Runtime Response](concepts/innerlight-os-whitepaper-v4-response.md) — Whitepaper v4 plus first-person runtime reflection on governance contracts; operational status confirmed complete 2026-04-05
+- [Admissibility](concepts/admissibility.md) — Pre-existence admissibility invariant, global state classification schema, non-authoritative elimination, construction gates, and queue ingestion gate
+- [InnerLight — Claude Handoff Document](concepts/docs-claude-handoff.md) — Complete build specification for product behavior, runtime, IA, UI states, storage model, and implementation constraints
+- [New Runtime Packager Invocation](concepts/docs-new-runtime-packager.md) — Distribution-packager invocation parameters and constraints for v1_gpt_runpack
 
 ---
 
@@ -115,7 +119,7 @@ This file is the primary navigation catalog for the wiki. The LLM reads it at th
 
 - [commands--command_registry.md](../raw/commands--command_registry.md) — 2026-04-05 | Canonical command registry; public, developer, and legacy commands
 
-### Governance (17 files)
+### Governance (20 files)
 
 - [governance--bridge_packet.md](../raw/governance--bridge_packet.md) — 2026-04-05 | Structured data contract between MCP host and InnerLight runtime
 - [governance--command_skill_boundary.md](../raw/governance--command_skill_boundary.md) — 2026-04-05 | Skill definition for bridge packet; defines scope and authority
@@ -134,6 +138,9 @@ This file is the primary navigation catalog for the wiki. The LLM reads it at th
 - [governance--validation_authority.md](../raw/governance--validation_authority.md) — 2026-04-05 | Authority for validation and verification operations
 - [governance--validation_layer_rules.md](../raw/governance--validation_layer_rules.md) — 2026-04-05 | Rules for validation layer execution
 - [governance--work_queue_skill.md](../raw/governance--work_queue_skill.md) — 2026-04-05 | Skill definition for work queue processing
+- [governance--pre_existence_admissibility_invariant.md](../raw/governance--pre_existence_admissibility_invariant.md) — 2026-04-05 | Pre-existence admissibility invariant (WQ-122): inadmissible state is unrepresentable; construction failure is the complete outcome
+- [governance--global_state_classification_schema.md](../raw/governance--global_state_classification_schema.md) — 2026-04-05 | Global state classification schema (WQ-123): unified existence contract, CONSTRUCTABLE_CLASSES enumeration, per-state-class existence gating rules
+- [governance--non_authoritative_elimination.md](../raw/governance--non_authoritative_elimination.md) — 2026-04-05 | Non-authoritative elimination (WQ-124): binary authority rule — influence-bearing state is constructable-authoritative or does not exist
 
 ### Host (1 file)
 
@@ -151,7 +158,7 @@ This file is the primary navigation catalog for the wiki. The LLM reads it at th
 - [router--command_router_implementation_brief.md](../raw/router--command_router_implementation_brief.md) — 2026-04-05 | Implementation guidance and acceptance tests for command router
 - [router--conversation_mediation_contract.md](../raw/router--conversation_mediation_contract.md) — 2026-04-05 | Contract governing signal context mediation between router and model
 
-### Schemas (22 files)
+### Schemas (23 files)
 
 - [schemas--adapter_propagation_contract.md](../raw/schemas--adapter_propagation_contract.md) — 2026-04-05 | Contract for propagating adapter context and state
 - [schemas--admitted_output_boundary.md](../raw/schemas--admitted_output_boundary.md) — 2026-04-05 | Boundary definition for admitted output structures
@@ -223,27 +230,35 @@ This file is the primary navigation catalog for the wiki. The LLM reads it at th
 
 - [pdf--InnerLight_OS_Final_Full_With_Boundary_v2.md](../raw/pdf--InnerLight_OS_Final_Full_With_Boundary_v2.md) — 2026-04-05 | Verification-constrained execution runtime whitepaper
 
+### Whitepaper (2 files)
+
+- [InnerLight_OS_Whitepaper_v4.md](../raw/InnerLight_OS_Whitepaper_v4.md) — 2026-04-05 | Whitepaper v4: governance extension, pre-existence admissibility, global state classification, non-authoritative elimination, queue ingestion gate, 336 passing tests, all 45 WQ tickets closed
+- [InnerLight_OS_Whitepaper_v4_with_response.md](../raw/InnerLight_OS_Whitepaper_v4_with_response.md) — 2026-04-05 | Whitepaper v4 content plus first-person runtime reflection on governance contracts; operational status complete
+
 ---
 
 ## Summary
 
-Total files ingested: **86**
+Total files ingested: **94**
 
 Organized by subfolder:
 
 - Adapters: 4
 - Builder: 1
 - Commands: 1
-- Governance: 17
+- Governance: 20
 - Host: 1
 - Identity: 3
 - Router: 3
-- Schemas: 22
+- Schemas: 23
 - Themes: 1
 - Docs: 14
 - Handoff Packets: 17
+- Whitepaper: 2
+- PDF: 1
+- (Docs additional): InnerLight_Claude_Handoff + NewRuntimePackager (counted in Docs above, now with dedicated concept pages)
 
 Wiki pages created:
 
-- Concepts: 17 pages (9 original + 8 new from docs)
+- Concepts: 23 pages (9 original + 8 new from docs + 1 admissibility + 1 whitepaper-v4-response + 1 claude-handoff + 1 new-runtime-packager + expanded schemas)
 - Handoffs: 17 pages (one per handoff packet)

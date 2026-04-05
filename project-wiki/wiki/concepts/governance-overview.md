@@ -1,6 +1,6 @@
 ---
 authority: derived
-source: raw/governance--governance_router.md, raw/governance--bridge_packet.md, raw/governance--command_skill_boundary.md, raw/governance--context_discipline.md, raw/governance--escalation_rules.md, raw/governance--execution_hooks.md, raw/governance--execution_layer_rules.md, raw/governance--execution_permissions.md, raw/governance--outcome_boundary.md, raw/governance--queue_rules.md, raw/governance--regression_tracker.md, raw/governance--support_layer_rules.md, raw/governance--transport_boundary.md, raw/governance--truth_boundary.md, raw/governance--validation_authority.md, raw/governance--validation_layer_rules.md, raw/governance--work_queue_skill.md
+source: raw/governance--governance_router.md, raw/governance--bridge_packet.md, raw/governance--command_skill_boundary.md, raw/governance--context_discipline.md, raw/governance--escalation_rules.md, raw/governance--execution_hooks.md, raw/governance--execution_layer_rules.md, raw/governance--execution_permissions.md, raw/governance--outcome_boundary.md, raw/governance--queue_rules.md, raw/governance--regression_tracker.md, raw/governance--support_layer_rules.md, raw/governance--transport_boundary.md, raw/governance--truth_boundary.md, raw/governance--validation_authority.md, raw/governance--validation_layer_rules.md, raw/governance--work_queue_skill.md, raw/governance--pre_existence_admissibility_invariant.md, raw/governance--global_state_classification_schema.md, raw/governance--non_authoritative_elimination.md
 last_updated: 2026-04-05
 ---
 
@@ -117,12 +117,25 @@ Structured data contract between MCP host and InnerLight runtime.
 
 **Authority:** `canonical/schemas/bridge_packet_schema.md`
 
+## Pre-Existence Admissibility [Added 2026-04-05]
+
+The governance layer now enforces pre-existence admissibility across all four state classes: candidate_state, memory_event, work_queue_item, and derived_artifact. Inadmissible state is unrepresentable — construction failure is the complete outcome, not a trigger for downstream classification or repair.
+
+Three canonical governance documents define this layer:
+
+- **pre_existence_admissibility_invariant.md** — inadmissible state cannot be represented anywhere in the system; defines five construction-time conditions, the absence-equals-non-existence rule, and three failure modes (shadow state, draft drift, ambiguous authority)
+- **global_state_classification_schema.md** — unified existence contract requiring object_id, created_at, admissibility_class, source_provenance, and authority_binding on all constructable objects; enumerates CONSTRUCTABLE_CLASSES (constructable-authoritative, constructable-non-authoritative, draft, speculative); defines three-layer enforcement (construction gate → storage gate → influence gate)
+- **non_authoritative_elimination.md** — eliminates WQ-111 Category B (non-authoritative influence-bearing state); binary rule: influence-bearing state is constructable-authoritative or it does not exist
+
+Runtime enforcement lives in `runtime/admissibility/construction_gates.py` (17 typed failure constants, gates for all four state classes) and `runtime/admissibility/queue_ingestion_gate.py` (six ingestion path enforcement, fail-closed). See [Admissibility](admissibility.md) for full detail.
+
 ## Key Relationships
 
 - [Commands](commands.md) — governance routes work items; commands are runtime execution surface
 - [Router](router.md) — command router dispatches commands; governance router dispatches work items
 - [Schemas](schemas.md) — signal classification feeds into schema selection
 - [Adapters](adapters.md) — adapters consume governance-routed work through commands
+- [Admissibility](admissibility.md) — pre-existence admissibility contracts and construction gate enforcement
 
 ## Key Terms
 
@@ -134,3 +147,7 @@ Structured data contract between MCP host and InnerLight runtime.
 - **Pre-selection check**: Verify end state not already satisfied before creating new work
 - **Execution mode**: Controls depth of role chain traversal (full, lightweight, silent)
 - **Already-satisfied**: Work item's end state already present in source-of-truth files
+- **Pre-existence admissibility**: Inadmissible state is unrepresentable; construction failure is the complete outcome
+- **Construction gate**: Typed validation fired at instantiation; failure produces no object
+- **CONSTRUCTABLE_CLASSES**: Enumerated set of valid admissibility_class values
+- **Non-authoritative elimination**: Binary authority rule — influence-bearing state is admissible or does not exist
