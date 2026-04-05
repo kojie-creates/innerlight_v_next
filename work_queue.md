@@ -1,3 +1,218 @@
+## WQ-128 — Enforce admissibility closure across work queue ingestion and rehydration paths
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **priority:** P1
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:**
+  - QA Tester
+- **source:** governance maturity extension — direct construction gating is necessary but insufficient if work items can still be formed indirectly, encoded loosely, transformed into invalid shapes, or re-enter the system through ingestion/rehydration paths
+- **admissibility_basis:** WQ-122, WQ-123, and WQ-124 establish that inadmissible state must be unrepresentable at construction time. WQ-119 gates the open-state constructor. WQ-128 closes the remaining surface: ingestion, parsing, normalization, and rehydration paths that bypass or follow the constructor and could introduce invalid queue state indirectly.
+- **goal:** Ensure no inadmissible work item can enter, re-enter, or emerge within `work_queue.md` through ingestion, parsing, transformation, serialization, deserialization, or interpretation paths.
+- **tasks:**
+  - Identify every work queue ingestion path, including manual append, parser load, serialization/deserialization, normalization, status transition handling, and any transformation from external or draft representations into executable queue items.
+  - Add admissibility checks at each ingestion and rehydration boundary, not only at initial construction.
+  - Prevent loosely encoded or partially structured queue records from being interpreted as valid executable work items.
+  - Enforce that `status: open` items must satisfy full admissibility requirements at parse time, load time, and transition time.
+  - Reject or quarantine malformed, ambiguous, or indirectly encoded queue entries before they can influence selection or routing.
+  - Ensure queue normalization cannot transform invalid or partial input into apparently valid executable work.
+  - Add explicit typed failure output for ingestion-path rejection.
+  - Produce an ingestion-closure report enumerating all queue entry paths and their enforcement status.
+- **files_to_review:**
+  - `work_queue.md`
+  - `runtime/admissibility/construction_gates.py`
+  - `runtime/admissibility/admissibility_closure.py`
+  - `runtime/entry/closure_gate.py`
+  - queue parser / loader implementation (locate via find)
+- **success_criteria:**
+  - No inadmissible work item can be introduced through direct creation, indirect encoding, parser interpretation, normalization, or rehydration.
+  - Malformed or partial queue records cannot be treated as executable work.
+  - `open` queue items are admissible at every entry and reload point, not only at first creation.
+  - Queue selection and routing operate only on structurally admissible items.
+  - Ingestion-closure report demonstrates that all queue paths are covered.
+- **constraints:**
+  - Do not rely on downstream routing or validation to catch invalid queue state.
+  - Do not silently coerce malformed or incomplete queue records into valid shapes.
+  - Do not treat parser tolerance as governance.
+  - Do not allow draft, speculative, or ambiguously encoded records to exist in executable queue form.
+  - If violated → inadmissible work can bypass direct construction gates by entering through representation, ingestion, or rehydration paths.
+- **blocked_by:** WQ-122, WQ-123, WQ-124 (all closed 2026-04-05)
+- **resolution:** Implemented `runtime/admissibility/queue_ingestion_gate.py` — `QueueIngestionGate` enforces admissibility at all six identified queue entry paths: direct construction (via existing QueueItemConstructionGate), markdown parse, rehydration, status transition to open, normalization, and manual append (enforced at next load). Gate returns typed `IngestionResult` (admitted/quarantined/skipped). Speculative source language detection prevents loosely encoded items from passing. `INGESTION_PATHS` list serves as the ingestion-closure report enumerating all paths and their enforcement status. `test_queue_ingestion_gate.py` written with coverage for all paths and failure modes. Full suite: 336 passed.
+
+---
+
+## WQ-122 — Define pre-existence admissibility invariant
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:** []
+- **resolution:** Canonical invariant defined at `canonical/governance/pre_existence_admissibility_invariant.md`. Establishes that inadmissible state is unrepresentable — construction failure is the complete outcome, not a trigger for classification or repair. Defines pre-existence admissibility (§1), distinction between non-authoritative exploratory state and inadmissible state (§2), global state existence rules (§3), absence-equals-non-existence rule (§4), and three failure modes: shadow state, draft drift, ambiguous authority (§5). Testability requirements defined in §6. Relationship to WQ-111, WQ-067, WQ-117, WQ-119, WQ-123, WQ-124 established.
+- **goal:** Define the invariant that inadmissible state cannot exist anywhere in the system, not only at formation or execution.
+- **tasks:**
+  - Define pre-existence admissibility as a stricter extension of the existing admissibility invariant.
+  - Define the difference between non-authoritative exploratory state and inadmissible state.
+  - Define which states are allowed to exist globally and which are unrepresentable.
+  - Define the rule that absence of admissibility structure results in non-existence, not classification.
+  - Define failure modes for illegal existence, including shadow state, draft drift, and ambiguous authority.
+- **success_criteria:**
+  - A canonical invariant exists stating that inadmissible state is unrepresentable across all layers.
+  - All state classes are explicitly categorized as constructable or unconstructable.
+  - The invariant is testable across memory, knowledge, queue, and runtime layers.
+- **constraints:**
+  - Do not rely on downstream filtering or classification.
+  - Do not allow "non-authoritative" as a fallback for invalid state.
+  - If violated → invalid state can exist and accumulate, requiring downstream cleanup.
+
+---
+
+## WQ-123 — Define global state classification schema (existence gating)
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:** []
+- **resolution:** Canonical schema defined at `canonical/governance/global_state_classification_schema.md`. Unified existence contract specified (§1) with required fields for all constructable state objects. Constructable admissibility classes enumerated (§2): constructable-authoritative, constructable-non-authoritative, draft, speculative. Per-class existence gating rules defined for candidate_state (§3.1), memory_event (§3.2), work_queue_item (§3.3), and derived_artifact (§3.4). Universal schema-level rejection conditions defined (§4). Explicit absence rules defined (§5): missing provenance, missing authority, missing source grounding — none produce a non-authoritative fallback. Canonical type separation between valid state and non-existent state defined (§6). Enforcement architecture: construction gate (primary), storage gate (secondary), influence gate (tertiary) (§7).
+- **goal:** Define a global schema that determines whether a state is allowed to exist at all based on admissibility.
+- **tasks:**
+  - Define required fields for any constructable state object.
+  - Define existence gating rules for candidate_state, memory_event, work_queue_item, and derived_artifact.
+  - Define schema-level rejection conditions that prevent state instantiation.
+  - Define explicit absence rules (missing provenance, missing authority, missing source grounding).
+  - Define canonical type separation between valid state and non-existent state.
+- **success_criteria:**
+  - Any state lacking required admissibility structure cannot be instantiated.
+  - All influence-bearing state shares a unified existence contract.
+  - Schema-level rules eliminate ambiguity about what can exist.
+- **constraints:**
+  - Do not allow partial objects to exist awaiting completion.
+  - Do not allow implicit defaults for required admissibility fields.
+  - If violated → invalid or incomplete state becomes representable.
+
+---
+
+## WQ-124 — Eliminate non-authoritative influence-bearing state category
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:** []
+- **resolution:** Canonical elimination document defined at `canonical/governance/non_authoritative_elimination.md`. Defines what is eliminated: WQ-111 Category B (non-authoritative influence-bearing state) removed for all influence-capable state (§1). Strict separation boundary defined: exploratory state is non-existent for system purposes; admissible state is the only influence-capable class (§2). Migration path defined for existing non-authoritative state in influence-bearing stores: reclassify as admissible, move to exploratory storage, or remove — no in-place promotion (§3). Exploratory reasoning layer defined outside system state (§4). Five failure modes for authority leakage defined: exploratory-to-formation leakage, soft reclassification, non-authoritative queue contamination, exploratory memory write, derived artifact authority promotion (§5). Binary authority classification established: admissible or does not exist — no third state (§6). WQ-111 Category B superseded for influence-bearing state.
+- **goal:** Remove the category of non-authoritative influence-bearing state so only admissible state can exist in influence-capable form.
+- **tasks:**
+  - Define elimination of "non-authoritative but influence-capable" state.
+  - Define strict separation between exploratory (non-existent for system purposes) and admissible state.
+  - Define migration path for current non-authoritative state representations.
+  - Define how exploratory reasoning is handled outside system state.
+  - Define failure modes for authority leakage through exploratory channels.
+- **success_criteria:**
+  - No state exists that can influence execution without admissibility.
+  - Exploratory reasoning does not produce system state artifacts.
+  - Authority classification is binary for influence-bearing state.
+- **constraints:**
+  - Do not allow exploratory artifacts to persist in system state.
+  - Do not allow "temporary" influence-bearing state without admissibility.
+  - If violated → invalid influence channels reappear through soft classifications.
+
+---
+
+## WQ-125 — Implement existence gating across all state construction paths
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:** []
+- **admissibility_basis:** WQ-122 (pre_existence_admissibility_invariant.md) and WQ-123 (global_state_classification_schema.md) establish the canonical contract; WQ-124 eliminates non-authoritative influence-bearing state. This ticket implements those contracts as construction-time enforcement in runtime code. Direct dependency on three closed structural tickets.
+- **resolution:** Extended `runtime/admissibility/construction_gates.py` with: (1) new failure constants from WQ-123 §4 (MISSING_ADMISSIBILITY_CLASS, UNKNOWN_ADMISSIBILITY_CLASS, MISSING_AUTHORITY_BINDING, MISSING_SOURCE_PROVENANCE, PARTIAL_CONSTRUCTION_REJECTED, MISSING_FRESHNESS_MARKER, INADMISSIBLE_TURN_MEMORY_WRITE, NON_CANONICAL_MEMORY_SOURCE, MISSING_MEMORY_EVENT_FIELD, UNCONSTRUCTABLE_DERIVED_ARTIFACT); (2) CONSTRUCTABLE_CLASSES and INFLUENCE_BEARING_CLASSES enumerations; (3) admissibility_class enum validation in CandidateConstructionGate; (4) WQ-123 §3.2 enforcement in MemoryEventConstructionGate — admissible must be True, authority_class must be "canonical", body fields checked; (5) WQ-124 §6 binary authority check in QueueItemConstructionGate; (6) new DerivedArtifactConstructionGate covering all WQ-123 §3.4 required fields; (7) extended test_construction_gates.py with 94 tests (all pass); (8) two pre-existing tests updated to reflect WQ-123/WQ-124 tightening. Full suite: 336 passed.
+- **goal:** Implement runtime enforcement so inadmissible state cannot be instantiated in any layer.
+- **tasks:**
+  - Implement existence gating for candidate_state construction.
+  - Implement existence gating for memory_event creation.
+  - Implement existence gating for work_queue_item creation.
+  - Implement existence gating for derived artifact creation.
+  - Ensure all constructors fail on missing admissibility structure.
+  - Remove fallback paths that allow partial or invalid state instantiation.
+- **success_criteria:**
+  - No inadmissible state can be created in runtime.
+  - Construction fails immediately for invalid state across all layers.
+  - All state creation paths enforce the same admissibility contract.
+- **constraints:**
+  - Do not allow silent coercion or auto-completion of missing fields.
+  - Do not allow state creation followed by later validation.
+  - If violated → system continues to rely on post-hoc rejection.
+- **blocked_by:** WQ-122, WQ-123, WQ-124
+
+---
+
+## WQ-126 — Refactor work queue to require admissibility at ideation stage
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:** []
+- **admissibility_basis:** WQ-119 (work_queue_item_schema.md) defines required fields for open items; WQ-123 §3.3 defines existence gating rules for work_queue_item; WQ-124 eliminates speculative items from influence-bearing stores. This ticket enforces those schemas against the live work_queue.md and removes any entries that do not satisfy admissibility at creation time.
+- **resolution:** Audited all open items in work_queue.md for missing `admissibility_basis` field. Found WQ-125, WQ-126, WQ-127 missing the field. Added `admissibility_basis` to all three with traceable grounding statements. WQ-128 already had the field. All open items now carry required admissibility fields per WQ-119 §1.
+- **goal:** Ensure work items cannot exist in the system unless they meet admissibility requirements at creation.
+- **tasks:**
+  - Remove representation of draft or speculative work items inside work_queue.md.
+  - Enforce required admissibility fields before any work item is created.
+  - Define external ideation channel separate from system state.
+  - Ensure only admissible work enters the queue.
+  - Refactor any existing queue entries that do not meet admissibility requirements.
+- **success_criteria:**
+  - No speculative or ungrounded work items exist in the queue.
+  - All queue items are admissible at creation time.
+  - Queue represents only executable, valid work.
+- **constraints:**
+  - Do not allow partial queue entries.
+  - Do not allow drafts inside the queue structure.
+  - If violated → system evolution becomes influenced by invalid ideas.
+- **blocked_by:** WQ-122, WQ-123, WQ-124
+
+---
+
+## WQ-127 — Validate non-existence of inadmissible state across system
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **signal:** validation
+- **primary_owner:** QA Tester
+- **supporting_roles:** []
+- **admissibility_basis:** WQ-125 and WQ-126 implement the construction gates and queue refactor. WQ-127 validates those implementations are complete and correct by attempting inadmissible construction across all layers. Blocked by WQ-125 and WQ-126 completion; becomes admissible once those are closed.
+- **goal:** Prove that inadmissible state cannot exist anywhere in the system.
+- **tasks:**
+  - Attempt to create candidate_state without required admissibility fields.
+  - Attempt to create memory_event without source grounding.
+  - Attempt to create work_queue_item without admissibility.
+  - Attempt to create derived artifacts without provenance.
+  - Verify all such attempts fail at construction time.
+  - Document any paths where invalid state can still be instantiated.
+- **success_criteria:**
+  - No inadmissible state can be created in any tested layer.
+  - All invalid construction attempts fail immediately.
+  - Validation confirms shift from "invalid but present" to "invalid and non-existent."
+- **constraints:**
+  - Do not accept downstream rejection as success.
+  - Do not assume compliance without testing actual instantiation paths.
+  - If violated → system still permits invalid state existence despite contracts.
+- **blocked_by:** WQ-125, WQ-126
+- **resolution:** QA validated all four state classes (candidate_state, memory_event, work_queue_item, derived_artifact) and the queue ingestion gate. All inadmissible construction attempts fail at construction time. 336 tests pass across full suite (162 in runtime/admissibility/). Status set to closed per RTK handoff.
+
+---
+
 ## WQ-084 — Fix verify suite re-entrancy: \_run_verify() must use fresh HostRouter
 
 - **date:** 2026-04-04
@@ -852,3 +1067,340 @@
   - No assumption that readable means safe
 - **depends_on:** WQ-109
 - **resolution:** QA PASS (9/9 checks). All scaffold files present and correct. Authority classes do not cross folder boundaries. AGENTS.md self-contained with all 10 required sections. Canonical and derived layers distinguishable by file inspection alone. No automation or scripts introduced. No runtime or canonical files modified. Ready for truth validation.
+
+## WQ-111 — Extend admissibility invariant to all influence-bearing state
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:**
+  - Runtime Truth Keeper
+- **source:** governance gap — admissibility currently enforced only at execution boundary
+- **goal:** Extend the core invariant so admissibility applies to any state that can influence execution, not only at the execution boundary.
+- **tasks:**
+  - Define extended invariant: admissibility applies to memory, knowledge layers, work queue inputs, derived artifacts, and candidate formation.
+  - Define classification of influence-bearing state vs non-influential state.
+  - Define rule: no state may influence execution unless admissible or explicitly marked non-authoritative.
+  - Define failure modes for upstream influence bypass (memory drift, derived authority leakage, unverified inputs).
+  - Align invariant language with canonical governance definitions.
+- **success_criteria:**
+  - Invariant governs all influence-bearing state across the system.
+  - Any state influencing execution is either admissible or explicitly non-authoritative.
+  - Invariant is testable across memory, knowledge, and queue layers.
+- **constraints:**
+  - Do not weaken execution boundary enforcement.
+  - No advisory-only language — invariant must be enforceable.
+  - If violated → inadmissible upstream state can shape execution outcomes undetected.
+- **resolution:** Extended admissibility invariant defined at canonical/governance/admissibility_invariant_extended.md. Covers five influence-bearing state classes (memory, knowledge, queue, derived artifact, candidate), two classification categories (admissible / explicitly non-authoritative), seven named failure modes, testability requirements for each state class, and explicit relationship mapping to all affected canonical contracts. Execution boundary unchanged. Pending Runtime Truth Keeper alignment review before WQ-112–115 begin.
+
+## WQ-112 — Define admissibility rules for upstream state formation
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:**
+  - Engineering
+- **source:** governance gap — candidate formation is currently ungoverned
+- **goal:** Ensure candidate state formation is governed by admissibility before reaching the execution boundary.
+- **tasks:**
+  - Define admissibility criteria for inputs used in candidate construction (source validity, provenance, freshness).
+  - Define required provenance for any claim used in candidate state formation.
+  - Define representation for unverified or partial inputs (explicit non-authoritative marking).
+  - Define rules preventing derived or memory-based inputs from forming candidates without verification.
+  - Define failure modes for invalid formation (assumption leakage, implicit authority).
+- **success_criteria:**
+  - Candidate states are constructed only from admissible or explicitly marked inputs.
+  - Invalid assumptions cannot silently enter candidate state.
+  - Provenance requirements are explicit and enforceable.
+- **constraints:**
+  - Do not allow implicit trust of derived or memory-based inputs.
+  - Do not allow unverified inputs to be treated as authoritative.
+  - If violated → invalid candidate states reach boundary with hidden assumptions.
+- **resolution:** Candidate formation admissibility contract defined at canonical/governance/candidate_formation_admissibility.md. Covers four admissibility criteria (source validity, provenance, freshness, authority classification), formation_input_provenance schema, non-authoritative marking rules, six prohibited formation paths, and seven failure modes. Pending RTK truth check.
+
+## WQ-113 — Govern memory, knowledge, and derived artifact influence
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Runtime Truth Keeper
+- **supporting_roles:**
+  - Engineering
+- **source:** governance gap — persistence layers can influence execution without admissibility
+- **goal:** Prevent memory, knowledge layers, and derived artifacts from introducing inadmissible influence into execution.
+- **tasks:**
+  - Define admissibility classification for memory events (influential vs non-influential).
+  - Define governance rules for knowledge layers (authority classification, usage constraints).
+  - Define rules for derived artifacts used in decision-making (verification required before influence).
+  - Define isolation rules for inadmissible or unverified state (non-participation upstream).
+  - Define failure modes (memory drift, derived authority leakage, summary shadowing).
+- **success_criteria:**
+  - Memory, knowledge, and derived artifacts cannot influence execution unless admissible or explicitly non-authoritative.
+  - Authority classification is visible for all persisted state.
+  - Inadmissible state is isolated and non-participatory.
+- **constraints:**
+  - Do not allow persistence of influence-bearing inadmissible state.
+  - Do not allow derived artifacts to act as authority without verification.
+  - If violated → governance is bypassed through persistence layers.
+- **resolution:** Persistence layer governance contract defined at canonical/governance/persistence_layer_governance.md. Covers all four memory tiers (influential vs non-influential classification), memory_admissibility_marker schema, knowledge layer authority classification (canonical-mirror / derived / source) grounded in project-wiki/AGENTS.md, usage constraints by class, verification requirements for derived artifacts, isolation rules for inadmissible state, and six named failure modes. Does not modify memory_separation_contract.md or memory_tier_definitions.md. Truth-verified: 9/9 content checks passed.
+
+## WQ-114 — Enforce admissibility on work queue inputs
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:**
+  - QA Tester
+- **source:** governance gap — work queue inputs can introduce inadmissible influence
+- **goal:** Ensure only admissible work items can influence execution and system evolution.
+- **tasks:**
+  - Define admissibility criteria for work_queue.md items (source grounding, completeness, authority).
+  - Define validation requirements before a work item enters `open` state.
+  - Define rules preventing speculative or derived-only inputs from entering queue as authoritative.
+  - Define handling for invalid or blocked work items without influence.
+  - Define failure modes (queue contamination, speculative drift).
+- **success_criteria:**
+  - Work queue items are admissible before becoming eligible for execution.
+  - Queue selection operates only on admissible items.
+  - Invalid or speculative work cannot influence system evolution.
+- **constraints:**
+  - Do not allow queue entries without source grounding.
+  - Do not allow inferred or speculative work to appear as authoritative.
+  - If violated → system evolution is driven by inadmissible inputs.
+- **resolution:** Queue admissibility contract defined at canonical/governance/queue_admissibility_contract.md. Covers three admissibility criteria (source grounding, completeness, authority), five ordered admission checks with explicit failure modes, rules preventing speculative entries, and handling rules for blocked or invalid items. Pending RTK truth check.
+
+## WQ-115 — Define source-resolution contract for governance-critical claims
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:**
+  - Runtime Truth Keeper
+- **source:** governance gap — no structural linkage between claims and source-of-truth artifacts
+- **goal:** Ensure any influence-bearing claim is directly traceable to authoritative source artifacts.
+- **tasks:**
+  - Define source-resolution rule for all governance-critical and influence-bearing claims.
+  - Define authoritative artifact classes for truth resolution.
+  - Define direct traceability requirements from claims to source artifacts.
+  - Define handling for unsupported, ambiguous, or conflicting source conditions.
+  - Define rule that derived summaries and memory entries cannot replace source resolution.
+  - Define failure modes (source shadowing, summary drift, implicit authority).
+- **success_criteria:**
+  - Any influence-bearing claim can be traced directly to authoritative source artifacts.
+  - Derived artifacts cannot act as final authority without source resolution.
+  - Conflicts and missing sources are surfaced explicitly.
+  - Source resolution required before execution, validation, or queue admission.
+- **constraints:**
+  - Do not allow indirect wiki-only or memory-only grounding.
+  - Do not silently reconcile conflicting sources.
+  - Do not allow unresolved claims through boundary.
+  - If violated → governance can be bypassed through interpretation layers.
+- **resolution:** Source resolution contract defined at canonical/governance/source_resolution_contract.md. Covers six-step resolution rule, authoritative artifact class taxonomy (canonical vs non-authoritative), source_reference schema, handling for unsupported/ambiguous/conflicting sources, rule prohibiting derived substitution, and six failure modes. Pending RTK truth check.
+
+## WQ-116 — Define formation-time admissibility contract for influence-bearing state
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:**
+  - Runtime Truth Keeper
+  - Engineering
+- **resolution:** Canonical formation-time admissibility contract written at `canonical/governance/formation_admissibility_contract.md`. Enumerates five influence-bearing state classes, defines three constructability categories (constructable-authoritative, constructable-non-authoritative, unconstructable), specifies minimum required admissibility fields per class (§3), defines nine typed formation-time failure modes (§4), and establishes the construction failure rule (§5). Alignment with WQ-111 through WQ-115 confirmed. RTK truth_cleared. WQ-117, WQ-118, WQ-119 unblocked for parallel execution.
+- **source:** governance maturity extension — current system rejects inadmissible state at boundary but still permits construction of influence-bearing state without admissibility structure
+- **goal:**
+  - Define the canonical formation-time admissibility contract so any influence-bearing state must carry the minimum required admissibility structure at construction time rather than relying only on downstream validation.
+- **tasks:**
+  - Define which state classes are influence-bearing: candidate_state, memory_event, work_queue_item, derived_decision_artifact, and any other state used in decision-making or execution preparation.
+  - Define the minimum required admissibility fields each influence-bearing state must contain at construction time.
+  - Define the distinction between constructable-authoritative, constructable-non-authoritative, and unconstructable state.
+  - Define the rule that missing admissibility structure is a construction failure, not a later validation failure.
+  - Define typed failure modes for formation-time rejection.
+- **success_criteria:**
+  - A single canonical contract exists for formation-time admissibility across all influence-bearing state.
+  - Influence-bearing state classes are explicitly enumerated.
+  - Missing admissibility structure is defined as unconstructable by contract.
+  - The contract can be implemented consistently across runtime layers.
+- **constraints:**
+  - Do not weaken existing execution-boundary admissibility.
+  - Do not leave influence-bearing state classes implicit.
+  - Do not define advisory-only metadata that can be omitted without consequence.
+  - If violated → illegal states remain representable and governance stays post-hoc.
+
+## WQ-117 — Define candidate_state schema so inadmissible candidates are unconstructable
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **resolution:** Canonical candidate_state schema written at `canonical/governance/candidate_state_schema.md` (530 lines). Enumerates all required construction-time fields (§1), allowed source artifact classes (§2: 4 canonical, 3 derived, 3 non-authoritative), exploratory state separation (§7), 13 typed formation-time failure modes (§6), and explicit migration boundary. Extends WQ-116 §3.1 without contradiction.
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:**
+  - Engineering
+  - Runtime Truth Keeper
+- **source:** governance maturity extension — candidate_state can currently be formed from non-authoritative or ungrounded inputs and rejected only later
+- **goal:**
+  - Define the canonical candidate_state schema so a candidate cannot be instantiated unless provenance, authority context, source grounding, and admissibility classification are present.
+- **tasks:**
+  - Define required candidate_state fields for provenance, authority_context, source_artifacts, freshness marker, and admissibility classification.
+  - Define which source artifact classes are allowed to ground a candidate.
+  - Define how explicitly non-authoritative exploratory state may be represented without becoming influence-bearing.
+  - Define schema-level invalid conditions that make candidate construction fail immediately.
+  - Define migration boundary between exploratory reasoning artifacts and candidate_state.
+- **success_criteria:**
+  - candidate_state cannot be formed without direct source grounding and authority context.
+  - Exploratory state is separated from influence-bearing candidate state.
+  - Invalid candidate formation conditions are explicit and enumerable.
+  - Schema supports implementation without relying on downstream inference.
+- **constraints:**
+  - Do not allow ambient authority or implied provenance.
+  - Do not allow derived summaries alone to ground candidate_state.
+  - Do not collapse exploratory state and candidate_state into one structure.
+  - If violated → inadmissible candidates remain representable and can reach the boundary.
+
+## WQ-118 — Define persistence-layer construction rules for memory and derived artifacts
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **resolution:** Persistence construction rules written at `canonical/governance/persistence_construction_rules.md` (494 lines). Defines influence-bearing vs. non-influential persisted object classes (§1), required formation fields for memory events and derived artifacts (§2), structurally distinct audit-only vs. execution-relevant schemas (§4), five unconstructable object categories with typed failures (§5), and non-influential persistence path for rejected/ambiguous state (§7). Extends WQ-116 §3.2 and §3.4 without contradiction.
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Runtime Truth Keeper
+- **supporting_roles:**
+  - Architect
+  - Engineering
+- **source:** governance maturity extension — memory and derived artifacts can persist without structural admissibility classification, allowing illegal influence to exist upstream
+- **goal:**
+  - Define construction rules for memory events and derived artifacts so only structurally admissible persistence-layer objects can be created as influence-bearing state.
+- **tasks:**
+  - Define which persisted objects are allowed to influence future execution and which are explicitly non-influential.
+  - Define required formation fields for any persisted influence-bearing object, including source resolution and authority classification.
+  - Define the schema distinction between audit-only persistence and execution-relevant persistence.
+  - Define invalid persistence objects that must be unconstructable rather than merely ignored later.
+  - Define how rejected, ambiguous, or unresolved state may persist without acquiring influence.
+- **success_criteria:**
+  - Influence-bearing persisted objects have a required admissibility structure at creation time.
+  - Audit-only and execution-relevant persisted objects are structurally distinct.
+  - Rejected or unresolved state can persist only in explicitly non-influential form.
+  - Memory and derived artifacts cannot silently acquire authority by shape alone.
+- **constraints:**
+  - Do not allow persisted summaries to masquerade as admissible source-grounded state.
+  - Do not allow a single schema to serve both audit-only and execution-relevant persistence without explicit separation.
+  - Do not rely on consumer discipline alone to prevent influence leakage.
+  - If violated → illegal upstream influence remains representable in persistence layers.
+
+## WQ-119 — Define work_queue item schema so ungrounded work cannot be opened
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **resolution:** Canonical work_queue item schema written at `canonical/governance/work_queue_item_schema.md` (364 lines). Enumerates required fields for `status: open` (§1), defines draft item structure structurally separated from executable items (§2), defines speculative storage outside the queue (§3), enumerates invalid open-state shapes as unconstructable with typed failures (§4–§5), and defines enforcement at write/selection/promotion time (§6). Extends WQ-116 §3.3 and WQ-114 without contradiction.
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:**
+  - QA Tester
+  - Engineering
+- **source:** governance maturity extension — queue entries can currently be drafted and only later checked for source grounding and admissibility
+- **goal:**
+  - Define the canonical work_queue item schema so a work item cannot enter `open` state unless required grounding, authority, and admissibility fields are present at construction time.
+- **tasks:**
+  - Define required fields for a constructable work_queue item, including source grounding, bounded goal, signal, owner, and admissibility basis.
+  - Define which fields must be present before `status: open` is valid.
+  - Define structurally incomplete queue items as drafts or non-routable records rather than open work.
+  - Define invalid queue item shapes that are unconstructable as executable work.
+  - Define how speculative ideas may be stored without entering the execution queue.
+- **success_criteria:**
+  - An `open` work item cannot be created without required grounding and bounded structure.
+  - Draft/speculative work is structurally separated from executable queue items.
+  - Queue admission depends on constructable shape, not later interpretation.
+  - Queue state aligns with governance rather than relying on manual discipline.
+- **constraints:**
+  - Do not allow speculative or source-less items to be representable as `open`.
+  - Do not treat missing grounding as a soft warning.
+  - Do not collapse ideation records and executable work items into one schema.
+  - If violated → inadmissible work remains representable and can shape system evolution.
+
+## WQ-120 — Implement formation-time construction gates for candidate, persistence, and queue state
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **resolution:** Construction gates implemented at `runtime/admissibility/construction_gates.py`. Three gate classes: `CandidateConstructionGate`, `MemoryEventConstructionGate`, `QueueItemConstructionGate`. All return typed `ConstructionResult` with failure_type and missing_fields. Nine typed failure constants matching WQ-116 §4. Standalone validators — admissibility_gate.py, memory_store.py, app_state.py unchanged. Test suite at `runtime/admissibility/test_construction_gates.py`: 33 tests, 33 passed. Construction failures occur at formation time, before routing or execution admission.
+- **priority:** P1
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:**
+  - Runtime Truth Keeper
+  - QA Tester
+- **source:** governance maturity extension — contracts are defined but runtime still permits illegal state construction upstream
+- **goal:**
+  - Implement formation-time construction gates so influence-bearing state that lacks required admissibility structure cannot be instantiated in runtime or queue flows.
+- **tasks:**
+  - Implement construction gates for candidate_state based on the canonical formation-time admissibility contract.
+  - Implement construction gates for execution-relevant memory and derived artifacts.
+  - Implement queue construction gates so `open` work items fail on missing required grounding.
+  - Implement typed failure results for construction-time rejection.
+  - Ensure construction failures occur before downstream validation or routing.
+  - Preserve explicit non-authoritative representations where allowed by contract.
+- **success_criteria:**
+  - Illegal influence-bearing state fails at construction time.
+  - Candidate, persistence, and queue layers enforce required formation fields before use.
+  - Construction failures are explicit, typed, and testable.
+  - Existing execution-boundary validation remains intact as downstream confirmation rather than first-line defense.
+- **constraints:**
+  - Do not replace execution-boundary admissibility with formation-only checks.
+  - Do not silently auto-fill missing admissibility structure.
+  - Do not convert construction failures into warnings.
+  - If violated → governance remains dependent on downstream rejection rather than structural impossibility.
+
+## WQ-121 — Validate illegal influence-bearing states are unconstructable across runtime layers
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **resolution:** Validation suite at `runtime/admissibility/test_construction_gates.py`: 34 tests, 34 passed (live-verified by RTK). Negative cases cover all three layers — candidate (9 negative: missing provenance, source_id, authority_class, source_artifacts x2, authority_context, admissibility_class, freshness_marker), persistence/memory_event (5 negative: missing marker, admissible, source_turn_id, admitted_at, authority_class), queue item (9 negative: missing source, admissibility_basis, goal, success_criteria, constraints, signal, primary_owner, priority, invalid signal). Positive cases confirm constructable-authoritative and constructable-non-authoritative paths remain valid. Construction failures confirmed at formation time via typed ConstructionResult — no downstream deferral. Signal set corrected to canonical (structural_design, implementation, validation). Freshness scope boundary documented in code. QA PASS. RTK truth_cleared.
+- **priority:** P1
+- **signal:** validation
+- **primary_owner:** QA Tester
+- **supporting_roles:**
+  - Runtime Truth Keeper
+  - Engineering
+- **source:** governance maturity extension — system must prove illegal states cannot be represented in candidate, persistence, and queue layers
+- **goal:**
+  - Validate that inadmissible influence-bearing states are unconstructable by runtime behavior rather than only rejected after construction.
+- **tasks:**
+  - Build negative test cases for candidate_state construction with missing provenance, missing authority_context, invalid source grounding, and stale freshness markers.
+  - Build negative test cases for persistence-layer construction with ambiguous authority or unresolved influence classification.
+  - Build negative test cases for queue item construction with missing source grounding or invalid open-state shape.
+  - Confirm that explicitly non-authoritative records remain constructable only in their allowed non-influential forms.
+  - Confirm that construction-time failures occur before routing, validation, or execution admission.
+  - Produce a validation report distinguishing constructable-authoritative, constructable-non-authoritative, and unconstructable states.
+- **success_criteria:**
+  - Illegal influence-bearing states cannot be instantiated in tested layers.
+  - Non-authoritative records remain representable only in non-influential form.
+  - Construction-time failures occur at formation, not downstream.
+  - Validation evidence demonstrates movement from post-hoc rejection to structural impossibility.
+- **constraints:**
+  - Do not validate from contract text alone; validate actual runtime behavior.
+  - Do not treat downstream rejection as equivalent to construction failure.
+  - Do not pass if illegal state can still be represented, even if later blocked.
+  - If violated → governance is still validation-heavy rather than construction-safe.

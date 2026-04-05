@@ -50,6 +50,9 @@ Define the exact source manifest for a hierarchical Python package runtime pack.
 - canonical/governance/context_discipline.md
 - canonical/governance/validation_authority.md
 - canonical/governance/transport_boundary.md
+- canonical/governance/pre_existence_admissibility_invariant.md
+- canonical/governance/global_state_classification_schema.md
+- canonical/governance/non_authoritative_elimination.md
 
 ## Shared core — canonical identity
 
@@ -82,6 +85,10 @@ Define the exact source manifest for a hierarchical Python package runtime pack.
 - runtime/providers/policy.py
 - runtime/identity/identity_loader.py
 - runtime/memory/memory_store.py
+- runtime/admissibility/admissibility_gate.py
+- runtime/admissibility/admissibility_closure.py
+- runtime/admissibility/construction_gates.py
+- runtime/admissibility/queue_ingestion_gate.py
 
 ## Authority-only (package-required)
 

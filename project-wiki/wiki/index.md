@@ -55,7 +55,7 @@ This file is the primary navigation catalog for the wiki. The LLM reads it at th
 <!-- One entry per file in wiki/decisions/ -->
 <!-- Format: - [Decision Title](decisions/decision-title.md) — YYYY-MM-DD | open/closed -->
 
-_No decisions filed yet._
+- [Decision Log](decisions/decision-log.md) — Consolidated log of architectural and structural decisions (6 entries, 2026-03-22 to 2026-04-03)
 
 ---
 
@@ -91,6 +91,7 @@ _No decisions filed yet._
 
 - [Governance in the Project](queries/governance-in-the-project.md) — 2026-04-05 | How governance shows across work routing, role chain, and execution boundaries
 - [What Are Entities](queries/what-are-entities.md) — 2026-04-05 | Definition, current state, and candidates for entity pages
+- [Project Status](queries/project-status-2026-04-05.md) — 2026-04-05 | Current status: architecture, wiki, and governance (WQ-111 through WQ-115)
 
 ---
 
