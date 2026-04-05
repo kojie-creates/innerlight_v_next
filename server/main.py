@@ -28,6 +28,7 @@ import json
 import logging
 import os
 import sys
+import threading
 import time
 import uuid
 from datetime import datetime, timezone
@@ -94,18 +95,32 @@ if _ANTHROPIC_API_KEY:
                                  so Claude treats it as authoritative config.
                 user_input     — The human's words only.  Sent as the sole
                                  user message.
+                _user_id       — Resolved from thread-local set by /chat endpoint.
+                                 Not present in payload; not forwarded to model.
             """
             system_ctx = payload.get("system_context") or ""
             user_input = payload.get("user_input") or ""
+            user_id: str = getattr(_tls, "current_user_id", None) or "default"
+
+            # Append the incoming user turn to history before the API call.
+            _append_to_history(user_id, "user", user_input)
+
+            # Build the messages list from bounded per-user history.
+            messages = list(_user_history(user_id))
+
             kwargs: dict = {
                 "model": _CLAUDE_MODEL,
                 "max_tokens": 1024,
-                "messages": [{"role": "user", "content": user_input}],
+                "messages": messages,
             }
             if system_ctx:
                 kwargs["system"] = system_ctx
             message = _anthropic_client.messages.create(**kwargs)
-            return message.content[0].text
+            response = message.content[0].text
+
+            # Append assistant response to history.
+            _append_to_history(user_id, "assistant", response)
+            return response
 
         _host_registry["claude"] = _claude_conversation_handler
     except Exception as _e:
@@ -126,19 +141,32 @@ if _OPENAI_API_KEY:
                                  Sent as a ``system`` role message so GPT
                                  treats it as authoritative instruction.
                 user_input     — The human's words only.  Sent as user message.
+                _user_id       — Resolved from thread-local set by /chat endpoint.
+                                 Not present in payload; not forwarded to model.
             """
             system_ctx = payload.get("system_context") or ""
             user_input = payload.get("user_input") or ""
+            user_id: str = getattr(_tls, "current_user_id", None) or "default"
+
+            # Append the incoming user turn to history before the API call.
+            _append_to_history(user_id, "user", user_input)
+
+            # Build messages: optional system message, then bounded history.
             messages: list[dict[str, str]] = []
             if system_ctx:
                 messages.append({"role": "system", "content": system_ctx})
-            messages.append({"role": "user", "content": user_input})
+            messages.extend(_user_history(user_id))
+
             completion = _openai_client.chat.completions.create(
                 model=_GPT_MODEL,
                 max_tokens=1024,
                 messages=messages,
             )
-            return completion.choices[0].message.content or ""
+            response = completion.choices[0].message.content or ""
+
+            # Append assistant response to history.
+            _append_to_history(user_id, "assistant", response)
+            return response
 
         _host_registry["gpt"] = _gpt_conversation_handler
     except Exception as _e:
@@ -225,6 +253,42 @@ _TENANT_SESSIONS: dict[str, list] = {}
 # Per-tenant prior signal — user_id → last resolved signal.
 # Tracks signal context per user for persistence scoring on next turn.
 _TENANT_PRIOR_SIGNAL: dict[str, Optional[str]] = {}
+
+# Per-tenant conversation history — user_id → ordered list of message dicts.
+# Each entry: {"role": "user"|"assistant", "content": str}
+# Used by UI-path conversation handlers only. In-memory; not persisted.
+# Bounded by INNERLIGHT_HISTORY_LIMIT (default 20 turns = 40 messages).
+_TENANT_CONVERSATION_HISTORY: dict[str, list[dict[str, str]]] = {}
+_HISTORY_TURN_LIMIT: int = int(
+    os.environ.get("INNERLIGHT_HISTORY_LIMIT", "20")
+)
+
+# Thread-local store for the current request's user_id.
+# Set by the /chat endpoint before invoking handle_user_turn so that
+# conversation handlers (which receive only the payload dict) can resolve
+# the correct per-tenant history without runtime changes.
+_tls = threading.local()
+
+
+def _user_history(user_id: str) -> list[dict[str, str]]:
+    """Return the conversation history list for a tenant, creating if absent."""
+    if user_id not in _TENANT_CONVERSATION_HISTORY:
+        _TENANT_CONVERSATION_HISTORY[user_id] = []
+    return _TENANT_CONVERSATION_HISTORY[user_id]
+
+
+def _append_to_history(user_id: str, role: str, content: str) -> None:
+    """Append a message to the tenant's history, enforcing the turn cap.
+
+    A 'turn' is one user + one assistant exchange (2 messages).
+    When the cap is exceeded, the oldest user+assistant pair is dropped.
+    """
+    history = _user_history(user_id)
+    history.append({"role": role, "content": content})
+    max_messages = _HISTORY_TURN_LIMIT * 2
+    if len(history) > max_messages:
+        # Drop the oldest turn pair (user + assistant).
+        del history[:2]
 
 
 def _safe_user_id(user_id: str) -> str:
@@ -503,6 +567,10 @@ def chat(turn: Turn, x_user_id: str = Header(default="default")):
     # Advance prior_signal for this tenant on the next turn.
     if signal_category:
         _TENANT_PRIOR_SIGNAL[x_user_id] = signal_category
+
+    # Set thread-local user_id so conversation handlers can resolve
+    # per-tenant history without receiving it through the payload dict.
+    _tls.current_user_id = x_user_id
 
     # Route through InnerLight runtime.
     # host identity and surface are set at server startup via env vars.
