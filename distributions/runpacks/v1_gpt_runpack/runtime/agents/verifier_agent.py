@@ -101,7 +101,10 @@ class VerifierAgent:
             "state_packet_alignment": False,
         }
 
-        if not text.startswith(contract.required_prefix):
+        # shell_contract: output must begin with the canonical "command: " shell pattern.
+        # This checks shell existence only — not the specific command name.
+        # command_header (below) validates the exact command name match.
+        if not text.startswith("command: "):
             return VerifierVerdict(
                 ok=False,
                 status="blocked",
@@ -124,6 +127,8 @@ class VerifierAgent:
             )
         checks["status_value"] = True
 
+        # command_header: first line must exactly match "command: {command_name}"
+        # and output must start with the full required_prefix.
         lines = text.splitlines()
         expected_header = f"command: {contract.command_name}"
         if not lines or lines[0].strip() != expected_header:

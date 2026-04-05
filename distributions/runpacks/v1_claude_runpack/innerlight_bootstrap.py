@@ -8,9 +8,13 @@ Purpose:
 - keep normal conversation input on the normal path
 
 Usage:
-1. Put this file in the same folder as:
-   - runtime_entrypoint_wired.py
-   - gpt_host_wrapper.py or grok_host_wrapper.py (optional but preferred)
+1. Place this file at the root of the runpack, alongside the runtime/ package tree.
+   Expected layout:
+     innerlight_bootstrap.py
+     runtime/
+       entry/runtime_entrypoint_wired.py
+       host_shims/gpt/gpt_host_wrapper.py
+       ...
 2. Set INNERLIGHT_HOST environment variable to select the host shim:
    - "gpt"  => runtime.host_shims.gpt.gpt_host_wrapper
    - "grok" => runtime.host_shims.grok.grok_host_wrapper
@@ -34,9 +38,12 @@ from pathlib import Path
 from typing import Callable
 
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+# Runpack root: the directory containing this file and the runtime/ package tree.
+PROJECT_ROOT = Path(__file__).resolve().parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
+
+from runtime.entry.host_validation import validate_host  # noqa: E402
 
 
 def _load_runtime_handler(host: str | None = None) -> tuple[Callable[[str], str], str]:
@@ -46,7 +53,9 @@ def _load_runtime_handler(host: str | None = None) -> tuple[Callable[[str], str]
     Fallback:
     - wired runtime entrypoint directly
     """
-    resolved_host = (host or os.environ.get("INNERLIGHT_HOST", "")).strip().lower()
+    resolved_host = (
+        host or os.environ.get("INNERLIGHT_HOST", "")
+    ).strip().lower() or "host_unspecified"
 
     from runtime.entry.runtime_entrypoint_wired import handle_user_turn
 
@@ -68,7 +77,7 @@ def _load_runtime_handler(host: str | None = None) -> tuple[Callable[[str], str]
                 "runtime_entrypoint_wired.handle_user_turn",
             )
 
-    if resolved_host == "gpt" or not resolved_host:
+    if resolved_host == "gpt":
         os.environ["INNERLIGHT_HOST"] = "gpt"
         try:
             from runtime.host_shims.gpt.gpt_host_wrapper import process_user_turn
@@ -77,6 +86,30 @@ def _load_runtime_handler(host: str | None = None) -> tuple[Callable[[str], str]
         except Exception:
             return (
                 lambda user_input: handle_user_turn(user_input, model_host="gpt"),
+                "runtime_entrypoint_wired.handle_user_turn",
+            )
+
+    if resolved_host == "gemini":
+        os.environ["INNERLIGHT_HOST"] = "gemini"
+        try:
+            from runtime.host_shims.gemini.gemini_host_wrapper import process_user_turn
+
+            return process_user_turn, "gemini_host_wrapper.process_user_turn"
+        except Exception:
+            return (
+                lambda user_input: handle_user_turn(user_input, model_host="gemini"),
+                "runtime_entrypoint_wired.handle_user_turn",
+            )
+
+    if resolved_host == "llama":
+        os.environ["INNERLIGHT_HOST"] = "llama"
+        try:
+            from runtime.host_shims.llama.llama_host_wrapper import process_user_turn
+
+            return process_user_turn, "llama_host_wrapper.process_user_turn"
+        except Exception:
+            return (
+                lambda user_input: handle_user_turn(user_input, model_host="llama"),
                 "runtime_entrypoint_wired.handle_user_turn",
             )
 
@@ -91,7 +124,15 @@ def _load_runtime_handler(host: str | None = None) -> tuple[Callable[[str], str]
 
 
 def run_innerlight(user_input: str, host: str | None = None) -> str:
-    handler, _source = _load_runtime_handler(host=host)
+    validation = validate_host(host)
+    if not validation.valid:
+        return (
+            "command: system\n"
+            "status: blocked\n"
+            "reason: host_validation_failed\n"
+            f"detail: {validation.reason}"
+        )
+    handler, _source = _load_runtime_handler(host=validation.host)
     result = handler(user_input)
     return result if isinstance(result, str) else str(result)
 
@@ -108,7 +149,7 @@ def main() -> int:
     parser.add_argument(
         "--host",
         default=None,
-        help='Host shim to use: "gpt" or "grok". Overrides INNERLIGHT_HOST env var.',
+        help='Host shim to use: "claude", "gpt", or "grok". Overrides INNERLIGHT_HOST env var.',
     )
     args = parser.parse_args()
 
@@ -136,4 +177,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    sys.exit(main())
