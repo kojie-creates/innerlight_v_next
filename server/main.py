@@ -1246,7 +1246,7 @@ _UI = """<!DOCTYPE html>
 
 @app.get("/", response_class=HTMLResponse)
 def ui():
-    dist_index = DIST_DIR / "dist" / "index.html"
+    dist_index = REPO_ROOT / "ui" / "dist" / "index.html"
     if dist_index.exists():
         return HTMLResponse(content=dist_index.read_text())
     return HTMLResponse(content=_UI)  # fallback to inline UI
