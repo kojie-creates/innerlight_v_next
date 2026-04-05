@@ -287,7 +287,8 @@
 ## WQ-092 — Define canonical verification contract for deterministic admissibility
 
 - **date:** 2026-04-04
-- **status:** open
+- **status:** closed
+- **closed_date:** 2026-04-05
 - **priority:** P1
 - **signal:** structural_design
 - **primary_owner:** Runtime Truth Keeper
@@ -295,6 +296,7 @@
   - Engineering
   - QA Tester
 - **source:** architecture review — verification defined but not operationalized; non-determinism risk
+- **resolution:** Canonical verification contract written to `canonical/schemas/verification_contract.md`. Defines: VerificationInput schema (candidate_state, canonical_state_snapshot, authority_context, artifact_set, timestamp_t), VerificationOutput schema (admissible, failure_reasons, evaluated_checks), 6-check fixed evaluation ordering with fail-fast semantics, failure semantics (fail-closed, typed by check_id, no side effects), and CriteriaSatisfaction schema. QA PASS (one non-blocking ambiguity: CheckResult.passed typed as bool vs bool|null for unevaluated checks — resolvable at implementation time). RTK truth_cleared.
 - **goal:**
   - Define a canonical verification contract that produces deterministic admissibility outcomes across implementations.
 - **tasks:**
@@ -319,7 +321,8 @@
 ## WQ-093 — Enforce boundary topology: no execution path outside admissibility boundary
 
 - **date:** 2026-04-04
-- **status:** open
+- **status:** closed
+- **closed_date:** 2026-04-05
 - **priority:** P1
 - **signal:** structural_design
 - **primary_owner:** Engineering
@@ -327,6 +330,7 @@
   - Runtime Truth Keeper
   - QA Tester
 - **source:** architecture review — boundary asserted but not provable
+- **resolution:** Boundary topology document written to `canonical/schemas/boundary_topology.md`. Enumerates all mutation entry points (2 files: host_router.py, admissibility_closure.py; 0 external mutation files confirmed by source inspection). Defines single allowed mutation interface (3 gated paths through route()). Scopes bypass test harness (5 vectors: debug_hook_direct_write, adapter_shortcut, test_harness_direct_mutation, admissibility_closure_forward_set, new_file_mutation). Produces boundary enforcement report (0 ungated forward-affecting mutations found). QA PASS. RTK truth_cleared.
 - **goal:**
   - Guarantee no execution path exists outside the admissibility boundary.
 - **tasks:**
@@ -350,13 +354,15 @@
 ## WQ-094 — Separate canonical memory and audit trace
 
 - **date:** 2026-04-04
-- **status:** open
+- **status:** closed
+- **closed_date:** 2026-04-05
 - **priority:** P1
 - **signal:** structural_design
 - **primary_owner:** Runtime Truth Keeper
 - **supporting_roles:**
   - Engineering
 - **source:** architecture review — non-participation conflicts with observability
+- **resolution:** Memory separation contract written to `canonical/schemas/memory_separation_contract.md`. Defines canonical_memory (admitted turns only, existing path) and audit_trace (all turns, new path `audit_trace.jsonl`) as separate stores with no shared structures. audit_event schema defined with non_influential as literal constant. Exclusion rules, access rules, and cross-contamination prevention specified. QA PASS. RTK truth_cleared.
 - **goal:**
   - Separate operational memory from audit trace.
 - **tasks:**
@@ -378,13 +384,15 @@
 ## WQ-095 — Bind authority to identity and execution context
 
 - **date:** 2026-04-04
-- **status:** open
+- **status:** closed
+- **closed_date:** 2026-04-05
 - **priority:** P1
 - **signal:** structural_design
 - **primary_owner:** Runtime Truth Keeper
 - **supporting_roles:**
   - Engineering
 - **source:** architecture review — authority model not enforceable
+- **resolution:** Authority context contract written to `canonical/schemas/authority_context_contract.md`. Defines authority_context schema (actor_id, role, capability_set, timestamp_t — all required). Requires authority_context on all candidate proposals with typed rejection on missing. Defines 5 non-short-circuiting validation checks at verification step. Defines revocation behavior (invalidated at next boundary, no retroactive rollback). Defines 5 impersonation prevention rules blocking user-input override of actor_id, role, capability_set, and timestamp_t. QA PASS. RTK truth_cleared.
 - **goal:**
   - Bind authority to identity and execution context.
 - **tasks:**
@@ -407,13 +415,15 @@
 ## WQ-096 — Define deterministic time model for admissibility
 
 - **date:** 2026-04-04
-- **status:** open
+- **status:** closed
+- **closed_date:** 2026-04-05
 - **priority:** P1
 - **signal:** structural_design
 - **primary_owner:** Engineering
 - **supporting_roles:**
   - Runtime Truth Keeper
 - **source:** architecture review — time consistency undefined
+- **resolution:** Time model contract written to `canonical/schemas/time_model_contract.md`. Defines canonical_state_snapshot (immutable copy of all forward-affecting fields at evaluation time), timestamp_t source (turn_number + UTC wall clock, immutable), evaluation isolation via evaluation_in_progress flag, and ordering model (turn_number monotonic + dispatch_sequence freshness). QA PASS. RTK truth_cleared.
 - **goal:**
   - Ensure deterministic evaluation at time t.
 - **tasks:**
@@ -434,13 +444,15 @@
 ## WQ-097 — Define admitted-output boundary contract
 
 - **date:** 2026-04-04
-- **status:** open
+- **status:** closed
+- **closed_date:** 2026-04-05
 - **priority:** P2
 - **signal:** structural_design
 - **primary_owner:** Architect
 - **supporting_roles:**
   - Documentation
 - **source:** architecture review — boundary not externally enforced
+- **resolution:** Admitted-output boundary contract written to `canonical/schemas/admitted_output_boundary.md`. Defines AdmittedOutputMetadata schema, 4 explicit guarantees, 5 explicit non-guarantees (including factual_correctness and continued_validity), 6 downstream consumption rules, and misuse detection criteria. QA PASS. RTK truth_cleared.
 - **goal:**
   - Prevent downstream misuse of admitted outputs.
 - **tasks:**
@@ -460,13 +472,15 @@
 ## WQ-098 — Complete state transition model with triggers and actors
 
 - **date:** 2026-04-04
-- **status:** open
+- **status:** closed
+- **closed_date:** 2026-04-05
 - **priority:** P1
 - **signal:** structural_design
 - **primary_owner:** Runtime Truth Keeper
 - **supporting_roles:**
   - Engineering
 - **source:** architecture review — transition model incomplete
+- **resolution:** State transition model written to `canonical/schemas/state_transition_model.md`. Defines T-001 through T-013 covering all 10 forward-affecting app_state fields. Each transition specifies trigger, actor, from/to state, required artifacts, and validation rule. Forbidden transition table with 6 invalid transitions. Derived from host_router.py source with line number evidence. QA PASS. RTK truth_cleared.
 - **goal:**
   - Fully specify state transitions.
 - **tasks:**
@@ -487,13 +501,15 @@
 ## WQ-099 — Define verification engine as first-class runtime component
 
 - **date:** 2026-04-04
-- **status:** open
+- **status:** closed
+- **closed_date:** 2026-04-05
 - **priority:** P1
 - **signal:** structural_design
 - **primary_owner:** Runtime Truth Keeper
 - **supporting_roles:**
   - Engineering
 - **source:** architecture review — verification is a black box
+- **resolution:** Verification engine interface written to `canonical/schemas/verification_engine_interface.md`. Defines VerificationEngine interface (pure, no side effects), ComposableCheck model with dependency rules, 7 enumerated checks matching VerifierAgent source, VerificationResult/CheckResult/FailureDetail schemas, 9 stable typed failure reasons, and observability requirements (registered_checks(), check_dependencies()). QA PASS. RTK truth_cleared.
 - **goal:**
   - Make verification explicit, composable, and enforceable.
 - **tasks:**
@@ -511,13 +527,15 @@
 ## WQ-100 — Establish mutation surface registry
 
 - **date:** 2026-04-04
-- **status:** open
+- **status:** closed
+- **closed_date:** 2026-04-05
 - **priority:** P1
 - **signal:** structural_design
 - **primary_owner:** Architect
 - **supporting_roles:**
   - Engineering
 - **source:** architecture review — mutation paths not enumerated
+- **resolution:** Mutation surface registry written to `canonical/schemas/mutation_surface_registry.md`. Assigns stable identifiers MUT-001 through MUT-030 to all forward-affecting app_state mutations across host_router.py (26) and admissibility_closure.py (4, neutralization-only). Defines registration rules, deletion policy, and UnregisteredMutationError hard-fail requirement. QA PASS. RTK truth_cleared.
 - **goal:**
   - Ensure all mutation paths are known and controlled.
 - **tasks:**
@@ -535,7 +553,8 @@
 ## WQ-101 — Enforce adapter propagation contract
 
 - **date:** 2026-04-04
-- **status:** open
+- **status:** closed
+- **closed_date:** 2026-04-05
 - **priority:** P1
 - **signal:** structural_design
 - **primary_owner:** Runtime Truth Keeper
@@ -543,6 +562,7 @@
   - Engineering
   - QA Tester
 - **source:** runtime observation — host propagation failure
+- **resolution:** Adapter propagation contract written to `canonical/schemas/adapter_propagation_contract.md`. Defines AdapterCallContext (host, surface, authority_context — all required), 6 propagation rules, 4-step validation gate matching host_validation.py source, 7 conformance tests (CT-001–007), and runtime blocking rules. QA PASS. RTK truth_cleared.
 - **goal:**
   - Require explicit host and authority on all adapter calls.
 - **tasks:**
@@ -561,13 +581,15 @@
 ## WQ-102 — Build verification parity suite
 
 - **date:** 2026-04-04
-- **status:** open
+- **status:** closed
+- **closed_date:** 2026-04-05
 - **priority:** P1
 - **signal:** validation
 - **primary_owner:** QA Tester
 - **supporting_roles:**
   - Runtime Truth Keeper
 - **source:** architecture review — schema vs execution gap
+- **resolution:** Verification parity suite written to `canonical/schemas/verification_parity_suite.md`. Defines 8 canonical test cases (VPS-001–008): 1 PASS case, 7 FAIL cases covering all distinct failure reasons (missing_command_shell, invalid_status_value, command_header_mismatch, state_packet_command_mismatch, required_order violation, termination_boundary_violation, empty response). Expected outcomes fixed. Parity validation rules: all 8 must match, no partial pass. QA PASS. RTK truth_cleared.
 - **goal:**
   - Prove verification engine matches canonical contract.
 - **tasks:**
@@ -585,13 +607,15 @@
 ## WQ-103 — Implement runtime drift detection
 
 - **date:** 2026-04-04
-- **status:** open
+- **status:** closed
+- **closed_date:** 2026-04-05
 - **priority:** P1
 - **signal:** validation
 - **primary_owner:** Distribution Packager
 - **supporting_roles:**
   - Engineering
 - **source:** architecture review — maintenance drift risk
+- **resolution:** Drift detection contract written to `canonical/schemas/drift_detection_contract.md`. Defines canonical artifact set (3 active manifests), 4 drift conditions (MISSING, MODIFIED, EXTRA, STALE_ZIP), DriftReport/DriftEvent schemas with sha256 as diff primitive, 5 release block rules (hard-fail, no warning-only), and 3 trigger points (pre-package, post-build, /verify). QA PASS. RTK truth_cleared.
 - **goal:**
   - Prevent divergence between canonical source and runtime artifacts.
 - **tasks:**
@@ -609,7 +633,8 @@
 ## WQ-104 — Add runtime self-defense assertions
 
 - **date:** 2026-04-04
-- **status:** open
+- **status:** closed
+- **closed_date:** 2026-04-05
 - **priority:** P1
 - **signal:** validation
 - **primary_owner:** Engineering
@@ -617,6 +642,7 @@
   - Runtime Truth Keeper
   - QA Tester
 - **source:** architecture review — runtime relies on pre-release correctness
+- **resolution:** Self-defense assertions contract written to `canonical/schemas/self_defense_assertions.md`. Defines 3 assertion points: ASSERT_MUTATION_REGISTERED (UnregisteredMutationError before any WQ-100 mutation), ASSERT_ADAPTER_PROPAGATION (AdapterPropagationError before route() on invalid host or missing authority_context), ASSERT_VERIFICATION_OUTPUT_SHAPE (VerificationShapeError before output admission on malformed verdict). All 3 hard-fail, no non-blocking mode. Assertion suppression classified as bypass violation. QA PASS. RTK truth_cleared.
 - **goal:**
   - Enforce invariants at runtime.
 - **tasks:**
