@@ -232,7 +232,7 @@ else:
 
 app = FastAPI(title="InnerLight Ingress", version="1.0.0")
 
-DIST_DIR = REPO_ROOT / "ui"
+DIST_DIR = REPO_ROOT / "ui" / "dist"
 if DIST_DIR.exists():
     app.mount("/assets", StaticFiles(directory=DIST_DIR / "assets"), name="assets")
 
