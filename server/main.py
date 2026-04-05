@@ -473,12 +473,7 @@ def _get_or_reveal_agent(signal_category: str, user_id: str) -> Optional[dict]:
 
 
 class Turn(BaseModel):
-    text: Optional[str] = None
-    message: Optional[str] = None
-
-    @property
-    def input(self) -> str:
-        return self.text or self.message or ""
+    message: str
 
 
 class AgentUpdate(BaseModel):
@@ -598,7 +593,7 @@ def chat(turn: Turn, x_user_id: str = Header(default="default")):
     # Side-channel: run signal engine (read-only) to determine response_type
     # and dominant signal before routing. Does not modify any runtime state.
     prior_signal = _TENANT_PRIOR_SIGNAL.get(x_user_id)
-    sig_ctx = _signal_engine.process(turn.input, prior_signal=prior_signal)
+    sig_ctx = _signal_engine.process(turn.message, prior_signal=prior_signal)
     is_resolve = sig_ctx.response_type == "resolve"
     signal_category = (
         sig_ctx.dominant_signal if not sig_ctx.clarification_needed else ""
