@@ -135,6 +135,37 @@ For any factual claim about system rules, schemas, or constraints:
 
 ---
 
+## Truth-Critical Source Resolution Rule
+
+Any truth-critical output must remain directly traceable to one or more files in `raw/`.
+
+Truth-critical outputs include:
+
+- work item drafting that asserts current project state
+- validation findings
+- functionality claims
+- governance claims
+- schema claims
+- boundary or authority claims
+- statements about what the system does, must do, may do, or must not do
+
+Required rules:
+
+- A truth-critical claim must cite `raw/` directly.
+- Wiki-to-wiki links may support navigation, but they do not satisfy source resolution.
+- A derived page may summarize, connect, or explain source material, but it must not be the final authority for a truth-critical claim.
+- If no direct supporting file in `raw/` can be identified, label the claim `not verified`.
+- If multiple `raw/` files conflict, do not silently reconcile them. Record the conflict explicitly and mark the claim unresolved.
+- Execution, routing, validation, and work-item decisions must resolve against `raw/`, not against derived summaries alone.
+
+If violated →
+
+- the wiki can shadow source truth
+- validation can pass on summary drift
+- future work can be grounded in interpretation rather than authority
+
+---
+
 ## Query Workflow
 
 When asked a question against the wiki:
