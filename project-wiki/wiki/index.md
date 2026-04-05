@@ -1,7 +1,7 @@
 # Index
 
 _authority: operational_
-_Updated: 2026-04-05 (auto-ingest)_
+_Updated: 2026-04-05 (auto-ingest — batch 3)_
 
 This file is the primary navigation catalog for the wiki. The LLM reads it at the start of every query and updates it on every ingest. Do not summarize canonical content here — link and describe only.
 
@@ -21,6 +21,7 @@ This file is the primary navigation catalog for the wiki. The LLM reads it at th
 - [QA Tester](entities/qa-tester.md) — Role that validates implementations against spec, scope, and behavioral constraints
 - [Claude Adapter](entities/claude-adapter.md) — Host-specific behavioral correction layer for Claude
 - [GPT Adapter](entities/gpt-adapter.md) — Host-specific behavioral correction layer for GPT
+- [Role Definitions](entities/role-definitions.md) — Canonical role descriptions, prompts, and handoff schema for the InnerLight operating team
 
 ---
 
@@ -51,6 +52,28 @@ This file is the primary navigation catalog for the wiki. The LLM reads it at th
 - [Admissibility](concepts/admissibility.md) — Pre-existence admissibility invariant, global state classification schema, non-authoritative elimination, construction gates, and queue ingestion gate
 - [InnerLight — Claude Handoff Document](concepts/docs-claude-handoff.md) — Complete build specification for product behavior, runtime, IA, UI states, storage model, and implementation constraints
 - [New Runtime Packager Invocation](concepts/docs-new-runtime-packager.md) — Distribution-packager invocation parameters and constraints for v1_gpt_runpack
+- [External-Origin Grounding Invariant](concepts/governance-external-grounding.md) — WQ-129: every admissibility proof must terminate in a verified external_origin source; self-grounded graphs are inadmissible
+- [Cross-System Admissibility Contract](concepts/governance-cross-system-admissibility.md) — WQ-132: portable admissibility proofs independently verifiable by external systems without shared state
+- [Governance Completeness Definition](concepts/governance-completeness.md) — WQ-136: six governance dimensions with closure proof requirements; Dimensions 1–4 closed, 5–6 architectural pending
+- [Contract Resolution Integrity](concepts/governance-contract-resolution-integrity.md) — WQ-138: content-addressed contract references with hash-based resolution; name-based resolution prohibited
+- [Commit Path Bypass Detection](concepts/governance-commit-path-bypass-detection.md) — WQ-139: Commit Authority boundary enforcement, bypass detection signals, and failure taxonomy
+- [Immutable External Input Validation](concepts/governance-immutable-external-input.md) — WQ-140: capture, reconstruction, and drift detection for external-origin inputs used in admissibility proofs
+- [Authority Root Independence](concepts/governance-authority-root-independence.md) — WQ-141: structural independence requirement for external verifiers; verifier_independence_declaration artifact
+- [Terminology Consistency Enforcement](concepts/governance-terminology-consistency.md) — WQ-142: enforcement rules for "proof", "complete", "guarantee" to prevent overstated assurance claims
+- [White Paper Claim-Evidence Audit](concepts/governance-whitepaper-claim-audit.md) — WQ-135: claim inventory mapping white paper governance claims to canonical evidence with correction specifications
+- [Project Meta](concepts/project-meta.md) — CLAUDE.md work queue operating rules, README team system overview, OPERATOR_SHEET real session instructions
+- [Behavioral Test Matrix](concepts/behavioral-test-matrix.md) — QA test matrix verifying correct posture, outcome state, and boundary compliance across behavioral spectrum
+- [Session Flows](concepts/session-flows.md) — Canonical session flow specifications: first session, partial clarity, resistance, posture shift, surface emotion
+- [Positioning and Boundary](concepts/positioning-and-boundary.md) — Canonical positioning language and trust boundary note (v2.0, March 31 2026)
+- [Audit and Session Report](concepts/audit-and-session-report.md) — Capability audit and development session report as of March 29, 2026
+- [Communications](concepts/communications.md) — LinkedIn post drafts and AI image generation prompts for external communications
+- [Morning Briefings](concepts/morning-briefings.md) — Morning briefings March 31 – April 2, 2026: AI memory, competitive landscape, regulatory developments
+- [Mastra Evaluation](concepts/mastra-evaluation.md) — Mastra Observer/Reflector vs. InnerLight memory architecture comparison
+- [Obsidian Boundary Spec](concepts/obsidian-boundary-spec.md) — InnerLight × Obsidian architectural boundary: InnerLight thinks, Obsidian keeps, plugin translates
+- [Prototype Architecture](concepts/prototype-architecture.md) — First prototype architecture: behavioral test rig with engine/harness separation
+- [Claude Code Gap Analysis](concepts/claude-code-gap-analysis.md) — Gap analysis of Claude Code applicability to InnerLight (March 31, 2026)
+- [W3 Probe Packets](concepts/w3-probe-packets.md) — Context packet format probes for W3 context_shaped_interpretation behavior testing
+- [Work Queue Status](concepts/work-queue-status.md) — Work queue status report (March 31) and migration record to innerlight_v_next/work_queue.md
 
 ---
 
@@ -60,6 +83,8 @@ This file is the primary navigation catalog for the wiki. The LLM reads it at th
 <!-- Format: - [Decision Title](decisions/decision-title.md) — YYYY-MM-DD | open/closed -->
 
 - [Decision Log](decisions/decision-log.md) — Consolidated log of architectural and structural decisions (6 entries, 2026-03-22 to 2026-04-03)
+- [ADR: Structured Memory Over Context Windows](decisions/adr-structured-memory-over-context-windows.md) — 2026-03-31 | closed — structured YAML packets over large context windows; validated by Llama 4 Scout 10M context evidence
+- [WQ-036: Runtime Primitives Decision Memo](decisions/wq-036-runtime-primitives.md) — 2026-03-31 | closed — Hooks, Skills, MCP investigation; planned files not yet in codebase
 
 ---
 
@@ -119,7 +144,7 @@ This file is the primary navigation catalog for the wiki. The LLM reads it at th
 
 - [commands--command_registry.md](../raw/commands--command_registry.md) — 2026-04-05 | Canonical command registry; public, developer, and legacy commands
 
-### Governance (20 files)
+### Governance (29 files)
 
 - [governance--bridge_packet.md](../raw/governance--bridge_packet.md) — 2026-04-05 | Structured data contract between MCP host and InnerLight runtime
 - [governance--command_skill_boundary.md](../raw/governance--command_skill_boundary.md) — 2026-04-05 | Skill definition for bridge packet; defines scope and authority
@@ -141,6 +166,15 @@ This file is the primary navigation catalog for the wiki. The LLM reads it at th
 - [governance--pre_existence_admissibility_invariant.md](../raw/governance--pre_existence_admissibility_invariant.md) — 2026-04-05 | Pre-existence admissibility invariant (WQ-122): inadmissible state is unrepresentable; construction failure is the complete outcome
 - [governance--global_state_classification_schema.md](../raw/governance--global_state_classification_schema.md) — 2026-04-05 | Global state classification schema (WQ-123): unified existence contract, CONSTRUCTABLE_CLASSES enumeration, per-state-class existence gating rules
 - [governance--non_authoritative_elimination.md](../raw/governance--non_authoritative_elimination.md) — 2026-04-05 | Non-authoritative elimination (WQ-124): binary authority rule — influence-bearing state is constructable-authoritative or does not exist
+- [governance--white_paper_claim_audit.md](../raw/governance--white_paper_claim_audit.md) — 2026-04-05 | White paper claim-evidence audit (WQ-135): maps governance completeness claims to canonical evidence; identifies unsupported or overstated claims
+- [governance--governance_completeness_definition.md](../raw/governance--governance_completeness_definition.md) — 2026-04-05 | Governance completeness definition (WQ-136): six dimensions with closure proof requirements; Dimensions 1–4 closed, 5–6 architectural pending
+- [governance--external_origin_grounding_invariant.md](../raw/governance--external_origin_grounding_invariant.md) — 2026-04-05 | External-origin grounding invariant (WQ-129): every proof must terminate in a verified external_origin source; self-grounded graphs fail admissibility
+- [governance--cross_system_admissibility_contract.md](../raw/governance--cross_system_admissibility_contract.md) — 2026-04-05 | Cross-system admissibility contract (WQ-132): portable proof structure, independent verification rules, boundary representation
+- [governance--contract_resolution_integrity.md](../raw/governance--contract_resolution_integrity.md) — 2026-04-05 | Contract resolution integrity (WQ-138): content-addressed references with SHA-256 hashes; name-based resolution prohibited
+- [governance--commit_path_bypass_detection.md](../raw/governance--commit_path_bypass_detection.md) — 2026-04-05 | Commit path bypass detection (WQ-139): Commit Authority boundary, bypass signals, gate monopoly enforcement
+- [governance--immutable_external_input_validation.md](../raw/governance--immutable_external_input_validation.md) — 2026-04-05 | Immutable external input validation (WQ-140): captured_input schema, reconstruction validation, drift detection
+- [governance--authority_root_independence.md](../raw/governance--authority_root_independence.md) — 2026-04-05 | Authority root independence (WQ-141): structural independence of external verifiers; verifier_independence_declaration artifact
+- [governance--terminology_consistency_enforcement.md](../raw/governance--terminology_consistency_enforcement.md) — 2026-04-05 | Terminology consistency enforcement (WQ-142): rules for "proof", "complete", "guarantee" to prevent overstated assurance
 
 ### Host (1 file)
 
@@ -230,6 +264,72 @@ This file is the primary navigation catalog for the wiki. The LLM reads it at th
 
 - [pdf--InnerLight_OS_Final_Full_With_Boundary_v2.md](../raw/pdf--InnerLight_OS_Final_Full_With_Boundary_v2.md) — 2026-04-05 | Verification-constrained execution runtime whitepaper
 
+### Meta / Operational (3 files)
+
+- [CLAUDE.md](../raw/CLAUDE.md) — 2026-04-05 | Work queue operating rules for LLM agents in innerlight_v_next
+- [README.md](../raw/README.md) — 2026-04-05 | Team system README: innerlight_team (orchestration) vs innerlight_v_next (runtime)
+- [OPERATOR_SHEET.md](../raw/OPERATOR_SHEET.md) — 2026-04-05 | Real session operator instructions — run sessions without interpretation or noise
+
+### ADR (1 file)
+
+- [adr-structured-memory-over-context-windows.md](../raw/adr-structured-memory-over-context-windows.md) — 2026-04-05 | Architecture decision: structured YAML memory layers over brute-force context windows; reinforced by Llama 4 Scout evidence
+
+### Role Definitions (5 files)
+
+- [architect.md](../raw/architect.md) — 2026-04-05 | Architect role definition: structural boundaries, authority alignment, handoff to Engineering
+- [role_descriptions.md](../raw/role_descriptions.md) — 2026-04-05 | Canonical role descriptions for full InnerLight operating team
+- [role_prompts.md](../raw/role_prompts.md) — 2026-04-05 | Canonical activation prompts for each InnerLight role
+- [role_handoff_schema.md](../raw/role_handoff_schema.md) — 2026-04-05 | Handoff packet schema used across all role transitions
+- [runtime_truth_keeper.md](../raw/runtime_truth_keeper.md) — 2026-04-05 | Runtime Truth Keeper role: truth validation after QA, no implementation or packaging
+
+### Core Execution (2 files)
+
+- [core_execution_loop.md](../raw/core_execution_loop.md) — 2026-04-05 | Full role chain execution loop with pass/fail flow
+- [behavioral_test_matrix.md](../raw/behavioral_test_matrix.md) — 2026-04-05 | QA test matrix for posture, outcome state, and boundary compliance
+
+### Session Flows (5 files)
+
+- [first_session_flow.md](../raw/first_session_flow.md) — 2026-04-05 | First-session flow: Guide posture, empty vault, root_cause_identified outcome
+- [session_flow_partial_clarity.md](../raw/session_flow_partial_clarity.md) — 2026-04-05 | Returning user with strong thread history; stress test: add value without over-processing
+- [session_flow_resistance.md](../raw/session_flow_resistance.md) — 2026-04-05 | Returning user deflects and resists; Witness posture, no pushing
+- [session_flow_t4_posture_shift.md](../raw/session_flow_t4_posture_shift.md) — 2026-04-05 | Resistance softens mid-session; Witness → Guide shift must follow user's pace
+- [session_flow_t5_surface_emotion.md](../raw/session_flow_t5_surface_emotion.md) — 2026-04-05 | User arrives with feeling, not topic; honest surface_recognition without inflation
+
+### Positioning and Communications (7 files)
+
+- [innerlight-positioning.md](../raw/innerlight-positioning.md) — 2026-04-05 | Canonical positioning language v2.0
+- [innerlight-boundary-note.md](../raw/innerlight-boundary-note.md) — 2026-04-05 | Trust boundary note v2.0: not therapy, not coaching, not mental health
+- [linkedin-post-2026-03-31.md](../raw/linkedin-post-2026-03-31.md) — 2026-04-05 | LinkedIn post: multi-host runtime across 5 providers with verified execution proofs
+- [linkedin-post-architecture.md](../raw/linkedin-post-architecture.md) — 2026-04-05 | LinkedIn post: four-layer architecture with cognitive ownership constraint
+- [linkedin-post-draft.md](../raw/linkedin-post-draft.md) — 2026-04-05 | LinkedIn draft: Claude Code gap analysis development narrative
+- [chatgpt-image-prompt.md](../raw/chatgpt-image-prompt.md) — 2026-04-05 | LinkedIn header image prompt: translucent silhouette with geometric lattice
+- [chatgpt-image-prompt-v2.md](../raw/chatgpt-image-prompt-v2.md) — 2026-04-05 | LinkedIn header image prompt v2: team around table with floating architecture diagram
+
+### Morning Briefings (3 files)
+
+- [morning-briefing-2026-03-31.md](../raw/morning-briefing-2026-03-31.md) — 2026-04-05 | March 31 briefing: Mastra compression, agent memory market, competitive landscape
+- [morning_briefing_2026-04-01.md](../raw/morning_briefing_2026-04-01.md) — 2026-04-05 | April 1 briefing: Jimini Health $17M raise, AI therapy competitive signal
+- [morning-briefing-2026-04-02.md](../raw/morning-briefing-2026-04-02.md) — 2026-04-05 | April 2 briefing: xMemory stealth launch, schema-first memory architecture validation
+
+### Architecture and Analysis (5 files)
+
+- [mastra-observer-reflector-evaluation.md](../raw/mastra-observer-reflector-evaluation.md) — 2026-04-05 | Mastra Observer/Reflector vs InnerLight memory architecture evaluation
+- [claude_code_gap_analysis.md](../raw/claude_code_gap_analysis.md) — 2026-04-05 | Claude Code gap analysis: permission gates, app state, integrity checking, persistent memory
+- [prototype_architecture.md](../raw/prototype_architecture.md) — 2026-04-05 | First prototype: behavioral test rig with engine/harness separation
+- [obsidian_boundary_spec.md](../raw/obsidian_boundary_spec.md) — 2026-04-05 | InnerLight × Obsidian boundary: thinks/keeps/translates ownership model
+- [innerlight_audit_report.md](../raw/innerlight_audit_report.md) — 2026-04-05 | Capability audit: 10 commands, 3 host shims, 6 agents, 5 signal categories
+
+### Session and Development Reports (3 files)
+
+- [innerlight_session_report.md](../raw/innerlight_session_report.md) — 2026-04-05 | Development session report: multi-host output parity investigation
+- [w3_probe_packets.md](../raw/w3_probe_packets.md) — 2026-04-05 | W3 probe: three context packet formats testing context_shaped_interpretation behavior
+- [work-queue-status-2026-03-31.md](../raw/work-queue-status-2026-03-31.md) — 2026-04-05 | Work queue status March 31: all 12 tickets closed, zero open
+
+### Work Queue Migration (2 files)
+
+- [work_queue.md](../raw/work_queue.md) — 2026-04-05 | Historical work queue; migrated to innerlight_v_next/work_queue.md on 2026-03-31
+- [wq-036-decision-memo.md](../raw/wq-036-decision-memo.md) — 2026-04-05 | WQ-036 runtime primitives investigation: Hooks, Skills, MCP; planned files not yet in codebase
+
 ### Whitepaper (2 files)
 
 - [InnerLight_OS_Whitepaper_v4.md](../raw/InnerLight_OS_Whitepaper_v4.md) — 2026-04-05 | Whitepaper v4: governance extension, pre-existence admissibility, global state classification, non-authoritative elimination, queue ingestion gate, 336 passing tests, all 45 WQ tickets closed
@@ -239,14 +339,14 @@ This file is the primary navigation catalog for the wiki. The LLM reads it at th
 
 ## Summary
 
-Total files ingested: **94**
+Total files ingested: **139**
 
 Organized by subfolder:
 
 - Adapters: 4
 - Builder: 1
 - Commands: 1
-- Governance: 20
+- Governance: 29
 - Host: 1
 - Identity: 3
 - Router: 3
@@ -256,9 +356,19 @@ Organized by subfolder:
 - Handoff Packets: 17
 - Whitepaper: 2
 - PDF: 1
-- (Docs additional): InnerLight_Claude_Handoff + NewRuntimePackager (counted in Docs above, now with dedicated concept pages)
+- Meta / Operational: 3
+- ADR: 1
+- Role Definitions: 5
+- Core Execution: 2
+- Session Flows: 5
+- Positioning and Communications: 7
+- Morning Briefings: 3
+- Architecture and Analysis: 5
+- Session and Development Reports: 3
+- Work Queue Migration: 2
 
 Wiki pages created:
 
 - Concepts: 23 pages (9 original + 8 new from docs + 1 admissibility + 1 whitepaper-v4-response + 1 claude-handoff + 1 new-runtime-packager + expanded schemas)
 - Handoffs: 17 pages (one per handoff packet)
+- Batch 3 additions: 14 concept pages + 1 entity page + 2 decision pages (36 raw files ingested)
