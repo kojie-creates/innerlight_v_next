@@ -39,13 +39,17 @@ from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
+from fastapi.staticfiles import StaticFiles
 
 # Wire the runtime package root so imports resolve correctly.
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from runtime.entry.runtime_entrypoint_wired import handle_user_turn, router as _runtime_router
+from runtime.entry.runtime_entrypoint_wired import (
+    handle_user_turn,
+    router as _runtime_router,
+)
 from runtime.signal.signal_engine import SignalEngine
 
 # Host identity — configurable per deployment via INNERLIGHT_HOST env var.
@@ -79,7 +83,9 @@ _CLARIFICATION_MODEL: str = (
 
 _ANTHROPIC_API_KEY: str = os.environ.get("ANTHROPIC_API_KEY", "").strip()
 _OPENAI_API_KEY: str = os.environ.get("OPENAI_API_KEY", "").strip()
-_CLAUDE_MODEL: str = os.environ.get("INNERLIGHT_CLAUDE_MODEL", "claude-sonnet-4-6").strip()
+_CLAUDE_MODEL: str = os.environ.get(
+    "INNERLIGHT_CLAUDE_MODEL", "claude-sonnet-4-6"
+).strip()
 _GPT_MODEL: str = os.environ.get("INNERLIGHT_GPT_MODEL", "gpt-4o").strip()
 
 _log_setup = False
@@ -95,6 +101,7 @@ _host_registry: dict = {}
 if _ANTHROPIC_API_KEY:
     try:
         import anthropic as _anthropic
+
         _anthropic_client = _anthropic.Anthropic(api_key=_ANTHROPIC_API_KEY)
 
         def _claude_conversation_handler(payload: dict[str, str]) -> str:
@@ -142,6 +149,7 @@ else:
 if _OPENAI_API_KEY:
     try:
         import openai as _openai
+
         _openai_client = _openai.OpenAI(api_key=_OPENAI_API_KEY)
 
         def _gpt_conversation_handler(payload: dict[str, str]) -> str:
@@ -209,7 +217,12 @@ log = logging.getLogger("innerlight.ingress")
 # Log model wiring status now that logger is available.
 if _log_setup:
     _model = _GPT_MODEL if _active_host == "gpt" else _CLAUDE_MODEL
-    log.info("conversation_handler=%s model=%s registry_providers=%s", _active_host, _model, list(_host_registry.keys()))
+    log.info(
+        "conversation_handler=%s model=%s registry_providers=%s",
+        _active_host,
+        _model,
+        list(_host_registry.keys()),
+    )
 else:
     log.warning(
         "conversation_handler_wiring_failed host=%s — falling back to no_handler mode — errors: %s",
@@ -218,6 +231,10 @@ else:
     )
 
 app = FastAPI(title="InnerLight Ingress", version="1.0.0")
+
+DIST_DIR = REPO_ROOT / "dist"
+if DIST_DIR.exists():
+    app.mount("/assets", StaticFiles(directory=DIST_DIR / "assets"), name="assets")
 
 app.add_middleware(
     CORSMiddleware,
@@ -270,9 +287,7 @@ _TENANT_PRIOR_SIGNAL: dict[str, Optional[str]] = {}
 # Used by UI-path conversation handlers only. In-memory; not persisted.
 # Bounded by INNERLIGHT_HISTORY_LIMIT (default 20 turns = 40 messages).
 _TENANT_CONVERSATION_HISTORY: dict[str, list[dict[str, str]]] = {}
-_HISTORY_TURN_LIMIT: int = int(
-    os.environ.get("INNERLIGHT_HISTORY_LIMIT", "20")
-)
+_HISTORY_TURN_LIMIT: int = int(os.environ.get("INNERLIGHT_HISTORY_LIMIT", "20"))
 
 # Thread-local store for the current request's user_id.
 # Set by the /chat endpoint before invoking handle_user_turn so that
@@ -321,6 +336,7 @@ def _user_sessions(user_id: str) -> list:
         _TENANT_SESSIONS[user_id] = []
     return _TENANT_SESSIONS[user_id]
 
+
 # ---------------------------------------------------------------------------
 # Persistence layer — agents and sessions only
 # Signal candidates, evaluation scores, and internal runtime state are
@@ -361,7 +377,7 @@ def _load_state() -> None:
         return
 
     for agents_file in _PERSISTENCE_DIR.glob("agents_*.json"):
-        user_id = agents_file.stem[len("agents_"):]
+        user_id = agents_file.stem[len("agents_") :]
         try:
             loaded = json.loads(agents_file.read_text(encoding="utf-8"))
             if isinstance(loaded, dict):
@@ -371,7 +387,7 @@ def _load_state() -> None:
             log.warning("persistence_load_failed user=%s agents err=%s", user_id, exc)
 
     for sessions_file in _PERSISTENCE_DIR.glob("sessions_*.json"):
-        user_id = sessions_file.stem[len("sessions_"):]
+        user_id = sessions_file.stem[len("sessions_") :]
         try:
             loaded = json.loads(sessions_file.read_text(encoding="utf-8"))
             if isinstance(loaded, list):
@@ -444,7 +460,9 @@ def _get_or_reveal_agent(signal_category: str, user_id: str) -> Optional[dict]:
         "revealed_at": _now_iso(),
     }
     agents[agent_id] = agent
-    log.info("agent_revealed user=%s agent_id=%s name=%r", user_id, agent_id, agent["name"])
+    log.info(
+        "agent_revealed user=%s agent_id=%s name=%r", user_id, agent_id, agent["name"]
+    )
     _save_agents(user_id)
     return agent
 
@@ -500,7 +518,9 @@ def debug():
         "active_host": _active_host,
         "model_host_env": MODEL_HOST,
         "registry_providers": list(_host_registry.keys()),
-        "last_resolved_provider": getattr(_runtime_router, "_last_resolved_provider", ""),
+        "last_resolved_provider": getattr(
+            _runtime_router, "_last_resolved_provider", ""
+        ),
         "wiring_errors": _wiring_errors,
     }
 
@@ -508,12 +528,16 @@ def debug():
 @app.get("/agents")
 def list_agents(x_user_id: str = Header(default="default")):
     """Return the current agent roster in reveal order."""
-    agents_sorted = sorted(_user_agents(x_user_id).values(), key=lambda a: a["revealed_at"])
+    agents_sorted = sorted(
+        _user_agents(x_user_id).values(), key=lambda a: a["revealed_at"]
+    )
     return {"agents": agents_sorted}
 
 
 @app.patch("/agents/{agent_id}")
-def update_agent(agent_id: str, update: AgentUpdate, x_user_id: str = Header(default="default")):
+def update_agent(
+    agent_id: str, update: AgentUpdate, x_user_id: str = Header(default="default")
+):
     """Update tone, language, or emphasis for an agent. Spec: allowed CRUD."""
     agents = _user_agents(x_user_id)
     if agent_id not in agents:
@@ -1222,7 +1246,11 @@ _UI = """<!DOCTYPE html>
 
 @app.get("/", response_class=HTMLResponse)
 def ui():
-    return HTMLResponse(content=_UI)
+    dist_index = REPO_ROOT / "dist" / "index.html"
+    if dist_index.exists():
+        return dist_index.read_text(encoding="utf-8")
+    else:
+        return _UI
 
 
 if __name__ == "__main__":
