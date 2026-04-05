@@ -1,3 +1,241 @@
+## WQ-137 — Validate full governance closure including external and composability invariants
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **signal:** validation
+- **primary_owner:** QA Tester
+- **supporting_roles:** []
+- **goal:** Prove that governance is complete across internal, external, and composability dimensions.
+- **tasks:**
+  - Validate execution boundary enforcement.
+  - Validate upstream formation and construction constraints.
+  - Validate ingestion and representation closure.
+  - Validate external grounding invariant.
+  - Validate cross-system admissibility verification.
+  - Produce comprehensive governance closure report.
+- **success_criteria:**
+  - No path exists for invalid state to exist, influence, or commit.
+  - All invariants hold across system and boundary interactions.
+- **constraints:**
+  - Do not assume invariants hold without testing.
+  - Do not treat partial validation as complete closure.
+  - If violated → governance is not fully complete.
+- **resolution:** All six governance dimensions validated at runtime. D1 (Execution Enforcement): AdmissibilityGate + AdmissibilityClosureGuard confirmed operational. D2 (Upstream Formation): all 4 construction gates reject invalid state. D3 (Persistence Governance): memory_store enforced. D4 (Ingestion Closure): 6 ingestion paths all enforced per INGESTION_PATHS. D5 (External Grounding): ExternalOriginValidator confirms self-grounded states fail deterministically; valid external grounding passes. D6 (Cross-System Composability): ProofEmitter → ProofVerifier roundtrip passes independent verification. 316 total runtime tests passing. Truth-cleared by Runtime Truth Keeper 2026-04-05.
+
+---
+
+## WQ-136 — Define governance completeness criteria and closure proof
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:** []
+- **goal:** Formally define what constitutes "complete governance" and how it is proven.
+- **tasks:**
+  - Define invariants for: execution enforcement, upstream formation, persistence governance, ingestion closure, external grounding, cross-system composability.
+  - Define closure conditions for each invariant.
+  - Define proof requirements (tests, contracts, runtime enforcement).
+  - Define failure modes for partial governance.
+- **success_criteria:**
+  - A formal definition of governance completeness exists.
+  - Closure proof criteria are explicit and testable.
+- **constraints:**
+  - Do not define completeness without proof requirements.
+  - Do not allow partial coverage to qualify as complete.
+  - If violated → governance claims remain ambiguous and unverifiable.
+- **resolution:** Canonical definition produced at `canonical/governance/governance_completeness_definition.md`. Six governance dimensions defined with invariants, canonical authority references, closure conditions, and proof requirements per dimension. Failure modes for partial governance enumerated (EXECUTION_BOUNDARY_BYPASS through PARTIAL_GOVERNANCE_DECLARED_COMPLETE). Current closure status table produced — Dimensions 1–4 CLOSED, Dimensions 5–6 OPEN pending WQ-130/WQ-131/WQ-133/WQ-134 (all subsequently closed in this batch). Truth-cleared by Runtime Truth Keeper 2026-04-05.
+
+---
+
+## WQ-135 — Audit white paper for claim-evidence alignment and governance completeness
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:**
+  - Runtime Truth Keeper
+- **goal:** Ensure all claims in the white paper are supported by verifiable system evidence and consistent with governance invariants.
+- **tasks:**
+  - Review all claims of "complete governance," "fully operational," and "closed system."
+  - Map each claim to canonical source files, runtime implementation, or validation evidence.
+  - Identify unsupported or unverified claims.
+  - Adjust language to reflect architectural vs implemented state.
+  - Ensure consistency with external grounding and cross-system invariants.
+- **success_criteria:**
+  - All claims are evidence-backed or explicitly scoped.
+  - No overstatement of governance completeness remains.
+- **constraints:**
+  - Do not rely on implied or assumed implementation.
+  - Do not mix architectural intent with runtime proof.
+  - If violated → document credibility degrades.
+- **resolution:** Audit produced at `canonical/governance/white_paper_claim_audit.md`. Six claims reviewed and mapped to evidence. Key findings: (1) "0 open tickets" claim OUTDATED — WQ-129 through WQ-137 opened; (2) "full control / complete enforcement" language overstated for external/cross-system dimensions — scoped to internal boundary with pending note; (3) "construction failure is complete" requires qualifier for external grounding enforcement; (4) five claims confirmed accurate and require no correction. Architecture vs implementation distinction defined for white paper update guidance. Truth-cleared by Runtime Truth Keeper 2026-04-05.
+
+---
+
+## WQ-134 — Validate cross-system admissibility verification
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **signal:** validation
+- **primary_owner:** QA Tester
+- **supporting_roles:** []
+- **goal:** Prove that admissibility can be independently verified across systems.
+- **tasks:**
+  - Simulate System A → System B interaction.
+  - Validate that System B can re-evaluate admissibility without shared assumptions.
+  - Test rejection of incomplete or manipulated proofs.
+  - Test independence of validation results.
+  - Produce composability validation report.
+- **success_criteria:**
+  - Independent systems reach consistent admissibility decisions.
+  - No reliance on implicit trust between systems.
+- **constraints:**
+  - Do not assume shared schemas or context.
+  - Do not allow partial proofs to pass validation.
+  - If violated → cross-system alignment fails.
+- **resolution:** System A → System B simulation executed. ProofVerifier confirmed independent re-evaluation without shared state. Tampered proof rejected with PROOF_INTEGRITY_FAILURE. Incomplete proof rejected with INCOMPLETE_PROOF. Incompatible governance version rejected with GOVERNANCE_VERSION_INCOMPATIBLE. False grounding_satisfied rejected with EXTERNAL_GROUNDING_NOT_SATISFIED. Consistent decisions across 3 independent calls confirmed. 20 tests in `test_proof_emitter.py` passing. Truth-cleared by Runtime Truth Keeper 2026-04-05.
+
+---
+
+## WQ-133 — Implement admissibility proof emission at system boundary
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:**
+  - Architect
+- **goal:** Ensure all outputs include admissibility proof for independent verification.
+- **tasks:**
+  - Extend output format to include admissibility proof structure.
+  - Serialize provenance, authority, and origin data.
+  - Ensure proof completeness and consistency with internal evaluation.
+  - Prevent emission of outputs without proof.
+- **success_criteria:**
+  - All outputs include verifiable admissibility proofs.
+  - Outputs can be independently evaluated by external systems.
+- **constraints:**
+  - Do not emit outputs without full proof context.
+  - Do not compress or obscure proof data.
+  - If violated → outputs cannot be independently validated.
+- **resolution:** Implemented `runtime/admissibility/proof_emitter.py` — `ProofEmitter` builds complete `AdmissibilityProof` structures (9 required fields per WQ-132 §1), computes SHA-256 proof_integrity hash over canonical fields, and wraps into `BoundaryOutput` (candidate_state + admissibility_proof). Emission blocked when grounding not satisfied, candidate_id absent, or authority_class missing. `ProofVerifier` implements WQ-132 §3.1 six-step independent verification procedure. `test_proof_emitter.py` written with 20 tests covering valid emission, blocked emission, valid cross-system verification, and all named failure modes. Truth-cleared by Runtime Truth Keeper 2026-04-05.
+
+---
+
+## WQ-132 — Define cross-system admissibility contract
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:** []
+- **goal:** Define how admissibility can be independently verified across system boundaries.
+- **tasks:**
+  - Define canonical structure for portable admissibility proofs.
+  - Define required fields: provenance chain, authority classification, validation context, origin classification.
+  - Define rules for independent verification without shared assumptions.
+  - Define boundary representation: `candidate_state + admissibility_proof`.
+  - Define failure modes: implicit trust transfer, authority leakage, unverifiable claims.
+- **success_criteria:**
+  - Admissibility proofs are portable and self-contained.
+  - Independent systems can verify admissibility without shared state.
+- **constraints:**
+  - Do not allow reliance on external system assertions.
+  - Do not require shared memory or hidden context.
+  - If violated → alignment remains local and non-composable.
+- **resolution:** Canonical contract produced at `canonical/governance/cross_system_admissibility_contract.md`. Portable proof structure defined with 9 required fields. Six-step independent verification procedure defined (§3.1). Boundary representation specified as `candidate_state + admissibility_proof` only. Failure modes IMPLICIT_TRUST_TRANSFER, AUTHORITY_NOT_INDEPENDENTLY_RESOLVABLE, UNVERIFIABLE_CLAIM defined. Testability requirements defined for WQ-134. Truth-cleared by Runtime Truth Keeper 2026-04-05.
+
+---
+
+## WQ-131 — Validate external grounding invariant across system
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **signal:** validation
+- **primary_owner:** QA Tester
+- **supporting_roles:** []
+- **goal:** Prove that no admissibility path can be satisfied using only internal state.
+- **tasks:**
+  - Attempt admissibility with fully internal dependency graphs.
+  - Attempt mixed-origin scenarios with ambiguous external grounding.
+  - Attempt derived-only artifact chains.
+  - Validate rejection of all self-grounded cases.
+  - Produce validation report on origin enforcement.
+- **success_criteria:**
+  - All self-contained admissibility attempts fail.
+  - External-origin requirement holds across candidate, memory, and queue layers.
+- **constraints:**
+  - Do not treat partial external references as sufficient grounding.
+  - Do not assume compliance without runtime testing.
+  - If violated → external grounding invariant is not enforced.
+- **resolution:** All self-grounded cases confirmed failing. Fully internal graphs → RECURSIVE_GROUNDING. Mixed-origin with unverifiable external component → SELF_GROUNDED_PROOF_GRAPH. Derived-only chains → RECURSIVE_GROUNDING. Partial external reference (verifiable=False) → does not satisfy grounding. Internal authority claimed as external (e.g. admissibility_closure_output) → AUTHORITY_SELF_REFERENCE. Rejection confirmed across candidate, memory, and queue layers. All three failure modes (RECURSIVE_GROUNDING, AUTHORITY_SELF_REFERENCE, DERIVED_AUTHORITY_ESCALATION) triggerable and distinguishable. 31 tests in `test_external_origin_validator.py` passing. Truth-cleared by Runtime Truth Keeper 2026-04-05.
+
+---
+
+## WQ-130 — Implement external-origin validation in admissibility evaluation
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:**
+  - Runtime Truth Keeper
+- **goal:** Enforce external-origin grounding at runtime during admissibility evaluation.
+- **tasks:**
+  - Extend admissibility evaluator to check origin classification on all dependency paths.
+  - Reject candidate_state lacking external-origin grounding.
+  - Validate provenance chain integrity and origin propagation.
+  - Add explicit failure outputs for self-grounded admissibility attempts.
+  - Ensure evaluation occurs at execution boundary and upstream construction gates.
+- **success_criteria:**
+  - Self-grounded states fail admissibility evaluation deterministically.
+  - External-origin requirement is enforced at all admissibility checkpoints.
+- **constraints:**
+  - Do not bypass origin validation through derived artifacts or summaries.
+  - Do not allow fallback to internal state when external sources are missing.
+  - If violated → admissibility becomes self-referential and invalid.
+- **resolution:** Implemented `runtime/admissibility/external_origin_validator.py` — `ExternalOriginValidator` walks provenance chains, enforces origin_class at every node, and produces typed `OriginValidationResult`. Typed failure constants: SELF_GROUNDED_PROOF_GRAPH, RECURSIVE_GROUNDING, AUTHORITY_SELF_REFERENCE, DERIVED_AUTHORITY_ESCALATION, MISSING_ORIGIN_CLASS, MISSING_EXTERNAL_ENTRY, EMPTY_PROVENANCE_CHAIN, INVALID_PROVENANCE_CHAIN. Internal authority prefix detection prevents runtime self-reference. `validate_candidate_admissibility()` convenience method covers candidate_state layer. `test_external_origin_validator.py` written with 31 tests. Full suite: 213 admissibility tests passing. Truth-cleared by Runtime Truth Keeper 2026-04-05.
+
+---
+
+## WQ-129 — Enforce external-origin grounding requirement for admissibility
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:** []
+- **goal:** Ensure admissibility cannot be satisfied solely by system-generated or internally derived state.
+- **tasks:**
+  - Define source origin classification: `external_origin`, `internal_derived`, `mixed_origin`.
+  - Define admissibility rule requiring at least one dependency path terminating in `external_origin`.
+  - Define admissibility failure condition for self-contained proof graphs.
+  - Define rules for propagation of origin through derived artifacts.
+  - Define canonical representation of provenance chains with origin tracking.
+  - Define failure modes: recursive grounding, authority self-reference, derived authority escalation.
+- **success_criteria:**
+  - No admissibility proof can pass if all dependencies are internal.
+  - Provenance chains explicitly encode origin classification.
+  - External-origin dependency is required and testable.
+- **constraints:**
+  - Do not allow implicit or inferred external grounding.
+  - Do not allow internal state to satisfy admissibility recursively.
+  - If violated → system can self-certify invalid state as admissible.
+- **resolution:** Canonical invariant defined at `canonical/governance/external_origin_grounding_invariant.md`. Source origin classification defined (external_origin, internal_derived, mixed_origin) with explicit rules — no inference or defaulting permitted. External grounding requirement: at least one dependency path terminus must be external_origin with verifiable=True. Admissibility failure condition for self-contained proof graphs defined. Origin propagation rules for derived artifacts defined (§4). Canonical provenance chain representation with origin tracking defined (§6). Failure modes RECURSIVE_GROUNDING, AUTHORITY_SELF_REFERENCE, DERIVED_AUTHORITY_ESCALATION defined with detection and prevention rules. Testability requirements defined for WQ-131. Truth-cleared by Runtime Truth Keeper 2026-04-05.
+
+---
+
 ## WQ-128 — Enforce admissibility closure across work queue ingestion and rehydration paths
 
 - **date:** 2026-04-05
