@@ -1,6 +1,6 @@
 ---
 authority: derived
-source: raw/pdf--InnerLight_OS_Final_Full_With_Boundary_v2.md
+source: raw/pdf--InnerLight_OS_Final_Full_With_Boundary_v2.md, raw/InnerLight_OS_Whitepaper_v4.md
 last_updated: 2026-04-05
 ---
 
@@ -170,6 +170,55 @@ The execution boundary and admissibility model are the operational core of Inner
 
 ## Observability and Testing
 
-- System must reject 100% of inadmissible states
+- System must reject 100% of inadmissible states across all four state classes and all six queue ingestion paths
+- 336 tests pass as of 2026-04-05
 - Each turn produces an immutable trace including state, checks, result, and timestamps
 - The system must remain fully auditable
+
+## Governance Extension [Added 2026-04-05]
+
+As of 2026-04-05, the admissibility invariant has been extended upstream to cover all influence-bearing state in the system.
+
+**Extended Invariant:** No state that can influence execution may do so unless it is admissible or explicitly marked non-authoritative.
+
+This extension does not modify the execution boundary. It adds a prior enforcement layer: everything that feeds into the boundary — memory events, knowledge layer entries, work queue items, derived artifacts, and candidate formation inputs — is now governed by the same admissibility principle.
+
+Five state classes are classified as influence-bearing, each governed by dedicated contracts:
+
+- `admissibility_invariant_extended.md` — Foundational invariant, 5 state classes, 7 failure modes
+- `candidate_formation_admissibility.md` — Formation inputs: provenance, freshness, authority classification
+- `persistence_layer_governance.md` — Memory tiers, knowledge layer, derived artifact authority
+- `queue_admissibility_contract.md` — 5 admission checks gate work queue open state
+- `source_resolution_contract.md` — Claims traceable to canonical artifacts; no derived substitution
+
+Work queue closure as of 2026-04-05: WQ-084 through WQ-128 all closed; 0 open tickets.
+
+## Pre-Existence Admissibility [Added 2026-04-05]
+
+A more fundamental guarantee beyond the governance extension: inadmissible state cannot be represented anywhere in the system. Construction failure is the complete outcome, not a trigger for downstream classification or repair.
+
+Enforcement at construction time across all four state classes: candidate_state, memory_event, work_queue_item, and derived_artifact. Each class carries a typed construction gate that returns a typed ConstructionResult with `ok=False`, a failure_type drawn from 17 typed failure constants, missing field information, and a detail string. No partial object is produced.
+
+> *Inadmissible state is unrepresentable. Construction failure is the complete outcome.*
+
+See [Admissibility](admissibility.md) for full detail on construction gates and the queue ingestion gate.
+
+## Global State Classification Schema [Added 2026-04-05]
+
+A unified existence contract requires five fields on every constructable object: object_id, created_at, admissibility_class, source_provenance, and authority_binding. Admissibility classes are enumerated (constructable-authoritative, constructable-non-authoritative, draft, speculative) and membership is checked at construction time. An unknown class is a construction failure.
+
+Enforcement in three layers: construction gate (primary, fires at instantiation), storage gate (secondary, blocks persistence of bypassed objects), influence gate (tertiary, prevents unauthorized influence by class).
+
+## Non-Authoritative Elimination [Added 2026-04-05]
+
+The system no longer permits non-authoritative influence-bearing state. The rule is binary: if state is influence-bearing, it is constructable-authoritative, or it does not exist. Exploratory reasoning artifacts are structurally separated from system state and are invisible to formation and execution paths.
+
+## System Boundary [Updated 2026-04-05]
+
+The prior system boundary guarantee (Section 12) remains unchanged externally. What has changed is the depth of the internal guarantee. In the prior version, enforcement was concentrated at the execution boundary; inadmissible state could exist upstream in intermediate stores. The pre-existence extension eliminates this. Inadmissible state cannot be constructed at any layer, cannot be held in a non-authoritative classification, and cannot enter the queue through any backdoor path.
+
+Downstream consumers of admitted state can trust not only that outputs cleared the execution boundary, but that the entire upstream chain that produced them was subject to the same admissibility constraint.
+
+## Conflict [2026-04-05]
+
+**Source conflict:** This page was originally sourced from `raw/pdf--InnerLight_OS_Final_Full_With_Boundary_v2.md`. A new source `raw/InnerLight_OS_Whitepaper_v4.md` has been ingested. The v4 source is additive — it extends the v2 with Sections 12–15 (governance extension, pre-existence admissibility, global state classification schema, non-authoritative elimination, queue ingestion gate, updated system boundary, and updated observability stats). No v2 content is contradicted by v4; v4 supersedes v2 in operational status and test counts. This page now reflects both sources. Human review recommended to confirm the v4 source is the canonical version going forward.
