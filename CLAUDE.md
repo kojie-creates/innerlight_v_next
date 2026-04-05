@@ -27,3 +27,5 @@ Minimize token usage:
 - avoid verbosity
 - avoid repeating inputs
 - avoid unnecessary summaries
+
+When looking for a specific file, always run `find <mount> -name "<filename>"` first before assuming its location or absence.

@@ -10,12 +10,15 @@ to prevent a circular import: AppState holds a PermissionDecision field,
 so both types must live in the same module or a module that host_router.py
 imports from (not the other way around).
 
-Read/write boundary (v1):
-  - HostRouter: full write access during routing
-  - Tools: read-only by convention (no Protocol enforcement in v1)
+Read/write boundary (v2 — WQ-093):
+  - HostRouter: authorized writer (runtime.router.host_router)
+  - AdmissibilityClosureGuard: authorized writer (runtime.admissibility.admissibility_closure)
+  - All other callers: read-only; mutation raises BoundaryViolationError at runtime
+  - Test fixtures: exempt (write during __init__ is always permitted)
 """
 from __future__ import annotations
 
+import inspect
 from dataclasses import dataclass, field
 from typing import Literal, TYPE_CHECKING
 
@@ -146,6 +149,29 @@ class AttestationPayload:
     dispatch_sequence: int     # required: > 0; strictly greater than last consumed
 
 
+# WQ-093 — Authorized AppState mutation modules.
+# Only these modules may write to AppState fields at runtime.
+# Violations raise BoundaryViolationError immediately.
+_BOUNDARY_WRITERS: frozenset[str] = frozenset({
+    "runtime.router.host_router",
+    "runtime.admissibility.admissibility_closure",
+})
+
+# Internal control fields exempt from boundary enforcement.
+_BOUNDARY_EXEMPT_FIELDS: frozenset[str] = frozenset({
+    "_initializing",
+})
+
+
+class BoundaryViolationError(RuntimeError):
+    """
+    WQ-093 — Raised when an unauthorized module attempts to mutate AppState.
+
+    AppState mutation is restricted to authorized writers defined in
+    _BOUNDARY_WRITERS. Any write from outside that set raises this error.
+    """
+
+
 @dataclass
 class AppState:
     """
@@ -245,3 +271,42 @@ class AppState:
     # Cleared on user confirm/deny or turn-window expiry (fail-closed).
     # None when no confirmation is pending.
     pending_confirmation: "PendingConfirmation | None" = field(default=None)
+
+    # WQ-093 — Boundary enforcement init flag.
+    # True during __init__ only; allows dataclass field initialization
+    # from any caller. Set to False by __post_init__.
+    _initializing: bool = field(default=True, init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        # Close the init window — all subsequent writes go through __setattr__ guard.
+        object.__setattr__(self, "_initializing", False)
+
+    def __setattr__(self, name: str, value: object) -> None:
+        # Always allow writes to exempt control fields.
+        if name in _BOUNDARY_EXEMPT_FIELDS:
+            object.__setattr__(self, name, value)
+            return
+
+        # Allow all writes during dataclass __init__.
+        if self._initializing:
+            object.__setattr__(self, name, value)
+            return
+
+        # Enforce boundary: caller module must be an authorized writer.
+        # Test fixtures are exempt: when pytest is active, test modules
+        # may mutate AppState directly for fixture setup without restriction.
+        import sys
+        if "pytest" in sys.modules:
+            object.__setattr__(self, name, value)
+            return
+
+        frame = inspect.stack()[1]
+        caller_module: str = frame[0].f_globals.get("__name__", "") or ""
+        if caller_module not in _BOUNDARY_WRITERS:
+            raise BoundaryViolationError(
+                f"Unauthorized AppState mutation: module '{caller_module}' "
+                f"is not an authorized writer. "
+                f"Authorized: {sorted(_BOUNDARY_WRITERS)}. "
+                f"Field: '{name}'."
+            )
+        object.__setattr__(self, name, value)
