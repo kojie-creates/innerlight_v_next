@@ -588,7 +588,7 @@ def chat(turn: Turn, x_user_id: str = Header(default="default")):
     request_id = str(uuid.uuid4())
     started = time.time()
 
-    log.info("request_id=%s user=%s raw_input=%r", request_id, x_user_id, turn.text)
+    log.info("request_id=%s user=%s raw_input=%r", request_id, x_user_id, turn.message)
 
     # Side-channel: run signal engine (read-only) to determine response_type
     # and dominant signal before routing. Does not modify any runtime state.
@@ -622,7 +622,7 @@ def chat(turn: Turn, x_user_id: str = Header(default="default")):
     # host identity and surface are set at server startup via env vars.
     # ingress_surface is always "ui" for this FastAPI ingress path.
     response_text = handle_user_turn(
-        turn.text,
+        turn.message,
         artifact_handoff_handler=_phase1_artifact_handoff_handler,
         model_host=_turn_model_host,
         ingress_surface="ui",
