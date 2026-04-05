@@ -10,3 +10,5 @@ runtime/data/profile_candidates/
 runtime_state/
 artifacts/delivered/
 staged/
+
+node_modules/
