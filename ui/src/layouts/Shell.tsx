@@ -1,8 +1,8 @@
 import { NavLink, Outlet } from "react-router-dom";
-import { Home, MessageSquare, Users, Clock } from "lucide-react";
+import { MessageSquare, Users, Clock, HomeIcon } from "lucide-react";
 
 const nav = [
-  { to: "/", label: "Home", icon: Home, end: true },
+  { to: "/", label: "Home", icon: HomeIcon, end: true },
   { to: "/chat", label: "Chat", icon: MessageSquare, end: false },
   { to: "/agents", label: "Agents", icon: Users, end: false },
   { to: "/sessions", label: "Sessions", icon: Clock, end: false },
