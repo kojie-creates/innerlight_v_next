@@ -105,33 +105,52 @@ A derived wiki page is never authoritative for decisions — even if it accurate
 
 ## Ingest Workflow
 
-When you are asked to process a new file in `raw/`:
+Default mode: **interactive**. Process one source at a time. Discuss before writing.
+
+When asked to ingest a file from `raw/`:
 
 1. Read `AGENTS.md` (this file) — confirm current conventions
 2. Read `wiki/index.md` — understand what already exists
-3. Read `raw/<new-file>` — extract key information
-4. Write new or update existing pages in `wiki/` with required frontmatter
-5. Update `wiki/index.md` — add entries for new pages
-6. Append to `wiki/log.md`:
+3. Read `raw/<new-file>` in full
+4. **Surface key takeaways in chat first** — what this source adds, what it changes, what it contradicts, what to emphasize. Wait for human feedback before writing.
+5. After approval (or if human says "go ahead") — write new or update existing pages in `wiki/` with required frontmatter. A single source may touch 10–15 pages.
+6. Update `wiki/index.md` — add entries for new pages
+7. Append to `wiki/log.md`:
    ```
    ## [YYYY-MM-DD] ingest | <filename>
    ```
-7. If the new source contradicts an existing wiki page → **flag in chat, do not silently overwrite**
+8. If the new source contradicts an existing wiki page → **flag explicitly, state both positions, do not resolve without human input**
+
+**Batch mode** (when explicitly requested): process multiple sources without pausing, then surface a consolidated summary of what changed.
 
 ---
 
 ## Query Workflow
 
-When asked a question:
+When asked a question against the wiki:
 
-1. Read `wiki/index.md` → identify relevant pages
-2. Read relevant `wiki/` pages
-3. Read `raw/<source>` if deeper access is needed
-4. Synthesize answer with citations pointing to originating files
-5. Present answer in chat
-6. Ask: "File this as a query writeback?" → wait for human decision
+1. Run `python3 query.py "<question>"` from the `project-wiki/` directory — this surfaces the most relevant pages with scored snippets and source citations
+2. Read the full text of the top-scored pages (not just the snippets)
+3. Read `raw/<source>` directly if the question requires source-level detail
+4. Synthesize an answer with inline citations — format: `([page name](wiki/<path>))` or `([source](raw/<file>))`
+5. Present the answer in the most useful format:
+   - Explanation → prose with citations
+   - Comparison → markdown table
+   - Structured breakdown → headed sections
+   - Visual → offer to generate a chart or diagram as a file
+6. After answering, ask: **"Worth filing this as a query writeback?"** — wait for human decision before writing anything
 
-Citations must point to `raw/` or `wiki/` files. Never cite a derived page as authority for a factual claim.
+**Citation rule:** Citations must point to `raw/` or `wiki/` source pages. If citing a derived page, note it as `[authority: derived]`. Never cite a derived page as a factual authority.
+
+**Query tool flags:**
+- `--top N` — return top N results (default 8)
+- `--raw` — also search raw/ source files
+- `--list` — list all wiki pages
+
+**Append to log after every query (whether or not filed):**
+```
+## [YYYY-MM-DD] query | <topic slug>
+```
 
 ---
 
