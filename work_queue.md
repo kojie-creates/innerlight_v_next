@@ -1,3 +1,153 @@
+## WQ-143 — Cross-Ticket Coherence Validation
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **signal:** validation
+- **primary_owner:** Architect
+- **supporting_roles:** []
+- **goal:** Validate that WQ-138–142 outputs compose into a consistent system without boundary contradictions across contract authority, commit authority, input immutability, verifier independence, and terminology.
+- **tasks:**
+  - Validate composition across all five dimensions from WQ-138–142.
+  - Confirm contract authority ≠ verifier authority.
+  - Confirm commit authority ≠ execution/validation layer.
+  - Confirm input model aligns with verification assumptions.
+  - Confirm terminology is consistent across all five artifacts.
+- **success_criteria:**
+  - All five artifacts compose into a coherent system.
+  - No boundary overlap or contradiction.
+- **constraints:**
+  - No implicit coupling between layers.
+  - No shared hidden state across boundaries.
+  - WQ-138–142 canonical artifacts must exist before this ticket runs.
+- **resolution:** Cross-boundary composition check completed across all five dimensions. Check 1 (contract authority ≠ verifier authority): COHERENT — contract resolution authority (producing system, WQ-138) and verifier authority (independently governed, WQ-141) are structurally separated; shared interface (published governance contracts) does not collapse the boundary. Check 2 (commit authority ≠ execution/validation layer): COHERENT — gate monopoly (WQ-139 §3.1) structurally separates commit authority from execution dispatch target and internal validation roles. Check 3 (input model aligns with verification assumptions): COHERENT — WQ-140 content_snapshot model is runtime-independent, satisfying WQ-132 §3 and WQ-141 §3.1 state-independence requirements. Check 4 (no authority overlap across layers): COHERENT — five distinct authority owners with no shared decision surface identified. Check 5 (terminology consistency): COHERENT — all five artifacts comply with WQ-142 enforcement rules; no prohibited proof claims, no unscoped completeness claims, schema field names correctly exempted. No contradictions found. Produced by Architect 2026-04-05.
+
+---
+
+## WQ-142 — Terminology Consistency Enforcement
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **signal:** validation
+- **primary_owner:** Architect
+- **supporting_roles:** []
+- **goal:** Audit terminology across documentation, runtime outputs, and artifacts. Enforce "replayable admissibility" unless formal proof exists. Flag any use of "proof" without a formal proof system.
+- **tasks:**
+  - Audit all canonical governance docs, schemas, runtime outputs, white paper, and artifacts.
+  - Enforce "replayable admissibility" as canonical term in documentation.
+  - Detect and flag prohibited "proof" usage.
+  - Produce terminology_finding records for all violations.
+- **success_criteria:**
+  - No prohibited "proof" usage in non-schema documentation.
+  - All "complete" claims scoped to specific governance dimensions.
+  - Canonical artifacts from WQ-138–143 pass terminology audit.
+- **constraints:**
+  - Do not introduce a formal proof system — scope is terminology correction only.
+- **resolution:** Canonical definition produced at `canonical/governance/terminology_consistency_enforcement.md`. Enforcement rules defined for six term classes. Audit scope declared across all surfaces. Known violations from WQ-135 identified. Four failure modes defined with detection and correction rules. Canonical term "replayable admissibility" declared. Schema field names (admissibility_proof, proof_hash) exempted from rename. Produced by Architect 2026-04-05.
+
+---
+
+## WQ-141 — Authority Root Independence Validation
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **signal:** validation
+- **primary_owner:** Architect
+- **supporting_roles:** []
+- **goal:** Define and validate authority root separation — verifier must operate under a distinct authority root from the committing system, with independence explicitly verified.
+- **tasks:**
+  - Define authority root model for commit path and external verifier.
+  - Define independence rule.
+  - Define validation artifact (verifier_independence_declaration).
+  - Define failure modes.
+- **success_criteria:**
+  - Verifier authority root is distinct from InnerLight canonical governance layer.
+  - Verification result does not depend on InnerLight commit authority.
+  - verifier_independence_declaration structure defined.
+- **constraints:**
+  - No reuse of internal validation roles as external verifier.
+  - No shared governance authority.
+- **resolution:** Canonical definition produced at `canonical/governance/authority_root_independence.md`. Authority root model defined for commit path (InnerLight canonical governance layer) and external verifier (must be independently governed). Independence rule defined with explicit violation table. `verifier_independence_declaration` schema defined with five required boolean fields. Four failure modes defined: SHARED_AUTHORITY_ROOT, INTERNAL_ROLE_REUSE, VERIFICATION_DEPENDS_ON_INTERNAL_STATE, VERIFICATION_NOT_INDEPENDENTLY_GOVERNED. Produced by Architect 2026-04-05.
+
+---
+
+## WQ-140 — Immutable External Input Validation
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **signal:** validation
+- **primary_owner:** Architect
+- **supporting_roles:** []
+- **goal:** Define the external input capture rule and reconstruction validation procedure — ensuring all external-origin inputs are captured with content-hash or snapshot and are reconstructable identically.
+- **tasks:**
+  - Define captured_input schema with content_hash and content_snapshot.
+  - Define reconstruction validation procedure.
+  - Define drift detection mechanism.
+  - Define failure modes.
+- **success_criteria:**
+  - All external-origin inputs carry content_hash and content_snapshot at capture.
+  - Input reconstruction produces identical results across time.
+  - Drift is detectable without runtime dependency.
+- **constraints:**
+  - No pointer-only references to external data in admissibility proofs.
+  - No runtime dependency required for input reconstruction.
+- **resolution:** Canonical definition produced at `canonical/governance/immutable_external_input_validation.md`. `captured_input` schema defined with 8 required fields including content_hash and content_snapshot. Reconstruction validation procedure defined (5 steps per input). Drift detection procedure defined (3 steps). Provenance chain node mapping for captured inputs defined (WQ-129 §6 integration). Four failure modes defined: INPUT_DRIFT_DETECTED, INPUT_NOT_RECONSTRUCTABLE, INPUT_CONTENT_MISMATCH, INPUT_NOT_EXTERNAL_ORIGIN. Produced by Architect 2026-04-05.
+
+---
+
+## WQ-139 — Commit Path Bypass Detection
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **signal:** validation
+- **primary_owner:** Architect
+- **supporting_roles:** []
+- **goal:** Enumerate all commit entry points and define enforcement rules ensuring every commit path routes through Commit Authority — no bypass permitted.
+- **tasks:**
+  - Enumerate all commit entry points.
+  - Define gate monopoly and mutation encapsulation rules.
+  - Define bypass detection mechanism with named failure modes.
+  - Define instrumentation requirements.
+- **success_criteria:**
+  - Zero commit paths bypass Commit Authority boundary.
+  - All commits traceable to valid AttestationPayload.
+  - All bypass attempts produce named events.
+- **constraints:**
+  - No implicit commits inside execution or validation.
+  - No silent commit finalization.
+- **resolution:** Canonical definition produced at `canonical/governance/commit_path_bypass_detection.md`. Commit Authority boundary defined operationally (admissibility_gate + admissibility_closure + AttestationPayload). All known commit entry points enumerated in audit table. Gate monopoly and full mutation encapsulation rules declared. Bypass detection table with 6 signals and named failure modes. Instrumentation requirements (3 named events). Four failure modes defined: COMMIT_OUTSIDE_AUTHORITY, UNREGISTERED_COMMIT_PATH, STALE_DISPATCH_TOKEN, REPLAY_DETECTED. Produced by Architect 2026-04-05.
+
+---
+
+## WQ-138 — Contract Resolution Integrity
+
+- **date:** 2026-04-05
+- **status:** closed
+- **closed_date:** 2026-04-05
+- **signal:** validation
+- **primary_owner:** Architect
+- **supporting_roles:** []
+- **goal:** Define the contract resolution mechanism ensuring any referenced admissibility contract resolves to identical content across time and environments via content-addressing.
+- **tasks:**
+  - Define contract_reference schema with content_hash.
+  - Define resolution rule (contract_id → immutable content).
+  - Define external verifier recomputation procedure.
+  - Define failure modes.
+- **success_criteria:**
+  - Same contract_id always resolves to identical content.
+  - Resolution is independent of runtime system.
+  - No name-based or pointer-based resolution without contract_hash.
+- **constraints:**
+  - No mutable contract registry behavior.
+  - No pointer-only references without content validation.
+- **resolution:** Canonical definition produced at `canonical/governance/contract_resolution_integrity.md`. Content-addressed reference mechanism defined (SHA-256 or stronger). `contract_reference` schema defined with 5 required fields. Resolution rule declared (contract_id → immutable content; mutable registries prohibited). External verifier 5-step procedure defined. Integration with WQ-132 governance_version field defined. Four failure modes defined: CONTRACT_CONTENT_MISMATCH, CONTRACT_NOT_RESOLVABLE, CONTRACT_REFERENCE_INCOMPLETE, CONTRACT_ID_COLLISION. Produced by Architect 2026-04-05.
+
+---
+
 ## WQ-137 — Validate full governance closure including external and composability invariants
 
 - **date:** 2026-04-05
