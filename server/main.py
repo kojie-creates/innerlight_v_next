@@ -56,6 +56,17 @@ MODEL_HOST: str = (
     os.environ.get("INNERLIGHT_HOST", "claude").strip().lower() or "claude"
 )
 
+# Dynamic provider routing by response type (WQ-dynamic-routing).
+# INNERLIGHT_RESOLUTION_MODEL   — provider for resolution turns (response_type == "resolve")
+# INNERLIGHT_CLARIFICATION_MODEL — provider for all other general_conversation turns
+# Both fall back to MODEL_HOST (INNERLIGHT_HOST) when not set.
+_RESOLUTION_MODEL: str = (
+    os.environ.get("INNERLIGHT_RESOLUTION_MODEL", "").strip().lower() or ""
+)
+_CLARIFICATION_MODEL: str = (
+    os.environ.get("INNERLIGHT_CLARIFICATION_MODEL", "").strip().lower() or ""
+)
+
 # ── Model handler wiring ────────────────────────────────────────────────────
 # INNERLIGHT_HOST selects which provider is bound at startup.
 # Values: "claude" (default) | "gpt"
@@ -572,13 +583,24 @@ def chat(turn: Turn, x_user_id: str = Header(default="default")):
     # per-tenant history without receiving it through the payload dict.
     _tls.current_user_id = x_user_id
 
+    # Dynamic provider routing — select model_host per turn based on response_type.
+    # Resolution turns use INNERLIGHT_RESOLUTION_MODEL when set.
+    # All other turns use INNERLIGHT_CLARIFICATION_MODEL when set.
+    # Falls back to MODEL_HOST (INNERLIGHT_HOST) when the targeted env var is not set.
+    if is_resolve and _RESOLUTION_MODEL:
+        _turn_model_host = _RESOLUTION_MODEL
+    elif not is_resolve and _CLARIFICATION_MODEL:
+        _turn_model_host = _CLARIFICATION_MODEL
+    else:
+        _turn_model_host = MODEL_HOST
+
     # Route through InnerLight runtime.
     # host identity and surface are set at server startup via env vars.
     # ingress_surface is always "ui" for this FastAPI ingress path.
     response_text = handle_user_turn(
         turn.text,
         artifact_handoff_handler=_phase1_artifact_handoff_handler,
-        model_host=MODEL_HOST,
+        model_host=_turn_model_host,
         ingress_surface="ui",
     )
 
