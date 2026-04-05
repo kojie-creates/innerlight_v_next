@@ -25,20 +25,21 @@ project-wiki/
 
 ## Mutability Rules
 
-| Folder / File   | LLM may…                        | LLM may NOT…                   |
-|-----------------|----------------------------------|--------------------------------|
-| `raw/`          | read                             | create, modify, delete         |
-| `canonical/`    | read                             | create, modify, delete         |
-| `AGENTS.md`     | read, propose changes in chat    | modify silently                |
-| `wiki/index.md` | read, update on every ingest     | delete entries without reason  |
-| `wiki/log.md`   | append new entries only          | edit or delete prior entries   |
-| `wiki/**/*.md`  | create, update, cross-link       | promote to canonical authority |
+| Folder / File   | LLM may…                      | LLM may NOT…                   |
+| --------------- | ----------------------------- | ------------------------------ |
+| `raw/`          | read                          | create, modify, delete         |
+| `canonical/`    | read                          | create, modify, delete         |
+| `AGENTS.md`     | read, propose changes in chat | modify silently                |
+| `wiki/index.md` | read, update on every ingest  | delete entries without reason  |
+| `wiki/log.md`   | append new entries only       | edit or delete prior entries   |
+| `wiki/**/*.md`  | create, update, cross-link    | promote to canonical authority |
 
 ---
 
 ## Required Frontmatter by Page Type
 
 ### Derived wiki page (`wiki/entities/`, `wiki/concepts/`, `wiki/queries/`)
+
 ```yaml
 ---
 authority: derived
@@ -48,6 +49,7 @@ last_updated: YYYY-MM-DD
 ```
 
 ### Canonical mirror (`canonical/`)
+
 ```yaml
 ---
 authority: canonical-mirror
@@ -57,6 +59,7 @@ mirror: exact
 ```
 
 ### Decision record (`wiki/decisions/`)
+
 ```yaml
 ---
 authority: derived
@@ -68,6 +71,7 @@ status: open | closed
 ```
 
 ### Handoff page (`wiki/handoffs/`)
+
 ```yaml
 ---
 authority: derived
@@ -79,6 +83,7 @@ to: <role>
 ```
 
 ### Query writeback (`wiki/queries/`)
+
 ```yaml
 ---
 authority: derived
@@ -123,6 +128,11 @@ When asked to ingest a file from `raw/`:
 
 **Batch mode** (when explicitly requested): process multiple sources without pausing, then surface a consolidated summary of what changed.
 
+For any factual claim about system rules, schemas, or constraints:
+
+- the page must cite raw/ or canonical/ directly
+- wiki-to-wiki references may support navigation, but not replace source citation
+
 ---
 
 ## Query Workflow
@@ -143,11 +153,13 @@ When asked a question against the wiki:
 **Citation rule:** Citations must point to `raw/` or `wiki/` source pages. If citing a derived page, note it as `[authority: derived]`. Never cite a derived page as a factual authority.
 
 **Query tool flags:**
+
 - `--top N` — return top N results (default 8)
 - `--raw` — also search raw/ source files
 - `--list` — list all wiki pages
 
 **Append to log after every query (whether or not filed):**
+
 ```
 ## [YYYY-MM-DD] query | <topic slug>
 ```
@@ -215,8 +227,8 @@ Parseable with: `grep "^## \[" wiki/log.md`
 
 ## Failure Modes to Avoid
 
-| Mode | Description |
-|------|-------------|
-| Summary shadowing | Using a derived page as authority instead of the canonical file it summarizes |
-| Synonym drift | Introducing terms in `wiki/` that diverge from `canonical/` naming |
+| Mode                    | Description                                                                     |
+| ----------------------- | ------------------------------------------------------------------------------- |
+| Summary shadowing       | Using a derived page as authority instead of the canonical file it summarizes   |
+| Synonym drift           | Introducing terms in `wiki/` that diverge from `canonical/` naming              |
 | Contradiction overwrite | Silently updating a derived page with content that contradicts a canonical file |
