@@ -284,3 +284,350 @@
   - No architecture changes
   - No manifest inference — rebuild from declared manifest only
   - Do not mark complete from reported diff counts alone; verify against source before closure
+
+## WQ-092 — Define canonical verification contract for deterministic admissibility
+
+- **date:** 2026-04-04  
+- **status:** open  
+- **priority:** P1  
+- **signal:** structural_design  
+- **primary_owner:** Runtime Truth Keeper  
+- **supporting_roles:**
+  - Engineering
+  - QA Tester
+- **source:** architecture review — verification defined but not operationalized; non-determinism risk  
+- **goal:**
+  - Define a canonical verification contract that produces deterministic admissibility outcomes across implementations.
+- **tasks:**
+  - Define verification input schema (candidate_state, canonical_state_snapshot, authority_context, artifact_set, timestamp_t)
+  - Define verification output schema (admissible, failure_reasons, evaluated_checks)
+  - Define evaluation ordering
+  - Define failure semantics
+  - Define criteria_satisfaction schema
+- **files_to_review:**
+  - verification engine implementation
+  - Appendix B mapping
+- **success_criteria:**
+  - Identical inputs produce identical admissibility outcomes
+  - All verification components are represented and enforced
+  - Failure reasons are explicit and enumerable
+- **constraints:**
+  - No implicit evaluation logic
+  - No implementation-specific behavior
+  - Verification must be pure (no side effects)
+  - If violated → admissibility becomes non-deterministic
+
+## WQ-093 — Enforce boundary topology: no execution path outside admissibility boundary
+
+- **date:** 2026-04-04  
+- **status:** open  
+- **priority:** P1  
+- **signal:** structural_design  
+- **primary_owner:** Engineering  
+- **supporting_roles:**
+  - Runtime Truth Keeper
+  - QA Tester
+- **source:** architecture review — boundary asserted but not provable  
+- **goal:**
+  - Guarantee no execution path exists outside the admissibility boundary.
+- **tasks:**
+  - Enumerate all mutation entry points
+  - Define single allowed mutation interface
+  - Reject mutation outside boundary interface
+  - Build bypass test harness (debug hooks, direct writes, adapter shortcuts)
+  - Produce boundary enforcement report
+- **files_to_review:**
+  - runtime/entry/
+  - runtime/router/
+- **success_criteria:**
+  - All mutations go through boundary interface
+  - Bypass attempts fail
+  - No alternate mutation path exists
+- **constraints:**
+  - No trusted internal paths
+  - Enforcement must be runtime-level, not convention-level
+  - If violated → invariant can be bypassed silently
+
+## WQ-094 — Separate canonical memory and audit trace
+
+- **date:** 2026-04-04  
+- **status:** open  
+- **priority:** P1  
+- **signal:** structural_design  
+- **primary_owner:** Runtime Truth Keeper  
+- **supporting_roles:**
+  - Engineering
+- **source:** architecture review — non-participation conflicts with observability  
+- **goal:**
+  - Separate operational memory from audit trace.
+- **tasks:**
+  - Define canonical_memory and audit_trace stores
+  - Exclude rejected states from canonical_memory
+  - Include rejected states in audit_trace with non-influence flag
+  - Define access rules for audit_trace (read-only, non-influential)
+- **files_to_review:**
+  - runtime/memory/
+- **success_criteria:**
+  - Rejected states do not influence system behavior
+  - Full trace is available for debugging
+  - No cross-contamination between stores
+- **constraints:**
+  - No shared structures between trace and memory
+  - No implicit learning from rejected states
+  - If violated → leak or loss of observability
+
+## WQ-095 — Bind authority to identity and execution context
+
+- **date:** 2026-04-04  
+- **status:** open  
+- **priority:** P1  
+- **signal:** structural_design  
+- **primary_owner:** Runtime Truth Keeper  
+- **supporting_roles:**
+  - Engineering
+- **source:** architecture review — authority model not enforceable  
+- **goal:**
+  - Bind authority to identity and execution context.
+- **tasks:**
+  - Define authority_context schema (actor_id, role, capability_set, timestamp_t)
+  - Require authority_context on all candidate proposals
+  - Define authority validation rules at verification step
+  - Define revocation behavior (authority invalidated mid-flight)
+  - Define impersonation prevention mechanism
+- **files_to_review:**
+  - runtime/router/
+- **success_criteria:**
+  - All candidates include verifiable authority_context
+  - Authority enforced at verification time only
+  - Invalid authority results in rejection
+- **constraints:**
+  - No ambient authority
+  - No role-only shortcuts
+  - If violated → authority drift
+
+## WQ-096 — Define deterministic time model for admissibility
+
+- **date:** 2026-04-04  
+- **status:** open  
+- **priority:** P1  
+- **signal:** structural_design  
+- **primary_owner:** Engineering  
+- **supporting_roles:**
+  - Runtime Truth Keeper
+- **source:** architecture review — time consistency undefined  
+- **goal:**
+  - Ensure deterministic evaluation at time t.
+- **tasks:**
+  - Define canonical_state_snapshot mechanism (immutable snapshot at evaluation)
+  - Define timestamp_t source and consistency rules
+  - Define evaluation isolation (no mid-evaluation mutation)
+  - Define ordering model for concurrent candidates
+- **files_to_review:**
+  - runtime/state/
+- **success_criteria:**
+  - All candidates evaluated against consistent snapshot
+  - No race-condition divergence
+- **constraints:**
+  - No reliance on system clock drift
+  - No partial state visibility
+  - If violated → non-deterministic outcomes
+
+## WQ-097 — Define admitted-output boundary contract
+
+- **date:** 2026-04-04  
+- **status:** open  
+- **priority:** P2  
+- **signal:** structural_design  
+- **primary_owner:** Architect  
+- **supporting_roles:**
+  - Documentation
+- **source:** architecture review — boundary not externally enforced  
+- **goal:**
+  - Prevent downstream misuse of admitted outputs.
+- **tasks:**
+  - Define output metadata schema
+  - Define guarantees provided by admitted outputs
+  - Define guarantees explicitly not provided
+  - Define downstream consumption rules
+- **files_to_review:**
+  - output schema
+- **success_criteria:**
+  - All outputs are explicitly labeled
+  - Misuse scenarios are detectable
+- **constraints:**
+  - No implicit guarantees beyond boundary
+  - If violated → downstream over-trust
+
+## WQ-098 — Complete state transition model with triggers and actors
+
+- **date:** 2026-04-04  
+- **status:** open  
+- **priority:** P1  
+- **signal:** structural_design  
+- **primary_owner:** Runtime Truth Keeper  
+- **supporting_roles:**
+  - Engineering
+- **source:** architecture review — transition model incomplete  
+- **goal:**
+  - Fully specify state transitions.
+- **tasks:**
+  - Define trigger conditions for each transition
+  - Define responsible actors
+  - Define required artifacts per transition
+  - Add validation rules per transition
+- **files_to_review:**
+  - state transition model
+- **success_criteria:**
+  - All transitions fully specified
+  - No invalid transitions possible
+- **constraints:**
+  - No implicit transitions
+  - No actor ambiguity
+  - If violated → invalid state flow
+
+## WQ-099 — Define verification engine as first-class runtime component
+
+- **date:** 2026-04-04  
+- **status:** open  
+- **priority:** P1  
+- **signal:** structural_design  
+- **primary_owner:** Runtime Truth Keeper  
+- **supporting_roles:**
+  - Engineering
+- **source:** architecture review — verification is a black box  
+- **goal:**
+  - Make verification explicit, composable, and enforceable.
+- **tasks:**
+  - Define verification_engine interface
+  - Define composability model for verification checks
+  - Define failure reporting schema (typed, structured)
+- **files_to_review:**
+  - verification engine
+- **success_criteria:**
+  - Verification is observable and contract-driven
+- **constraints:**
+  - No hidden logic
+  - If violated → implementation drift
+
+## WQ-100 — Establish mutation surface registry
+
+- **date:** 2026-04-04  
+- **status:** open  
+- **priority:** P1  
+- **signal:** structural_design  
+- **primary_owner:** Architect  
+- **supporting_roles:**
+  - Engineering
+- **source:** architecture review — mutation paths not enumerated  
+- **goal:**
+  - Ensure all mutation paths are known and controlled.
+- **tasks:**
+  - Define canonical mutation registry
+  - Assign stable identifiers to mutation paths
+  - Reject unregistered mutation paths at runtime
+- **files_to_review:**
+  - runtime mutation paths
+- **success_criteria:**
+  - No mutation occurs outside registry
+- **constraints:**
+  - No implicit paths
+  - If violated → bypass risk
+
+## WQ-101 — Enforce adapter propagation contract
+
+- **date:** 2026-04-04  
+- **status:** open  
+- **priority:** P1  
+- **signal:** structural_design  
+- **primary_owner:** Runtime Truth Keeper  
+- **supporting_roles:**
+  - Engineering
+  - QA Tester
+- **source:** runtime observation — host propagation failure  
+- **goal:**
+  - Require explicit host and authority on all adapter calls.
+- **tasks:**
+  - Define canonical adapter propagation contract
+  - Add adapter conformance tests
+  - Block invalid propagation at runtime
+- **files_to_review:**
+  - innerlight_mcp.py
+  - runtime/router/host_router.py
+- **success_criteria:**
+  - All adapter calls carry required context
+- **constraints:**
+  - No process-level fallback
+  - If violated → boundary break
+
+## WQ-102 — Build verification parity suite
+
+- **date:** 2026-04-04  
+- **status:** open  
+- **priority:** P1  
+- **signal:** validation  
+- **primary_owner:** QA Tester  
+- **supporting_roles:**
+  - Runtime Truth Keeper
+- **source:** architecture review — schema vs execution gap  
+- **goal:**
+  - Prove verification engine matches canonical contract.
+- **tasks:**
+  - Build canonical test corpus
+  - Define expected outcomes
+  - Compare engine output to expected results
+- **files_to_review:**
+  - verification engine
+- **success_criteria:**
+  - No divergence between expected and actual results
+- **constraints:**
+  - No partial pass threshold
+  - If violated → false correctness
+
+## WQ-103 — Implement runtime drift detection
+
+- **date:** 2026-04-04  
+- **status:** open  
+- **priority:** P1  
+- **signal:** validation  
+- **primary_owner:** Distribution Packager  
+- **supporting_roles:**
+  - Engineering
+- **source:** architecture review — maintenance drift risk  
+- **goal:**
+  - Prevent divergence between canonical source and runtime artifacts.
+- **tasks:**
+  - Define canonical artifact set
+  - Add automated diff checks
+  - Block release on unauthorized drift
+- **files_to_review:**
+  - distribution pipeline
+- **success_criteria:**
+  - Drift blocks release
+- **constraints:**
+  - No warning-only mode
+  - If violated → drift reintroduces risk
+
+## WQ-104 — Add runtime self-defense assertions
+
+- **date:** 2026-04-04  
+- **status:** open  
+- **priority:** P1  
+- **signal:** validation  
+- **primary_owner:** Engineering  
+- **supporting_roles:**
+  - Runtime Truth Keeper
+  - QA Tester
+- **source:** architecture review — runtime relies on pre-release correctness  
+- **goal:**
+  - Enforce invariants at runtime.
+- **tasks:**
+  - Assert mutation registration before state change
+  - Assert host and authority propagation before adapter execution
+  - Assert verification output shape before commit
+- **files_to_review:**
+  - runtime execution paths
+- **success_criteria:**
+  - Runtime rejects invalid behavior
+- **constraints:**
+  - No non-blocking mode
+  - If violated → runtime drift
