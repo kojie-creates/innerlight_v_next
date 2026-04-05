@@ -232,7 +232,7 @@ else:
 
 app = FastAPI(title="InnerLight Ingress", version="1.0.0")
 
-DIST_DIR = REPO_ROOT / "dist"
+DIST_DIR = REPO_ROOT / "ui"
 if DIST_DIR.exists():
     app.mount("/assets", StaticFiles(directory=DIST_DIR / "assets"), name="assets")
 
@@ -1246,7 +1246,7 @@ _UI = """<!DOCTYPE html>
 
 @app.get("/", response_class=HTMLResponse)
 def ui():
-    dist_index = REPO_ROOT / "dist" / "index.html"
+    dist_index = DIST_DIR / "dist" / "index.html"
     if dist_index.exists():
         return HTMLResponse(content=dist_index.read_text())
     return HTMLResponse(content=_UI)  # fallback to inline UI
