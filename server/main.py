@@ -1248,12 +1248,11 @@ _UI = """<!DOCTYPE html>
 def ui():
     dist_index = REPO_ROOT / "dist" / "index.html"
     if dist_index.exists():
-        return dist_index.read_text(encoding="utf-8")
-    else:
-        return _UI
+        return HTMLResponse(content=dist_index.read_text())
+    return HTMLResponse(content=_UI)  # fallback to inline UI
 
 
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run("server.main:app", host="0.0.0.0", port=8010, reload=True)
+    uvicorn.run("server.main:app", host="127.0.0.1", port=8010, reload=True)
