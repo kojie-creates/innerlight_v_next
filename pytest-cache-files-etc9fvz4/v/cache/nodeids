@@ -1,9 +1,0 @@
-[
-  "runtime/memory/test_memory_retrieval.py::test_bounded_query_empty_store_returns_empty",
-  "runtime/memory/test_memory_retrieval.py::test_bounded_query_limit_larger_than_store_returns_all",
-  "runtime/memory/test_memory_retrieval.py::test_bounded_query_limit_one_returns_single_newest",
-  "runtime/memory/test_memory_retrieval.py::test_bounded_query_preserves_chronological_order_within_window",
-  "runtime/memory/test_memory_retrieval.py::test_bounded_query_returns_newest_n",
-  "runtime/memory/test_memory_retrieval.py::test_bounded_query_with_filter_returns_newest_matching",
-  "runtime/memory/test_memory_retrieval.py::test_no_limit_returns_all_events_chronological"
-]
