@@ -604,6 +604,20 @@ def chat(turn: Turn, x_user_id: str = Header(default="default")):
     if signal_category:
         _TENANT_PRIOR_SIGNAL[x_user_id] = signal_category
 
+    # WQ-122 — Agent activation authority: write agent_topology into runtime
+    # health state before handle_user_turn() so mediation can read it via
+    # _resolve_agent_activation(). Authority: OS signal classifier only.
+    # Write condition: signal_category matches a revealed agent's signal field
+    # AND that agent has status="revealed". Clears to "none" when no match.
+    _activation_topology = "none"
+    if signal_category:
+        for _a in _user_agents(x_user_id).values():
+            if _a.get("signal") == signal_category and _a.get("status") == "revealed":
+                _activation_topology = signal_category
+                break
+    if isinstance(_runtime_router.runtime_health_state, dict):
+        _runtime_router.runtime_health_state["agent_topology"] = _activation_topology
+
     # Set thread-local user_id so conversation handlers can resolve
     # per-tenant history without receiving it through the payload dict.
     _tls.current_user_id = x_user_id
