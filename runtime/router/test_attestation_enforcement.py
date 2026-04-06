@@ -21,7 +21,7 @@ from .app_state import AppState, AttestationPayload, AdmissibilityResult
 # ---------------------------------------------------------------------------
 
 def _make_app_state() -> AppState:
-    return AppState(runtime_run_id="test-run-001")
+    return AppState(runtime_run_id="test-run-001", _test_mode=True)
 
 
 def _make_valid_attestation(sequence: int = 1) -> AttestationPayload:

@@ -20,7 +20,7 @@ from ..router.app_state import AppState, AdmissibilityResult, AttestationPayload
 # ---------------------------------------------------------------------------
 
 def _make_state() -> AppState:
-    return AppState(runtime_run_id="test-wq070")
+    return AppState(runtime_run_id="test-wq070", _test_mode=True)
 
 
 def _make_admissible_result() -> AdmissibilityResult:

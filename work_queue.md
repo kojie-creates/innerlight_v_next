@@ -1,3 +1,41 @@
+## WQ-149 — Remove Environment-Based AppState Boundary Exemption
+
+- **date:** 2026-04-06
+- **status:** closed
+- **closed_date:** 2026-04-06
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:** [QA Tester, Runtime Truth Keeper]
+- **priority:** P1
+- **source:** QA pressure test (WQ-148 execution-governance validation, 2026-04-06) — adversarial scenario demonstrated that importing `pytest` into the runtime process grants unrestricted `AppState` mutation from any caller, bypassing `_BOUNDARY_WRITERS` enforcement entirely. Confirmed by Runtime Truth Keeper.
+- **resolution:** `_test_mode: bool` field added to `AppState` as `field(init=True, repr=False, compare=False)`. `__setattr__` updated to check `self._test_mode` instead of `"pytest" in sys.modules` — ambient bypass removed entirely. `_test_mode` frozen post-construction via named-field block in `__setattr__`. `_BOUNDARY_WRITERS` unchanged. 4 test fixtures updated (single-line construction change each: `test_wq148_bind_time_enforcement.py`, `test_admissibility_closure.py`, `test_admissibility_coverage.py`, `test_attestation_enforcement.py`). 11 regression tests written and passing in `runtime/router/test_wq149_appstate_boundary.py`. Full suite 415/415 passed. Ambient bypass confirmed gone: `BoundaryViolationError` fires with pytest in `sys.modules` and `_test_mode=False`. Authority is now structural, not conditional on environment state. QA PASS. Truth-cleared 2026-04-06.
+- **admissibility_basis:** Blocking structural defect identified and confirmed by QA + RTK during WQ-148 pressure testing. `AppState.__setattr__` contains `if "pytest" in sys.modules: object.__setattr__(...)` — a blanket ambient bypass. This was reproduced and verified in two separate test runs. Authority: canonical admissibility independence invariant (WQ-065, WQ-066, WQ-067).
+- **goal:** Replace the ambient `pytest` detection in `AppState.__setattr__` with a constructor-injected, non-observable `_test_mode` flag, so that AppState write authority is determined only by authorized writer position or explicit constructor-scoped test mode — never by ambient process state. Preserve the invariant that enforcement is structural, not conditional on environment.
+- **tasks:**
+  - Add constructor-injected `_test_mode` storage to `AppState` as a non-observable instance variable (not a dataclass field; set via `object.__setattr__` in `__post_init__` or `__init__` override)
+  - Replace `if "pytest" in sys.modules` authority bypass in `AppState.__setattr__` with `if self._test_mode`
+  - Remove the ambient `pytest` exemption block entirely — no reference to `sys.modules` or `pytest` may remain in `AppState.__setattr__`
+  - Update all direct-construction test fixtures to pass `_test_mode=True` only where needed (`_make_router()` helpers in `test_wq148_bind_time_enforcement.py`, `test_attestation_enforcement.py`, `test_command_classification.py`, and any other fixture that mutates `AppState` directly)
+  - Verify no other module uses environment state to widen `AppState` write authority
+  - Add regression tests: (a) post-construction `pytest` import does not alter write authority, (b) `AppState(_test_mode=False)` inside test code still raises `BoundaryViolationError` on unauthorized mutation, (c) `_test_mode` cannot be set after construction, (d) `_test_mode` absent from repr, comparison, and `/debug` output
+- **success_criteria:**
+  - `AppState.__setattr__` contains no reference to `sys.modules` or `pytest`
+  - `AppState(runtime_run_id="x")` created from `__main__` raises `BoundaryViolationError` on unauthorized mutation
+  - `AppState(runtime_run_id="x", _test_mode=True)` allows fixture-scoped mutation from any caller
+  - Importing `pytest` after construction of a non-test-mode `AppState` does not alter write authority
+  - `AppState(runtime_run_id="x", _test_mode=False)` inside test code still enforces `BoundaryViolationError`
+  - `_test_mode` cannot be set or toggled after `__post_init__` completes
+  - `_test_mode` is absent from repr, comparison, and all runtime/debug surfaces
+  - Existing admissibility suite (237 tests) and router suite pass with fixture changes only — no logic changes required
+- **constraints:**
+  - `_test_mode` must be constructor-injected only — no setter, no runtime toggle after init
+  - `_test_mode` must not appear as a named dataclass field (not in repr, not in comparison, not in `/debug` output)
+  - Do not widen `_BOUNDARY_WRITERS` as a workaround
+  - Do not modify production router mutation paths in `host_router.py` or `admissibility_closure.py`
+  - Test mode must remain a harness concern only — must not appear in runpack distributions
+  - Do not introduce any other ambient or environment-based authority path as replacement
+- **stop_condition:** Stop if the fix requires changing `_BOUNDARY_WRITERS`, router mutation callsites, production runtime behavior, or introducing any ambient or environment-based authority path as a substitute.
+
 ## WQ-148 — Bind-Time Enforcement: Complete Admissibility Gating Across All Execution Paths
 
 - **date:** 2026-04-06
