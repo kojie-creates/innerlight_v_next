@@ -81,6 +81,38 @@ class AdmissibilityResult:
 
 
 @dataclass(frozen=True)
+class DenialRecord:
+    """
+    WQ-148 — Denial artifact emitted at every blocked bind transition.
+
+    Produced exclusively by _emit_denial_record() on every path where
+    admissibility resolves to inadmissible or unresolved. Stored on AppState
+    as last_denial_record for observability and enforcement verification.
+
+    Invariants enforced by every blocked path:
+        token_issued:           Always False. No token is issued for blocked transitions.
+        execution_path_entered: Always False. No execution path is entered on block.
+
+    Fields:
+        bind_site:      Identifies the execution path where blocking occurred.
+                        One of: pre_routing | commit_boundary_command_followup |
+                        commit_boundary_system_query | commit_boundary_general_conversation |
+                        dispatch_choke | dispatch_attestation
+        admissibility:  The outcome that triggered the denial.
+                        One of: inadmissible | unresolved
+        reason:         Forwarded from AdmissibilityResult.reason or block reason string.
+        token_issued:           Always False.
+        execution_path_entered: Always False.
+    """
+
+    bind_site: str
+    admissibility: str        # "inadmissible" | "unresolved"
+    reason: str
+    token_issued: bool = False
+    execution_path_entered: bool = False
+
+
+@dataclass(frozen=True)
 class PermissionDecision:
     """
     WQ-043 — Result of a permission_check() evaluation.
@@ -271,6 +303,11 @@ class AppState:
     # Cleared on user confirm/deny or turn-window expiry (fail-closed).
     # None when no confirmation is pending.
     pending_confirmation: "PendingConfirmation | None" = field(default=None)
+
+    # WQ-148 — Most recent denial artifact emitted at a blocked bind transition.
+    # Set by _emit_denial_record() on every inadmissible or unresolved path.
+    # None until first blocked transition this session.
+    last_denial_record: "DenialRecord | None" = field(default=None)
 
     # WQ-093 — Boundary enforcement init flag.
     # True during __init__ only; allows dataclass field initialization
