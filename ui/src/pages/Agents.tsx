@@ -13,7 +13,7 @@ export default function Agents() {
       .finally(() => setLoading(false));
   }, []);
 
-  function onChange(id: string, field: "name" | "persona", value: string) {
+  function onChange(id: string, field: keyof Partial<Agent>, value: string) {
     setEditing((prev) => ({
       ...prev,
       [id]: { ...prev[id], [field]: value },
@@ -79,19 +79,56 @@ export default function Agents() {
                     Delete
                   </button>
                 </div>
+
                 <input
                   className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
                   value={draft.name ?? agent.name}
                   onChange={(e) => onChange(agent.id, "name", e.target.value)}
                 />
+
                 <textarea
                   rows={3}
                   className="w-full resize-none rounded-md border border-input bg-background px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
-                  value={draft.persona ?? agent.persona}
+                  value={draft.short_description ?? agent.short_description}
                   onChange={(e) =>
-                    onChange(agent.id, "persona", e.target.value)
+                    onChange(agent.id, "short_description", e.target.value)
                   }
                 />
+
+                <div className="grid grid-cols-3 gap-2">
+                  {(["tone", "language", "emphasis"] as const).map((field) => (
+                    <div key={field} className="space-y-1">
+                      <label className="text-xs text-muted-foreground uppercase tracking-wide">
+                        {field}
+                      </label>
+                      <input
+                        className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                        value={draft[field] ?? agent[field]}
+                        onChange={(e) =>
+                          onChange(agent.id, field, e.target.value)
+                        }
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-4 pt-1">
+                  <span className="text-xs text-muted-foreground">
+                    Status:{" "}
+                    <span className="text-foreground font-medium">
+                      {agent.status}
+                    </span>
+                  </span>
+                  {agent.revealed_at && (
+                    <span className="text-xs text-muted-foreground">
+                      Revealed:{" "}
+                      <span className="text-foreground font-medium">
+                        {new Date(agent.revealed_at).toLocaleDateString()}
+                      </span>
+                    </span>
+                  )}
+                </div>
+
                 {editing[agent.id] && (
                   <button
                     onClick={() => save(agent.id)}
