@@ -1,3 +1,35 @@
+## WQ-148 — Bind-Time Enforcement: Complete Admissibility Gating Across All Execution Paths
+
+- **date:** 2026-04-06
+- **status:** closed
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:** [QA Tester, Runtime Truth Keeper]
+- **goal:** Complete bind-time enforcement across all execution paths so no transition can bind without admissibility resolution and denial artifact emission
+- **tasks:**
+  - Audit all execution paths in `host_router.py` and adjacent bind sites
+  - Identify every transition point where admissibility must resolve before execution
+  - Implement `DenialRecord` type and `last_denial_record` field on `AppState`
+  - Implement `_emit_denial_record()` helper on `HostRouter`
+  - Wire denial emission at all 6 bind sites: pre_routing, commit_boundary_command_followup, commit_boundary_system_query, commit_boundary_general_conversation, dispatch_choke, dispatch_attestation (5 sub-blocks)
+  - Add `token_issued: False` and `execution_path_entered: False` to all blocked payloads at gate-level block sites
+  - Add 24 tests covering admissible/inadmissible/unresolved per bind path and path-completeness
+- **success_criteria:**
+  - No execution path can bind without admissibility resolution ✓
+  - Every blocked transition emits a DenialRecord ✓
+  - No token is issued for inadmissible or unresolved outcomes ✓
+  - No execution path is entered for blocked transitions ✓
+  - All bind paths tested under all three admissibility outcomes ✓
+  - Path-completeness test passes ✓
+- **constraints:**
+  - Canonical admissibility_schema.md as authority — honored
+  - Admissibility independence invariant preserved — gate code unmodified
+  - No implicit pass, silent failure, or post-hoc denial generation — confirmed
+  - Frozen invariant: DenialRecord is frozen=True; token_issued and execution_path_entered are structural Literal[False] constants
+- **resolution:** `DenialRecord` dataclass added to `runtime/router/app_state.py` (frozen=True, token_issued=False, execution_path_entered=False as structural invariants). `last_denial_record` field added to `AppState`. `_emit_denial_record()` helper implemented in `runtime/router/host_router.py` and wired at all 6 bind sites (10 total call sites). `token_issued: False` and `execution_path_entered: False` added to all 4 gate-level blocked payloads. 24 tests written in `runtime/admissibility/test_wq148_bind_time_enforcement.py`. All 24 WQ-148 tests pass. Full admissibility suite 237/237 passes with no regressions. Truth-cleared 2026-04-06.
+
+---
+
 ## WQ-147 — Denial as Artifact (Provable Non-Event)
 
 - **date:** 2026-04-06
