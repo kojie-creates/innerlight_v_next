@@ -8,7 +8,7 @@
 - **supporting_roles:** [QA Tester, Runtime Truth Keeper]
 - **priority:** P1
 - **source:** QA pressure test (WQ-148 execution-governance validation, 2026-04-06) — adversarial scenario demonstrated that importing `pytest` into the runtime process grants unrestricted `AppState` mutation from any caller, bypassing `_BOUNDARY_WRITERS` enforcement entirely. Confirmed by Runtime Truth Keeper.
-- **resolution:** `_test_mode: bool` field added to `AppState` as `field(init=True, repr=False, compare=False)`. `__setattr__` updated to check `self._test_mode` instead of `"pytest" in sys.modules` — ambient bypass removed entirely. `_test_mode` frozen post-construction via named-field block in `__setattr__`. `_BOUNDARY_WRITERS` unchanged. 4 test fixtures updated (single-line construction change each: `test_wq148_bind_time_enforcement.py`, `test_admissibility_closure.py`, `test_admissibility_coverage.py`, `test_attestation_enforcement.py`). 11 regression tests written and passing in `runtime/router/test_wq149_appstate_boundary.py`. Full suite 415/415 passed. Ambient bypass confirmed gone: `BoundaryViolationError` fires with pytest in `sys.modules` and `_test_mode=False`. Authority is now structural, not conditional on environment state. QA PASS. Truth-cleared 2026-04-06.
+- **resolution:** `_test_mode: bool` field added to `AppState` as `field(init=True, repr=False, compare=False)`. `__setattr__` updated to check `self._test_mode` instead of `"pytest" in sys.modules` — ambient bypass removed entirely. `_test_mode` frozen post-construction via named-field block in `__setattr__`. `_BOUNDARY_WRITERS` unchanged. 4 test fixtures updated (single-line construction change each: `test_wq148_bind_time_enforcement.py`, `test_admissibility_closure.py`, `test_admissibility_coverage.py`, `test_attestation_enforcement.py`). 11 regression tests written and passing in `runtime/router/test_wq149_appstate_boundary.py`. Full suite: 422 tests collected, 415 passed; 7 environment-permission errors on `runtime_state/memory/persistent_context.md` (sandbox filesystem constraint, not code defects — tests pass when run in isolation). Ambient bypass confirmed gone: `BoundaryViolationError` fires with pytest in `sys.modules` and `_test_mode=False`. Authority is now structural, not conditional on environment state. QA PASS. Truth-cleared 2026-04-06.
 - **admissibility_basis:** Blocking structural defect identified and confirmed by QA + RTK during WQ-148 pressure testing. `AppState.__setattr__` contains `if "pytest" in sys.modules: object.__setattr__(...)` — a blanket ambient bypass. This was reproduced and verified in two separate test runs. Authority: canonical admissibility independence invariant (WQ-065, WQ-066, WQ-067).
 - **goal:** Replace the ambient `pytest` detection in `AppState.__setattr__` with a constructor-injected, non-observable `_test_mode` flag, so that AppState write authority is determined only by authorized writer position or explicit constructor-scoped test mode — never by ambient process state. Preserve the invariant that enforcement is structural, not conditional on environment.
 - **tasks:**
@@ -1992,3 +1992,384 @@
   - Do not treat downstream rejection as equivalent to construction failure.
   - Do not pass if illegal state can still be represented, even if later blocked.
   - If violated → governance is still validation-heavy rather than construction-safe.
+
+## WQ-150 — Adjudication Decision Contract (Deterministic Evaluation Packet)
+
+- **date:** 2026-04-06
+- **status:** closed
+- **closed_date:** 2026-04-06
+- **resolution:** Implemented at `runtime/admissibility/decision_packet.py`. `AdmissibilityDecisionPacket` (frozen dataclass) carries candidate_snapshot, authority_snapshot, canonical_snapshot_ref, freshness_token, evidence_bundle, packet_id, packet_schema_version. Six criterion pure functions (provenance, authority_class, canonical_alignment, freshness, source_grounding, admissibility_class) each return `CriterionResult` enum (pass_/fail/indeterminate). Resolution rules: fail takes precedence over indeterminate; indeterminate without fail → unresolved; all pass → admitted. Canonical serialization via `compute_packet_hash` (SHA-256 over sorted-key JSON, ASCII-safe, deterministic). `/replay_decision` verifies hash integrity then re-evaluates all 6 criteria, returning `ReplayResult` with `matched`, `hash_verified`, and `mismatch_reason`. No ambient state reads in any criterion function. Test suite at `runtime/admissibility/test_decision_packet.py`: 60 tests, 60 passed. Full admissibility suite: 297 tests, 297 passed (zero regressions). QA PASS. RTK truth_cleared.
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:**
+  - Engineering
+  - QA Tester
+- **source:** adjudication determinism — evaluation outcomes must be replayable and host-independent
+- **goal:**
+  - Define a deterministic, replayable admissibility decision interface.
+- **tasks:**
+  - Define `AdmissibilityDecisionPacket`: candidate_snapshot, authority_snapshot, canonical_snapshot_ref, freshness_token, evidence_bundle.
+  - Define 6 criterion pure functions (input → enum output).
+  - Define resolution rules (precedence + unresolved handling).
+  - Define canonical serialization (content hash).
+  - Implement `/replay_decision`.
+- **success_criteria:**
+  - Same packet → identical outcome across hosts.
+  - Replay produces identical result.
+- **constraints:**
+  - No ambient state reads.
+  - If violated → non-deterministic admissibility.
+
+## WQ-151 — Criterion Versioning & Drift Control
+
+- **date:** 2026-04-06
+- **status:** closed
+- **closed_date:** 2026-04-06
+- **resolution:** Extended `decision_packet.py` with `CriterionSpec` (criterion_id, version, fn). `CRITERIA` registry rebuilt as `List[CriterionSpec]` with all 6 entries at version "1.0". `CriterionOutcome` extended with `criterion_id` and `criterion_version`. `ResolutionResult` extended with `criteria_versions: Dict[str, str]`. `ReplayResult` extended with `criteria_versions`. `CriterionDiff` dataclass and pure `criterion_diff()` function added for migration diffs. All extensions additive — no existing criterion signatures or enum values changed. `test_decision_packet.py` updated (2 lines) for registry shape change. New test suite `test_wq151_criterion_versioning.py`: 36 tests, 36 passed. Full admissibility suite: 333 tests, 333 passed (zero regressions). QA PASS. RTK truth_cleared.
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:**
+  - Engineering
+  - QA Tester
+- **source:** adjudication determinism — criteria must not drift silently across versions
+- **goal:**
+  - Prevent semantic drift in admissibility criteria.
+- **tasks:**
+  - Version criteria (`criterion_id`, `version`).
+  - Require migration diffs (before/after replay comparison).
+  - Log criterion version per decision.
+- **success_criteria:**
+  - All changes produce measurable decision diffs.
+- **constraints:**
+  - Replay compatibility required.
+  - If violated → same system, different judgments.
+
+## WQ-152 — Canonical State Governance (Mutation & Snapshot)
+
+- **date:** 2026-04-06
+- **status:** closed
+- **closed_at:** 2026-04-06
+- **resolution:** canonical/governance/canonical_state_mutation_governance.md written. Defines write authority paths (§1), immutable snapshot semantics (§2), conflict resolution + precedence (§3), tombstone protocol (§4), supersession rules (§5). Truth-cleared.
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:**
+  - Engineering
+- **source:** governance stability — canonical state must be governed substrate, not mutable scratch space
+- **goal:**
+  - Stabilize canonical state as governed substrate.
+- **tasks:**
+  - Define write authority paths.
+  - Implement immutable snapshots.
+  - Define conflict resolution + precedence.
+  - Add tombstones + supersession rules.
+- **success_criteria:**
+  - Every decision references a canonical snapshot.
+- **constraints:**
+  - No mutation outside authority.
+  - If violated → unstable truth substrate.
+
+## WQ-153 — Canonical Hygiene (Compaction & Retention)
+
+- **date:** 2026-04-06
+- **status:** open
+- **priority:** P2
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:**
+  - QA Tester
+- **source:** governance stability — cluttered canonical state degrades adjudication surface
+- **goal:**
+  - Maintain clean canonical state.
+- **tasks:**
+  - Define retention + compaction rules.
+  - Deduplicate artifacts.
+  - Enforce tombstoning.
+- **success_criteria:**
+  - No duplicate or ambiguous canonical truths.
+- **constraints:**
+  - Snapshots immutable.
+  - If violated → cluttered adjudication surface.
+
+## WQ-154 — Freshness Contract (Time Binding)
+
+- **date:** 2026-04-06
+- **status:** open
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:**
+  - Engineering
+  - QA Tester
+- **source:** adjudication determinism — time must be a deterministic, bound input not an ambient read
+- **goal:**
+  - Bind time as deterministic input.
+- **tasks:**
+  - Define `FreshnessToken`: evaluated_at, time_source, skew tolerance.
+  - Define outcomes: fresh / stale / indeterminate.
+  - Bind time at evaluation entry.
+- **success_criteria:**
+  - Same packet + token → same result across nodes.
+- **constraints:**
+  - No multiple time reads.
+  - If violated → cross-node divergence.
+
+## WQ-155 — Freshness Policy Tuning & Audit
+
+- **date:** 2026-04-06
+- **status:** open
+- **priority:** P2
+- **signal:** validation
+- **primary_owner:** QA Tester
+- **supporting_roles:**
+  - Engineering
+- **source:** governance stability — mis-tuned TTL policies cause denial storms or stale leakage
+- **goal:**
+  - Prevent mis-tuned TTL policies.
+- **tasks:**
+  - Log freshness outcomes by source class.
+  - Replay historical packets under new TTL.
+  - Detect spikes in stale/indeterminate.
+- **success_criteria:**
+  - TTL changes validated via replay.
+- **constraints:**
+  - No global TTL.
+  - If violated → denial storms or stale leakage.
+
+## WQ-156 — Boundary Re-entry Contract
+
+- **date:** 2026-04-06
+- **status:** open
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:**
+  - Engineering
+- **source:** controllable drift — re-entering artifacts must be classified to prevent degraded state bypass
+- **goal:**
+  - Prevent loopback contamination.
+- **tasks:**
+  - Define `ExternalArtifactEnvelope`.
+  - Add identity + hash continuity.
+  - Define classification: original / transformed / untrusted_derivative.
+- **success_criteria:**
+  - All re-entry artifacts classified deterministically.
+- **constraints:**
+  - Default to distrust.
+  - If violated → degraded state bypass.
+
+## WQ-157 — Remediation Path (Non-Authoritative Retry)
+
+- **date:** 2026-04-06
+- **status:** open
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:**
+  - Engineering
+- **source:** governance stability — rejections must produce recoverable candidates without violating invariants
+- **goal:**
+  - Enable safe retries without violating invariants.
+- **tasks:**
+  - Define `RemediationProposal`.
+  - Map Denial → Proposal → Candidate.
+  - Enforce bounded retries.
+- **success_criteria:**
+  - Rejections produce valid new candidates.
+- **constraints:**
+  - No mutation outside admissibility.
+  - If violated → invariant breach.
+
+## WQ-158 — Remediation Queue Governance
+
+- **date:** 2026-04-06
+- **status:** open
+- **priority:** P1
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:**
+  - QA Tester
+- **source:** governance stability — retry loops and backlog growth degrade throughput
+- **goal:**
+  - Prevent retry loops and backlog growth.
+- **tasks:**
+  - Limit retries per failure type.
+  - Aggregate repeated failures.
+  - Escalate denial families.
+- **success_criteria:**
+  - No infinite retry patterns.
+- **constraints:**
+  - Retries require new evidence.
+  - If violated → throughput collapse.
+
+## WQ-159 — Surface Registry Enforcement
+
+- **date:** 2026-04-06
+- **status:** open
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:**
+  - Engineering
+  - QA Tester
+- **source:** controllable drift — undeclared surfaces create hidden execution paths
+- **goal:**
+  - Ensure only declared surfaces can influence execution.
+- **tasks:**
+  - Registry for: state classes, mutation paths, ingress/egress.
+  - Enforce runtime + build checks.
+- **success_criteria:**
+  - Undeclared surface cannot execute.
+- **constraints:**
+  - Registry required for participation.
+  - If violated → hidden execution paths.
+
+## WQ-160 — Version Interoperability
+
+- **date:** 2026-04-06
+- **status:** open
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:**
+  - Engineering
+  - QA Tester
+- **source:** governance stability — mixed versions must produce consistent decisions
+- **goal:**
+  - Ensure cross-version consistency.
+- **tasks:**
+  - Define schema negotiation.
+  - Maintain compatibility matrix.
+  - Add cross-version replay tests.
+- **success_criteria:**
+  - Mixed versions produce same decisions.
+- **constraints:**
+  - Replay must remain valid.
+  - If violated → shard-local correctness.
+
+## WQ-161 — Operator Control Surface
+
+- **date:** 2026-04-06
+- **status:** open
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:**
+  - Engineering
+  - QA Tester
+- **source:** governance stability — operators must observe and propose, never mutate state directly
+- **goal:**
+  - Enable safe human interaction.
+- **tasks:**
+  - Build: decision replay view, denial aggregation, criteria diff view.
+  - Restrict operators to: observe, classify, propose.
+- **success_criteria:**
+  - No direct human mutation of state.
+- **constraints:**
+  - No override of admissibility.
+  - If violated → human bypass.
+
+## WQ-162 — Denial Aggregation & Triage
+
+- **date:** 2026-04-06
+- **status:** open
+- **priority:** P2
+- **signal:** validation
+- **primary_owner:** QA Tester
+- **supporting_roles:**
+  - Engineering
+- **source:** controllable drift — denial patterns must be visible to prevent silent systemic failure
+- **goal:**
+  - Make denial patterns actionable.
+- **tasks:**
+  - Aggregate by: failure type, bind point, source.
+  - Detect spikes and recurrence.
+- **success_criteria:**
+  - High-frequency issues visible.
+- **constraints:**
+  - No sampling bias.
+  - If violated → silent systemic failure.
+
+## WQ-163 — Evidence Surface Expansion
+
+- **date:** 2026-04-06
+- **status:** open
+- **priority:** P2
+- **signal:** validation
+- **primary_owner:** QA Tester
+- **supporting_roles:**
+  - Engineering
+- **source:** controllable drift — test-surface illusion produces false confidence
+- **goal:**
+  - Prevent test-surface illusion.
+- **tasks:**
+  - Add replay-based test suite.
+  - Add adversarial cross-layer tests.
+  - Validate multi-criterion interactions.
+- **success_criteria:**
+  - Failures reproducible via replay.
+- **constraints:**
+  - Must use real packets.
+  - If violated → false confidence.
+
+## WQ-164 — Vocabulary Consistency Enforcement
+
+- **date:** 2026-04-06
+- **status:** open
+- **priority:** P2
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:**
+  - QA Tester
+- **source:** controllable drift — synonym drift causes human misinterpretation across system layers
+- **goal:**
+  - Prevent semantic drift.
+- **tasks:**
+  - Bind logs, UI, schema to canonical terms.
+  - Enforce terminology validation.
+- **success_criteria:**
+  - Terms are unambiguous across system.
+- **constraints:**
+  - No synonym drift.
+  - If violated → human misinterpretation.
+
+## WQ-165 — Authority Legitimacy Contract
+
+- **date:** 2026-04-06
+- **status:** open
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:**
+  - Engineering
+  - QA Tester
+- **source:** adjudication determinism — admissibility evaluation must not begin without verified authority legitimacy
+- **goal:**
+  - Define and enforce a pre-adjudication authority legitimacy layer that determines whether an actor holds legitimate authority over a given state before admissibility evaluation can begin.
+- **tasks:**
+  - Define `AuthorityLegitimacyContract` as a required precondition to adjudication.
+  - Define the minimum evaluation questions: does this actor have legitimate authority over this state? Is the authority continuous? Is the authority non-degraded? Is the authority context-valid? Can the authority be revoked, superseded, or invalidated?
+  - Define `AuthorityLegitimacyPacket` inputs: actor_id, state_id, authority_basis, provenance_chain, context_scope, issued_at, expires_at or continuity rule, revocation_status, supersession_status.
+  - Define authority outcome enum: legitimate / illegitimate / degraded / revoked / superseded / unresolved.
+  - Define continuity rules for authority persistence across time, state transitions, and handoffs.
+  - Define degradation rules for partial, stale, or broken authority.
+  - Define context-validity rules so authority cannot be reused outside its granted domain.
+  - Define revocation, invalidation, and supersession semantics.
+  - Define replayable evaluation function for authority legitimacy from frozen inputs only.
+  - Require `AuthorityLegitimacyResult` to be bound into the adjudication packet before admissibility evaluation.
+  - Emit `AuthorityDenialRecord` when legitimacy fails prior to adjudication.
+  - Add regression tests for: revoked authority, superseded authority, stale authority, cross-context authority misuse, broken provenance chain, unresolved legitimacy.
+- **success_criteria:**
+  - No admissibility evaluation begins without a valid `AuthorityLegitimacyResult`.
+  - Same frozen authority packet yields the same legitimacy result across hosts and versions.
+  - Authority that is revoked, superseded, degraded, or context-invalid cannot reach adjudication.
+  - Authority handoff and continuity are explicitly verifiable from provenance and context rules.
+  - Pre-adjudication denial is observable as a named artifact, not an implicit failure.
+- **constraints:**
+  - Authority legitimacy must be evaluated before adjudication, never inferred during or after it.
+  - No ambient runtime state may be used to determine legitimacy.
+  - Authority must be bound to context and cannot travel across domains by assumption.
+  - Revocation and supersession must fail closed.
+  - If violated → the system can deterministically admit structurally valid but illegitimate outcomes.

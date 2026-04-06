@@ -1,7 +1,7 @@
 # Index
 
 _authority: operational_
-_Updated: 2026-04-05 (auto-ingest — batch 3)_
+_Updated: 2026-04-06 (auto-ingest — batch 4)_
 
 This file is the primary navigation catalog for the wiki. The LLM reads it at the start of every query and updates it on every ingest. Do not summarize canonical content here — link and describe only.
 
@@ -50,6 +50,11 @@ This file is the primary navigation catalog for the wiki. The LLM reads it at th
 - [InnerLight OS Whitepaper](concepts/innerlight-os-whitepaper.md) — Verification-constrained execution runtime with execution boundary, admissibility, and state mutation enforcement
 - [InnerLight OS Whitepaper v4 — With Runtime Response](concepts/innerlight-os-whitepaper-v4-response.md) — Whitepaper v4 plus first-person runtime reflection on governance contracts; operational status confirmed complete 2026-04-05
 - [Admissibility](concepts/admissibility.md) — Pre-existence admissibility invariant, global state classification schema, non-authoritative elimination, construction gates, and queue ingestion gate
+- [Admissibility Schema](concepts/admissibility-schema.md) — WQ-146: formal schema for admissibility evaluation (authority, state, consequence bounds) with three output states (admissible, inadmissible, unresolved)
+- [Admissibility Independence](concepts/admissibility-independence.md) — WQ-144: non-derivability invariant; execution path cannot satisfy its own admissibility evaluation
+- [Denial as Artifact](concepts/denial-as-artifact.md) — WQ-147: blocked transitions must produce a provable non-event DenialRecord with external verifiability
+- [Layer Separation Boundary](concepts/layer-separation-boundary.md) — Structural separation between persistence execution layer (WQ-117) and role pipeline layer; falsifiability requirement scoped to persistence only
+- [Agent Activation Authority](concepts/agent-activation-authority.md) — Write authority for agent_topology; OS signal classifier is the sole writer; mediation layer reads only
 - [InnerLight — Claude Handoff Document](concepts/docs-claude-handoff.md) — Complete build specification for product behavior, runtime, IA, UI states, storage model, and implementation constraints
 - [New Runtime Packager Invocation](concepts/docs-new-runtime-packager.md) — Distribution-packager invocation parameters and constraints for v1_gpt_runpack
 - [External-Origin Grounding Invariant](concepts/governance-external-grounding.md) — WQ-129: every admissibility proof must terminate in a verified external_origin source; self-grounded graphs are inadmissible
@@ -144,6 +149,12 @@ This file is the primary navigation catalog for the wiki. The LLM reads it at th
 
 - [commands--command_registry.md](../raw/commands--command_registry.md) — 2026-04-05 | Canonical command registry; public, developer, and legacy commands
 
+### Canonical Governance (3 files)
+
+- [canonical--governance--admissibility_schema.md](../raw/canonical--governance--admissibility_schema.md) — 2026-04-06 | Admissibility schema (WQ-146): formal authority/state/consequence-bounds → admissible/inadmissible/unresolved function
+- [canonical--governance--admissibility_independence.md](../raw/canonical--governance--admissibility_independence.md) — 2026-04-06 | Non-derivability invariant (WQ-144): execution path cannot reach, override, or satisfy its own admissibility evaluation
+- [canonical--governance--denial_as_artifact.md](../raw/canonical--governance--denial_as_artifact.md) — 2026-04-06 | Denial as artifact (WQ-147): blocked transitions must produce externally verifiable DenialRecord; silent failures are governance violations
+
 ### Governance (29 files)
 
 - [governance--bridge_packet.md](../raw/governance--bridge_packet.md) — 2026-04-05 | Structured data contract between MCP host and InnerLight runtime
@@ -175,6 +186,7 @@ This file is the primary navigation catalog for the wiki. The LLM reads it at th
 - [governance--immutable_external_input_validation.md](../raw/governance--immutable_external_input_validation.md) — 2026-04-05 | Immutable external input validation (WQ-140): captured_input schema, reconstruction validation, drift detection
 - [governance--authority_root_independence.md](../raw/governance--authority_root_independence.md) — 2026-04-05 | Authority root independence (WQ-141): structural independence of external verifiers; verifier_independence_declaration artifact
 - [governance--terminology_consistency_enforcement.md](../raw/governance--terminology_consistency_enforcement.md) — 2026-04-05 | Terminology consistency enforcement (WQ-142): rules for "proof", "complete", "guarantee" to prevent overstated assurance
+- [governance--layer_separation_boundary.md](../raw/governance--layer_separation_boundary.md) — 2026-04-06 | Layer separation boundary: persistence execution layer vs role pipeline layer; WQ-117 scoped to persistence only
 
 ### Host (1 file)
 
@@ -191,6 +203,7 @@ This file is the primary navigation catalog for the wiki. The LLM reads it at th
 - [router--command_router.md](../raw/router--command_router.md) — 2026-04-05 | Host-side routing layer for slash-prefixed commands; validation, dispatch, status model
 - [router--command_router_implementation_brief.md](../raw/router--command_router_implementation_brief.md) — 2026-04-05 | Implementation guidance and acceptance tests for command router
 - [router--conversation_mediation_contract.md](../raw/router--conversation_mediation_contract.md) — 2026-04-05 | Contract governing signal context mediation between router and model
+- [router--agent_activation_authority.md](../raw/router--agent_activation_authority.md) — 2026-04-06 | Agent activation authority contract: OS signal classifier is sole writer of agent_topology; defines evidence, lifecycle, and clear conditions
 
 ### Schemas (23 files)
 
@@ -339,17 +352,18 @@ This file is the primary navigation catalog for the wiki. The LLM reads it at th
 
 ## Summary
 
-Total files ingested: **139**
+Total files ingested: **144**
 
 Organized by subfolder:
 
 - Adapters: 4
 - Builder: 1
 - Commands: 1
-- Governance: 29
+- Canonical Governance: 3
+- Governance: 30
 - Host: 1
 - Identity: 3
-- Router: 3
+- Router: 4
 - Schemas: 23
 - Themes: 1
 - Docs: 14
