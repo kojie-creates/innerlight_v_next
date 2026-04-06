@@ -96,7 +96,7 @@ class RuntimeStateUpdate:
     command_layer: str = ""
     # WQ-078 — Replaced multi_agent_execution with two fields that separate
     # topology definition from active execution state.
-    agent_topology: str = ""       # "none" | "declared" | "active"
+    agent_topology: str = ""       # "none" | "declared" | <agent_signal> (e.g. "creation")
     orchestration_mode: str = ""   # "single-router" | "multi-agent-handoff"
 
 
