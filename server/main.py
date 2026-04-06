@@ -38,6 +38,7 @@ from typing import Optional
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from fastapi.staticfiles import StaticFiles
 
@@ -1250,6 +1251,14 @@ def ui():
     if dist_index.exists():
         return HTMLResponse(content=dist_index.read_text())
     return HTMLResponse(content=_UI)  # fallback to inline UI
+
+
+@app.get("/{full_path:path}", response_class=HTMLResponse)
+def spa_fallback(full_path: str):
+    dist_index = REPO_ROOT / "ui" / "dist" / "index.html"
+    if dist_index.exists():
+        return FileResponse(dist_index)
+    raise HTTPException(status_code=404)
 
 
 if __name__ == "__main__":
