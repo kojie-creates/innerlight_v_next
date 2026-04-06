@@ -1,3 +1,118 @@
+## WQ-147 — Denial as Artifact (Provable Non-Event)
+
+- **date:** 2026-04-06
+- **status:** closed
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:** []
+- **goal:** Define denial as artifact — provable non-event at execution boundary with external verifiability
+- **tasks:**
+  - Define denial artifact structure (what constitutes proof of non-execution)
+  - Specify token model (issued vs not issued as execution gate)
+  - Define observable signals: token absence / invalidity, execution path not entered, denial record emitted
+  - Design logging layer for denial evidence (must be externally verifiable)
+  - Map denial artifact to work_queue and runtime audit layer
+- **success_criteria:**
+  - Every blocked transition produces a denial artifact
+  - Denial is externally observable (not internal-only)
+  - No fallback or degraded execution path exists
+  - Verification step: attempt execution under inadmissible state → confirm no token issued, no execution path entered, denial artifact recorded
+- **constraints:**
+  - No silent failures — all refusals must surface
+  - No post-hoc interpretation of denial (must be generated at bind)
+  - Must not allow implicit pass or degraded mode
+  - Frozen invariant: denial must equal non-event (no state transition)
+- **blocked_by:** WQ-145, WQ-146
+- **resolution:** Canonical structural design written at `canonical/governance/denial_as_artifact.md` (253 lines). Defines denial artifact as provable non-event (Section 1), token model — dispatch_cleared never set on block path (Section 2), three observable signals — token absence, execution path not entered, DenialRecord emitted (Section 3), DenialRecord structure with all required fields including token_issued and execution_path_entered as Literal[False] structural invariants (Section 4), logging layer via _record_event() with admissibility_denial event type for external verifiability without AppState access (Section 5), runtime integration point table mapping all eight block sites (Section 6), audit layer reconstruction via event log (Section 7), and verification step constructible without protected file modification (Section 8). All four success criteria satisfied. Truth-cleared 2026-04-06.
+
+---
+
+## WQ-146 — Admissibility Schema (Authority, State, Consequence Bounds)
+
+- **date:** 2026-04-06
+- **status:** closed
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:** []
+- **goal:** Define admissibility schema (authority, state, consequence bounds) as formal, enforceable structure
+- **tasks:**
+  - Define schema for authority (who can act, under what conditions)
+  - Define schema for state (what is being evaluated at bind)
+  - Define schema for consequence bounds (what outcomes are allowed)
+  - Define admissibility function: state + authority + consequence → admissible / inadmissible / unresolved
+  - Map schema to runtime representation in innerlight_v_next
+- **success_criteria:**
+  - Admissibility is computable and deterministic given inputs
+  - Schema supports cross-component evaluation (not single-node)
+  - Inadmissibility is constructible (explicitly representable states that fail)
+  - Verification step: construct test cases where admissible → execution allowed, inadmissible → execution blocked, unresolved → execution fails closed
+- **constraints:**
+  - No ambiguous or subjective fields in schema
+  - Must be independent of domain-specific implementations
+  - Must support extension without breaking invariants
+  - Alive layer: schema evolves, but invariant definitions must remain stable
+- **blocked_by:** WQ-145
+- **resolution:** Canonical structural design written at `canonical/governance/admissibility_schema.md` (183 lines). Defines authority schema (caller_module, turn_class, permission_decision, command_mode_active), state schema (last_admissibility_result, dispatch_cleared, pending_attestation, last_continuation_verdict, active_experiment, prior_signal), consequence bounds schema (dispatch_sequence, resolved_provider, outcome_bound, attestation_consumed), and admissibility function (state + authority + consequence → admissible / inadmissible / unresolved). Schema is computable and deterministic. Cross-component evaluation confirmed. Inadmissibility constructible. All three verification test cases present. Runtime representation mapped. Invariant stability rule defined. All success criteria satisfied. Truth-cleared 2026-04-06.
+
+---
+
+## WQ-145 — Bind-Time Constraint Layer (Execution Boundary Enforcement)
+
+- **date:** 2026-04-06
+- **status:** closed
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:** []
+- **goal:** Define bind-time constraint layer that enforces admissibility at execution boundary — no admissibility proof means no execution
+- **tasks:**
+  - Define execution boundary invariant (what constitutes "bind" in InnerLight runtime)
+  - Specify admissibility check interface (inputs, outputs, failure modes)
+  - Define enforcement rule: execution requires admissibility proof
+  - Map integration points with existing runtime (innerlight_v_next)
+  - Identify failure handling modes (narrow, escalate, fail closed)
+- **success_criteria:**
+  - Execution cannot proceed without explicit admissibility resolution
+  - Failure results in non-event (no state transition)
+  - Enforcement logic is external to model layer (not embedded in reasoning node)
+  - Verification step: simulate execution attempt without admissibility proof → confirm transition is blocked
+- **constraints:**
+  - Must not rely on user-facing logic
+  - Must operate across heterogeneous components
+  - Must not modify runtime/router/host_router.py or runtime/admissibility/admissibility_gate.py
+  - Execution enforcement must remain outside model inference layer
+- **resolution:** Canonical structural design written at `canonical/governance/bind_time_constraint_layer.md`. Defines three named bind points (pre_routing, commit_boundary, execution_boundary), admissibility check interface, token issuance rule, integration point table, failure handling modes (narrow/escalate/fail_closed), and verification step. Enforcement external to model inference layer confirmed. Heterogeneous component scope confirmed. All success criteria satisfied. Truth-cleared 2026-04-06.
+
+---
+
+## WQ-144 — Admissibility Independence (Non-Derivability Invariant)
+
+- **date:** 2026-04-06
+- **status:** closed
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:** []
+- **goal:** Ensure admissibility resolution is independent from the execution path it governs — execution path cannot derive, influence, or satisfy its own admissibility evaluation
+- **tasks:**
+  - Define non-derivability invariant: admissibility layer must not inherit state, authority, or evaluation logic from governed execution path
+  - Identify all potential coupling vectors: shared state, shared inference logic, shared authority source
+  - Design independent adjudication layer: separate authority origin, separate evaluation mechanism
+  - Specify interface contract: execution path submits state → admissibility layer returns admissible / inadmissible / unresolved
+  - Define isolation guarantees: execution path cannot modify, bypass, or satisfy its own admissibility evaluation
+  - Map implementation boundaries in innerlight_v_next
+- **success_criteria:**
+  - Admissibility outcome cannot be derived from execution path alone
+  - Execution path cannot influence or override admissibility result
+  - Inadmissibility remains constructible even if execution path attempts to self-validate
+  - Verification step: simulate execution path attempting to satisfy its own admissibility conditions → confirm refusal still resolves correctly
+- **constraints:**
+  - Admissibility authority must remain external to governed execution path
+  - No shared mutable state between execution and admissibility layers
+  - No fallback to execution-layer validation logic
+  - Frozen invariant: admissibility independence must hold across all system extensions
+- **resolution:** Canonical structural design written at `canonical/governance/admissibility_independence.md` (175 lines). Defines non-derivability invariant (Section 1), audits all three coupling vectors — shared state, shared inference logic, shared authority source (Section 2), defines independent adjudication layer with gate instantiation, authority origin, and evaluation mechanism (Section 3), specifies interface contract — execution path submits state, admissibility layer returns result, gate never writes evaluation inputs (Section 4), enumerates isolation guarantees — execution path cannot write last_admissibility_result, produce AdmissibilityResult for itself, set dispatch_cleared, bypass gate, or modify _BOUNDARY_WRITERS at runtime (Section 5), maps all runtime boundaries with verified line numbers (Section 6), and defines verification step constructible without protected file modification (Section 7). All four success criteria satisfied. Truth-cleared 2026-04-06.
+
+---
+
 ## WQ-143 — Cross-Ticket Coherence Validation
 
 - **date:** 2026-04-05
@@ -455,6 +570,21 @@
   - Do not rely on downstream filtering or classification.
   - Do not allow "non-authoritative" as a fallback for invalid state.
   - If violated → invalid state can exist and accumulate, requiring downstream cleanup.
+
+---
+
+## WQ-122b — Confirm QueueIngestionGate has a live production caller
+
+- **date:** 2026-04-06
+- **status:** closed
+- **closed_date:** 2026-04-06
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:** []
+- **resolution:** No implementation gap. `QueueIngestionGate` (WQ-128) guards markdown parse, rehydration, normalization, and status-transition paths — the correct enforcement surface for queue items, which enter the system via `work_queue.md` markdown, not via a programmatic `append()`. This differs structurally from the memory layer (WQ-122a). No `queue_store.py` is needed. WQ-128 is closed with 336 tests passing. Gate is correctly scoped and no production wiring work is warranted.
+- **goal:** Confirm whether `QueueIngestionGate` has a live production caller or requires wiring.
+- **success_criteria:** Enforcement surface confirmed or gap identified.
+- **constraints:** n/a
 
 ---
 

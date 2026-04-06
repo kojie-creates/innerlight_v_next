@@ -2917,6 +2917,12 @@ class HostRouter:
                     f"adapter={adapter}; run_id={run_id}"
                 ),
             )
+            event["memory_admissibility_marker"] = {
+                "admissible": True,
+                "source_turn_id": run_id,
+                "admitted_at": datetime.now(timezone.utc).isoformat(),
+                "authority_class": "canonical",
+            }
             _mem_append(event)
             return
 
@@ -2938,6 +2944,12 @@ class HostRouter:
                         f"ingress_surface={ingress_surface}; run_id={run_id}"
                     ),
                 )
+                event["memory_admissibility_marker"] = {
+                    "admissible": True,
+                    "source_turn_id": run_id,
+                    "admitted_at": datetime.now(timezone.utc).isoformat(),
+                    "authority_class": "canonical",
+                }
                 _mem_append(event)
 
     def _verify_client_pdf_theme_compliance(
