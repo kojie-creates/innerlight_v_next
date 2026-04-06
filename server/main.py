@@ -604,20 +604,6 @@ def chat(turn: Turn, x_user_id: str = Header(default="default")):
     if signal_category:
         _TENANT_PRIOR_SIGNAL[x_user_id] = signal_category
 
-    # WQ-122 — Agent activation authority: write agent_topology into runtime
-    # health state before handle_user_turn() so mediation can read it via
-    # _resolve_agent_activation(). Authority: OS signal classifier only.
-    # Write condition: signal_category matches a revealed agent's signal field
-    # AND that agent has status="revealed". Clears to "none" when no match.
-    _activation_topology = "none"
-    if signal_category:
-        for _a in _user_agents(x_user_id).values():
-            if _a.get("signal") == signal_category and _a.get("status") == "revealed":
-                _activation_topology = signal_category
-                break
-    if isinstance(_runtime_router.runtime_health_state, dict):
-        _runtime_router.runtime_health_state["agent_topology"] = _activation_topology
-
     # Set thread-local user_id so conversation handlers can resolve
     # per-tenant history without receiving it through the payload dict.
     _tls.current_user_id = x_user_id
@@ -1249,16 +1235,33 @@ _UI = """<!DOCTYPE html>
         if (data.agents_unlocked)   unlockAgentsMenu();
         if (data.sessions_unlocked) unlockSessionsMenu();
       } catch (_) {
-        // Non-blocking — continue without unlock state
+        // Non-blocking — continue silently if endpoint unavailable.
       }
     }
-    initState();
+
+    document.addEventListener("DOMContentLoaded", initState);
   </script>
 </body>
-</html>
-"""
+</html>"""
 
 
 @app.get("/", response_class=HTMLResponse)
 def ui():
-    return HTMLResponse(_UI)
+    dist_index = REPO_ROOT / "ui" / "dist" / "index.html"
+    if dist_index.exists():
+        return HTMLResponse(content=dist_index.read_text())
+    return HTMLResponse(content=_UI)  # fallback to inline UI
+
+
+@app.get("/{full_path:path}", response_class=HTMLResponse)
+def spa_fallback(full_path: str):
+    dist_index = REPO_ROOT / "ui" / "dist" / "index.html"
+    if dist_index.exists():
+        return FileResponse(dist_index)
+    raise HTTPException(status_code=404)
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run("server.main:app", host="127.0.0.1", port=8010, reload=True)
