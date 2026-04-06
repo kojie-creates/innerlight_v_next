@@ -11,10 +11,7 @@ function getUserId(): string {
 
 const userId = getUserId();
 
-async function request<T>(
-  path: string,
-  init: RequestInit = {}
-): Promise<T> {
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(path, {
     ...init,
     headers: {
@@ -35,8 +32,12 @@ export interface Agent {
   id: string;
   name: string;
   signal: string;
-  persona: string;
-  created_at: string;
+  short_description: string;
+  revealed_at: string;
+  tone: string;
+  language: string;
+  emphasis: string;
+  status: string;
 }
 
 export function getAgents(): Promise<{ agents: Agent[] }> {
@@ -45,7 +46,7 @@ export function getAgents(): Promise<{ agents: Agent[] }> {
 
 export function updateAgent(
   id: string,
-  data: Partial<Pick<Agent, "name" | "persona">>
+  data: Partial<Pick<Agent, "name" | "short_description">>,
 ): Promise<Agent> {
   return request(`/agents/${id}`, {
     method: "PATCH",
