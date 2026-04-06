@@ -2074,7 +2074,8 @@
 ## WQ-153 — Canonical Hygiene (Compaction & Retention)
 
 - **date:** 2026-04-06
-- **status:** open
+- **status:** closed
+- **closed_date:** 2026-04-06
 - **priority:** P2
 - **signal:** implementation
 - **primary_owner:** Engineering
@@ -2092,11 +2093,13 @@
 - **constraints:**
   - Snapshots immutable.
   - If violated → cluttered adjudication surface.
+- **resolution:** Implemented at `runtime/canonical/hygiene.py`. Provides content-hash deduplication detection, `RetentionPolicy` enforcing WQ-152 constraints (no deletion, tombstone-only, snapshot immutability), tombstone enforcement matching WQ-152 §4, supersession chain validation matching WQ-152 §5, ambiguous authority detection, and full `HygieneReport` scan. Module is read-only by design — never mutates canonical state. 31 tests in `runtime/canonical/test_hygiene.py`, all passing. QA PASS. Truth-cleared 2026-04-06.
 
 ## WQ-154 — Freshness Contract (Time Binding)
 
 - **date:** 2026-04-06
-- **status:** open
+- **status:** closed
+- **closed_date:** 2026-04-06
 - **priority:** P1
 - **signal:** structural_design
 - **primary_owner:** Architect
@@ -2119,7 +2122,8 @@
 ## WQ-155 — Freshness Policy Tuning & Audit
 
 - **date:** 2026-04-06
-- **status:** open
+- **status:** closed
+- **closed_date:** 2026-04-06
 - **priority:** P2
 - **signal:** validation
 - **primary_owner:** QA Tester
@@ -2137,11 +2141,13 @@
 - **constraints:**
   - No global TTL.
   - If violated → denial storms or stale leakage.
+- **resolution:** Test suite at `runtime/admissibility/test_wq155_freshness_policy.py`. 31 tests covering freshness outcome logging by source class, TTL replay with divergence detection, spike detection for stale/indeterminate outcomes, per-source-class TTL enforcement (no global TTL — explicitly proven that global TTL produces incorrect classifications), edge cases (TTL=0/max/boundary/future), and batch replay validation. All 31 tests passing. Truth-cleared 2026-04-06.
 
 ## WQ-156 — Boundary Re-entry Contract
 
 - **date:** 2026-04-06
-- **status:** open
+- **status:** closed
+- **closed_date:** 2026-04-06
 - **priority:** P1
 - **signal:** structural_design
 - **primary_owner:** Architect
@@ -2159,11 +2165,13 @@
 - **constraints:**
   - Default to distrust.
   - If violated → degraded state bypass.
+- **resolution:** Canonical structural design written at `canonical/governance/boundary_reentry_contract.md`. Defines ExternalArtifactEnvelope schema (§1), identity + hash continuity rules (§2), 3-class deterministic classification enum — original/transformed/untrusted_derivative (§3), re-entry rules per classification (§4), 5 named failure modes (§5), degraded state bypass handling (§6), and 8 testable conditions (§7). Default posture: distrust. QA PASS 9/9. Truth-cleared 2026-04-06.
 
 ## WQ-157 — Remediation Path (Non-Authoritative Retry)
 
 - **date:** 2026-04-06
-- **status:** open
+- **status:** closed
+- **closed_date:** 2026-04-06
 - **priority:** P1
 - **signal:** structural_design
 - **primary_owner:** Architect
@@ -2181,11 +2189,13 @@
 - **constraints:**
   - No mutation outside admissibility.
   - If violated → invariant breach.
+- **resolution:** Canonical structural design written at `canonical/governance/remediation_path.md`. Defines RemediationProposal schema with ProposedChange and EvidenceEntry sub-structures (§1), 6-stage Denial→Proposal→Candidate flow (§2), new evidence requirements with identical-state rejection (§3), bounded retries with per-bind-point limits and permanent chain closure (§4), non-authoritative property with 5 structural constraints and invariant breach table (§5), upstream relationship mapping (§6), and 3 verification cases (§7). QA PASS 8/8. Truth-cleared 2026-04-06.
 
 ## WQ-158 — Remediation Queue Governance
 
 - **date:** 2026-04-06
-- **status:** open
+- **status:** closed
+- **closed_date:** 2026-04-06
 - **priority:** P1
 - **signal:** implementation
 - **primary_owner:** Engineering
@@ -2203,11 +2213,13 @@
 - **constraints:**
   - Retries require new evidence.
   - If violated → throughput collapse.
+- **resolution:** Implemented at `runtime/remediation/queue_governance.py`. `RemediationQueue` with per-failure-type retry limits matching WQ-157 §4.1 exactly (6 denial types, limits 0–3). Identical-state rejection via evidence hash dedup and current-state comparison. Failure aggregation by `DenialKey(bind_point, blocked_stage, admissibility_reason)`. Escalation on exhaustion emits `admissibility_remediation_exhausted` event with full chain data. Permanent chain closure. Query interface for chain state, budgets, escalations, and aggregates. 24 tests in `runtime/remediation/test_queue_governance.py`, all passing. No infinite retry path (exhaustively verified). QA PASS. Truth-cleared 2026-04-06.
 
 ## WQ-159 — Surface Registry Enforcement
 
 - **date:** 2026-04-06
-- **status:** open
+- **status:** closed
+- **closed_date:** 2026-04-06
 - **priority:** P1
 - **signal:** structural_design
 - **primary_owner:** Architect
@@ -2225,11 +2237,13 @@
 - **constraints:**
   - Registry required for participation.
   - If violated → hidden execution paths.
+- **resolution:** Canonical structural design written at `canonical/governance/surface_registry_enforcement.md`. Defines surface declaration contract with 6 required fields (§3), registration process (§4), build-time enforcement with static scan and cross-reference (§5.2), runtime enforcement with pre-execution lookup (§5.3), concrete "cannot execute" definition — no state read/written, no side effects, active rejection (§5.4), 10 named failure modes. Extends WQ-152 and WQ-123 without modification. QA PASS 9/9. Truth-cleared 2026-04-06.
 
 ## WQ-160 — Version Interoperability
 
 - **date:** 2026-04-06
-- **status:** open
+- **status:** closed
+- **closed_date:** 2026-04-06
 - **priority:** P1
 - **signal:** structural_design
 - **primary_owner:** Architect
@@ -2248,11 +2262,13 @@
 - **constraints:**
   - Replay must remain valid.
   - If violated → shard-local correctness.
+- **resolution:** Canonical structural design written at `canonical/governance/version_interoperability.md`. Defines version binding rules with 5 required fields (§1), 5-step schema negotiation protocol with lower-version-wins downgrade (§2), compatibility matrix with compatible/incompatible change classifications and non-transitive rule (§3), cross-version replay contract with DivergenceDiff output (§4), mixed-version decision consistency conditions (§5), 5 fail-closed failure modes (§6), and 8 testable conditions (§7). QA PASS 9/9. Truth-cleared 2026-04-06.
 
 ## WQ-161 — Operator Control Surface
 
 - **date:** 2026-04-06
-- **status:** open
+- **status:** closed
+- **closed_date:** 2026-04-06
 - **priority:** P1
 - **signal:** structural_design
 - **primary_owner:** Architect
@@ -2270,11 +2286,13 @@
 - **constraints:**
   - No override of admissibility.
   - If violated → human bypass.
+- **resolution:** Canonical structural design written at `canonical/governance/operator_control_surface.md`. Defines 3 operator verbs — observe/classify/propose (§1), 3 read-only views — decision replay, denial aggregation, criteria diff (§2), proposal pipeline through normal admissibility with no preferential treatment (§3), classification as non-authoritative annotation (§4), immutable append-only audit trail (§5), operator-influence vs system-authority boundary (§6), and 7 named failure modes including HUMAN_BYPASS and ADMISSIBILITY_OVERRIDE. QA PASS 7/7. Truth-cleared 2026-04-06.
 
 ## WQ-162 — Denial Aggregation & Triage
 
 - **date:** 2026-04-06
-- **status:** open
+- **status:** closed
+- **closed_date:** 2026-04-06
 - **priority:** P2
 - **signal:** validation
 - **primary_owner:** QA Tester
@@ -2291,11 +2309,13 @@
 - **constraints:**
   - No sampling bias.
   - If violated → silent systemic failure.
+- **resolution:** Aggregation utility at `runtime/admissibility/denial_aggregation.py`. `DenialAggregator` with static methods for grouping by failure type, bind point, source, and composite key. `detect_spikes()` compares current-window rate against baseline. `detect_recurrence()` flags keys appearing across threshold fraction of windows. `triage()` produces priority-ordered list with spike/recurrence bonuses and deterministic tie-breaking. No sampling bias — every record counted exactly once (6 dedicated tests verify). 28 tests in `runtime/admissibility/test_wq162_denial_aggregation.py`, all passing. Truth-cleared 2026-04-06.
 
 ## WQ-163 — Evidence Surface Expansion
 
 - **date:** 2026-04-06
-- **status:** open
+- **status:** closed
+- **closed_date:** 2026-04-06
 - **priority:** P2
 - **signal:** validation
 - **primary_owner:** QA Tester
@@ -2313,11 +2333,13 @@
 - **constraints:**
   - Must use real packets.
   - If violated → false confidence.
+- **resolution:** Test suite at `runtime/admissibility/test_wq163_evidence_surface.py`. 52 tests across 4 classes: replay-based failure reproduction (10 tests), adversarial cross-layer scenarios (12 tests), multi-criterion interactions (7 tests), evidence surface coverage with parametrized criterion combinations (23 tests). All tests use real `AdmissibilityDecisionPacket` structures — zero mocks. Covers all 6 criteria in pass/fail/indeterminate states, all 15 pairwise fail combinations, N-replay stability, and criterion ordering independence. All 52 tests passing. Truth-cleared 2026-04-06.
 
 ## WQ-164 — Vocabulary Consistency Enforcement
 
 - **date:** 2026-04-06
-- **status:** open
+- **status:** closed
+- **closed_date:** 2026-04-06
 - **priority:** P2
 - **signal:** implementation
 - **primary_owner:** Engineering
@@ -2334,11 +2356,13 @@
 - **constraints:**
   - No synonym drift.
   - If violated → human misinterpretation.
+- **resolution:** Implemented at `runtime/canonical/vocabulary.py`. `CANONICAL_VOCABULARY` registry with 55 canonical terms extracted from governance docs (admissibility outcomes, signal names, turn classes, bind points, denial types, role names, execution statuses, artifact lifecycle states). `SYNONYM_MAP` with 63 variant-to-canonical mappings. `validate_term()`, `resolve_synonym()`, `scan_text_for_violations()` with prohibited phrase detection per WQ-142 §2, schema field name exceptions, `scan_file_for_violations()`, `scan_directory_for_violations()`, and `vocabulary_report()`. 51 tests in `runtime/canonical/test_vocabulary.py`, all passing. QA PASS. Truth-cleared 2026-04-06.
 
 ## WQ-165 — Authority Legitimacy Contract
 
 - **date:** 2026-04-06
-- **status:** open
+- **status:** closed
+- **closed_date:** 2026-04-06
 - **priority:** P1
 - **signal:** structural_design
 - **primary_owner:** Architect
@@ -2346,6 +2370,7 @@
   - Engineering
   - QA Tester
 - **source:** adjudication determinism — admissibility evaluation must not begin without verified authority legitimacy
+- **resolution:** Canonical structural design written at `canonical/governance/authority_legitimacy_contract.md` (12 sections). Defines AuthorityLegitimacyContract as pre-adjudication precondition (§1), AuthorityLegitimacyPacket with 10 frozen fields (§2), 6-outcome enum — legitimate/illegitimate/degraded/revoked/superseded/unresolved (§3), continuity rules with 4 persistence types and handoff requirements (§4), degradation rules with 5 conditions (§5), context-validity with scope containment and no cross-domain transfer (§6), revocation/supersession with fail-closed semantics including pending states (§7), replayable pure evaluation function with short-circuit ordering (§8), AuthorityLegitimacyResult bound into adjudication packet (§9), AuthorityDenialRecord as named pre-adjudication artifact (§10), pipeline integration with no-bypass rule (§11), and 4 verification cases (§12). All 5 success criteria and 4 constraints satisfied. QA PASS 17/17. Truth-cleared 2026-04-06.
 - **goal:**
   - Define and enforce a pre-adjudication authority legitimacy layer that determines whether an actor holds legitimate authority over a given state before admissibility evaluation can begin.
 - **tasks:**

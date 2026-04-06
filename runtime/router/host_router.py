@@ -32,6 +32,7 @@ from ..signal.continuation_validator import (
 )
 from ..admissibility.admissibility_gate import AdmissibilityGate
 from ..admissibility.admissibility_closure import AdmissibilityClosureGuard
+from ..admissibility.decision_packet import FreshnessToken
 from ..skills.skill_loader import SkillMetadata
 from .app_state import AppState, AdmissibilityResult, AttestationPayload, DenialRecord, IntegrityResult, IntegritySnapshot, PendingConfirmation, PermissionDecision
 
@@ -121,6 +122,12 @@ class HostRouter:
     # within this many turns, the pending confirmation expires (fail-closed).
     ASK_CONFIRMATION_TURN_WINDOW: int = 3
 
+    # WQ-154 — Freshness contract defaults.
+    # TTL: maximum age in seconds before a candidate is considered stale.
+    # Skew tolerance: allowed clock difference between nodes.
+    FRESHNESS_TTL_SECONDS: int = 300
+    FRESHNESS_SKEW_TOLERANCE_SECONDS: int = 5
+
     def __init__(
         self,
         runtime_root: str | Path,
@@ -193,6 +200,10 @@ class HostRouter:
         self._signal_engine = _SignalEngine()
         self._continuation_validator = _ContinuationValidator()
 
+        # WQ-154 — Current freshness token. Constructed once per route() call.
+        # None until the first route() invocation.
+        self._current_freshness_token: FreshnessToken | None = None
+
         # WQ-067 — Admissibility gate. Single owner, non-overridable.
         # Evaluates at pre-routing and commit-boundary points every turn.
         self._admissibility_gate = AdmissibilityGate()
@@ -244,6 +255,17 @@ class HostRouter:
 
         # WQ-074 — Increment monotonic turn counter for context-pressure tracking.
         self.app_state.turn_number += 1
+
+        # WQ-154 — Bind time once at evaluation entry.
+        # This is the single wall-clock read for the entire evaluation pass.
+        # No further datetime.now() calls are permitted during evaluation.
+        _evaluation_time = datetime.now(timezone.utc).isoformat()
+        self._current_freshness_token = FreshnessToken(
+            evaluated_at=_evaluation_time,
+            time_source="system_utc",
+            ttl_seconds=self.FRESHNESS_TTL_SECONDS,
+            skew_tolerance_seconds=self.FRESHNESS_SKEW_TOLERANCE_SECONDS,
+        )
 
         # WQ-076 — Resolve pending `ask` confirmation before normal routing.
         _pending = self.app_state.pending_confirmation
