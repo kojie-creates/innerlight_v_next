@@ -52,7 +52,7 @@ def _make_router(*, conversation_handler=None) -> HostRouter:
     router.schemas = {}
     router.verifier = MagicMock()
     router.host_environment = {}
-    router.app_state = AppState(runtime_run_id="test-wq148")
+    router.app_state = AppState(runtime_run_id="test-wq148", _test_mode=True)
     router.last_event_state = {}
     router.runtime_health_state = {}
     router.pending_state_packet = {}

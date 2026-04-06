@@ -190,8 +190,13 @@ _BOUNDARY_WRITERS: frozenset[str] = frozenset({
 })
 
 # Internal control fields exempt from boundary enforcement.
+# _test_mode is included so that __setattr__ does not intercept it — it is
+# set only during dataclass __init__ (init window) and must not be writable
+# after that. The exemption here ensures the guard itself doesn't crash when
+# inspecting _test_mode during __setattr__ evaluation.
 _BOUNDARY_EXEMPT_FIELDS: frozenset[str] = frozenset({
     "_initializing",
+    "_test_mode",
 })
 
 
@@ -309,6 +314,15 @@ class AppState:
     # None until first blocked transition this session.
     last_denial_record: "DenialRecord | None" = field(default=None)
 
+    # WQ-149 — Constructor-injected test-mode flag.
+    # _test_mode=True permits direct AppState mutation from test fixtures without
+    # requiring authorized module position. Not toggleable after construction.
+    # Non-observable: absent from repr, comparison, and all runtime/debug surfaces.
+    # Replaces the ambient sys.modules/"pytest" check removed by WQ-149.
+    # Must be the last field before the control fields so it receives its value
+    # during the dataclass __init__ window before __post_init__ closes it.
+    _test_mode: bool = field(default=False, init=True, repr=False, compare=False)
+
     # WQ-093 — Boundary enforcement init flag.
     # True during __init__ only; allows dataclass field initialization
     # from any caller. Set to False by __post_init__.
@@ -319,7 +333,26 @@ class AppState:
         object.__setattr__(self, "_initializing", False)
 
     def __setattr__(self, name: str, value: object) -> None:
-        # Always allow writes to exempt control fields.
+        # Always allow writes to exempt control fields (_initializing, _test_mode).
+        # _test_mode is in _BOUNDARY_EXEMPT_FIELDS so the guard does not intercept
+        # it during dataclass __init__. After __post_init__ closes _initializing,
+        # any attempt to write _test_mode goes through this branch — which means
+        # it is silently allowed by the exempt path. To enforce immutability of
+        # _test_mode post-construction, we block it explicitly here.
+        if name == "_test_mode":
+            # Allow only during the init window (before __post_init__ runs).
+            try:
+                initializing = object.__getattribute__(self, "_initializing")
+            except AttributeError:
+                initializing = True  # very early in __init__
+            if initializing:
+                object.__setattr__(self, name, value)
+                return
+            # Post-init: _test_mode is frozen. Raise to signal immutability.
+            raise BoundaryViolationError(
+                "_test_mode cannot be set after AppState construction."
+            )
+
         if name in _BOUNDARY_EXEMPT_FIELDS:
             object.__setattr__(self, name, value)
             return
@@ -329,14 +362,12 @@ class AppState:
             object.__setattr__(self, name, value)
             return
 
-        # Enforce boundary: caller module must be an authorized writer.
-        # Test fixtures are exempt: when pytest is active, test modules
-        # may mutate AppState directly for fixture setup without restriction.
-        import sys
-        if "pytest" in sys.modules:
+        # WQ-149 — Test-mode exemption via constructor-injected flag only.
+        if object.__getattribute__(self, "_test_mode"):
             object.__setattr__(self, name, value)
             return
 
+        # Enforce boundary: caller module must be an authorized writer.
         frame = inspect.stack()[1]
         caller_module: str = frame[0].f_globals.get("__name__", "") or ""
         if caller_module not in _BOUNDARY_WRITERS:
