@@ -1,7 +1,7 @@
 ---
 authority: derived
-source: raw/canonical--governance--denial_as_artifact.md
-last_updated: 2026-04-06
+source: raw/canonical--governance--denial_as_artifact.md, raw/governance--denial_as_artifact.md
+last_updated: 2026-04-07
 ---
 
 # Denial as Artifact — Provable Non-Event (WQ-147)

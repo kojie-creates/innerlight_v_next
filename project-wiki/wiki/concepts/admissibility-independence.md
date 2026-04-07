@@ -1,7 +1,7 @@
 ---
 authority: derived
-source: raw/canonical--governance--admissibility_independence.md
-last_updated: 2026-04-06
+source: raw/canonical--governance--admissibility_independence.md, raw/governance--admissibility_independence.md
+last_updated: 2026-04-07
 ---
 
 # Admissibility Independence — Non-Derivability Invariant (WQ-144)

@@ -1,7 +1,7 @@
 ---
 authority: derived
-source: raw/canonical--governance--admissibility_schema.md
-last_updated: 2026-04-06
+source: raw/canonical--governance--admissibility_schema.md, raw/governance--admissibility_schema.md
+last_updated: 2026-04-07
 ---
 
 # Admissibility Schema (WQ-146)
