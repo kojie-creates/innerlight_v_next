@@ -164,6 +164,71 @@ signal_phrases:         list[string]  # identity-specific phrases the agent uses
 | sovereign                 | Sovereign            | Sovereign          |
 | technical_systems_engineer| Steward of Systems   | Steward of Systems |
 
+### 3.3 Claude Code Agent File Format
+
+When client agents are rendered as Claude Code subagent files (for `/client` build output),
+the following format is required.
+
+#### 3.3.1 File Structure
+
+```markdown
+---
+name: {archetype-slug}          # kebab-case slug derived from archetype
+                                # examples: "weaver", "steward-of-process"
+description: {one-line}         # one-line functional description
+                                # must describe what the agent does for this client
+---
+
+{Direct imperative instructions}
+
+## Conversation Starters
+
+- "{starter_1}"
+- "{starter_2}"
+- "{starter_3}"
+- "{starter_4}"
+```
+
+#### 3.3.2 Format Rules
+
+1. **YAML frontmatter** — file MUST begin with `---` delimited YAML containing exactly
+   `name` (kebab-case slug) and `description` (one-line string). No other frontmatter
+   fields are permitted.
+2. **Body** — direct imperative text. No `**Name:**`, `**Description:**`, or
+   `**Instructions:**` bold-label wrappers. No schema blocks or boilerplate role
+   descriptions. The first line of body MUST be: `You are {Display Name}, {client}'s
+   {Archetype} agent.`
+3. **Conversation starters** — rendered as a `## Conversation Starters` markdown section
+   with exactly 4 bulleted entries. Not bold-label format.
+4. **No other metadata in body** — all metadata lives in frontmatter. The body contains
+   only instructions and conversation starters.
+
+#### 3.3.3 File Naming Convention
+
+Client agent files use archetype-based naming: `{NN}_{archetype_slug}.md`
+
+| Sequence | Archetype Slug        | Filename                       |
+|----------|-----------------------|--------------------------------|
+| 01       | weaver                | `01_weaver.md`                 |
+| 02       | mystic                | `02_mystic.md`                 |
+| 03       | steward_of_process    | `03_steward_of_process.md`     |
+| 04       | teacher               | `04_teacher.md`                |
+| 05       | protector             | `05_protector.md`              |
+| 06       | sovereign             | `06_sovereign.md`              |
+| 07       | steward_of_systems    | `07_steward_of_systems.md`     |
+
+#### 3.3.4 AGENT_SPECS to Archetype Filename Mapping
+
+| Current AGENT_SPECS Name          | Archetype        | Target Filename                |
+|-----------------------------------|------------------|--------------------------------|
+| creation_agent                    | Weaver           | `01_weaver.md`                 |
+| opportunity_scout                 | Mystic           | `02_mystic.md`                 |
+| production_stabilizer             | Steward of Process | `03_steward_of_process.md`   |
+| distribution_amplifier            | Teacher          | `04_teacher.md`                |
+| identity_guardian                 | Protector        | `05_protector.md`              |
+| sovereign                        | Sovereign        | `06_sovereign.md`              |
+| technical_systems_engineer        | Steward of Systems | `07_steward_of_systems.md`   |
+
 ---
 
 ## 4. Archetype Registry

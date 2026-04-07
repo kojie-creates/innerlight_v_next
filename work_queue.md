@@ -93,7 +93,7 @@
   - Must not allow implicit pass or degraded mode
   - Frozen invariant: denial must equal non-event (no state transition)
 - **blocked_by:** WQ-145, WQ-146
-- **resolution:** Canonical structural design written at `canonical/governance/denial_as_artifact.md` (253 lines). Defines denial artifact as provable non-event (Section 1), token model — dispatch_cleared never set on block path (Section 2), three observable signals — token absence, execution path not entered, DenialRecord emitted (Section 3), DenialRecord structure with all required fields including token_issued and execution_path_entered as Literal[False] structural invariants (Section 4), logging layer via _record_event() with admissibility_denial event type for external verifiability without AppState access (Section 5), runtime integration point table mapping all eight block sites (Section 6), audit layer reconstruction via event log (Section 7), and verification step constructible without protected file modification (Section 8). All four success criteria satisfied. Truth-cleared 2026-04-06.
+- **resolution:** Canonical structural design written at `canonical/governance/denial_as_artifact.md` (253 lines). Defines denial artifact as provable non-event (Section 1), token model — dispatch_cleared never set on block path (Section 2), three observable signals — token absence, execution path not entered, DenialRecord emitted (Section 3), DenialRecord structure with all required fields including token_issued and execution_path_entered as Literal[False] structural invariants (Section 4), logging layer via \_record_event() with admissibility_denial event type for external verifiability without AppState access (Section 5), runtime integration point table mapping all eight block sites (Section 6), audit layer reconstruction via event log (Section 7), and verification step constructible without protected file modification (Section 8). All four success criteria satisfied. Truth-cleared 2026-04-06.
 
 ---
 
@@ -179,7 +179,7 @@
   - No shared mutable state between execution and admissibility layers
   - No fallback to execution-layer validation logic
   - Frozen invariant: admissibility independence must hold across all system extensions
-- **resolution:** Canonical structural design written at `canonical/governance/admissibility_independence.md` (175 lines). Defines non-derivability invariant (Section 1), audits all three coupling vectors — shared state, shared inference logic, shared authority source (Section 2), defines independent adjudication layer with gate instantiation, authority origin, and evaluation mechanism (Section 3), specifies interface contract — execution path submits state, admissibility layer returns result, gate never writes evaluation inputs (Section 4), enumerates isolation guarantees — execution path cannot write last_admissibility_result, produce AdmissibilityResult for itself, set dispatch_cleared, bypass gate, or modify _BOUNDARY_WRITERS at runtime (Section 5), maps all runtime boundaries with verified line numbers (Section 6), and defines verification step constructible without protected file modification (Section 7). All four success criteria satisfied. Truth-cleared 2026-04-06.
+- **resolution:** Canonical structural design written at `canonical/governance/admissibility_independence.md` (175 lines). Defines non-derivability invariant (Section 1), audits all three coupling vectors — shared state, shared inference logic, shared authority source (Section 2), defines independent adjudication layer with gate instantiation, authority origin, and evaluation mechanism (Section 3), specifies interface contract — execution path submits state, admissibility layer returns result, gate never writes evaluation inputs (Section 4), enumerates isolation guarantees — execution path cannot write last_admissibility_result, produce AdmissibilityResult for itself, set dispatch_cleared, bypass gate, or modify \_BOUNDARY_WRITERS at runtime (Section 5), maps all runtime boundaries with verified line numbers (Section 6), and defines verification step constructible without protected file modification (Section 7). All four success criteria satisfied. Truth-cleared 2026-04-06.
 
 ---
 
@@ -1480,7 +1480,7 @@
   - `runtime/enforcement/drift_detection.py` (new) — DriftEvent, DriftReport, sha256_file(), check_runpack_drift(), check_all_manifests(), assert_no_drift(), DriftBlockError
   - `runtime/agents/verifier_agent.py` (modified) — shell_contract check corrected to generic "command: " prefix for VPS-004 parity
   - `tests/test_verification_parity_suite.py` (new) — 8-case VPS conformance suite, all 8 pass deterministically
-  QA PASS (8/8 VPS, all behavioral checks). RTK truth_cleared.
+    QA PASS (8/8 VPS, all behavioral checks). RTK truth_cleared.
 - **goal:**
   - Implement all enforcement gaps across the 13 governance contracts.
 - **tasks:**
@@ -1998,7 +1998,7 @@
 - **date:** 2026-04-06
 - **status:** closed
 - **closed_date:** 2026-04-06
-- **resolution:** Implemented at `runtime/admissibility/decision_packet.py`. `AdmissibilityDecisionPacket` (frozen dataclass) carries candidate_snapshot, authority_snapshot, canonical_snapshot_ref, freshness_token, evidence_bundle, packet_id, packet_schema_version. Six criterion pure functions (provenance, authority_class, canonical_alignment, freshness, source_grounding, admissibility_class) each return `CriterionResult` enum (pass_/fail/indeterminate). Resolution rules: fail takes precedence over indeterminate; indeterminate without fail → unresolved; all pass → admitted. Canonical serialization via `compute_packet_hash` (SHA-256 over sorted-key JSON, ASCII-safe, deterministic). `/replay_decision` verifies hash integrity then re-evaluates all 6 criteria, returning `ReplayResult` with `matched`, `hash_verified`, and `mismatch_reason`. No ambient state reads in any criterion function. Test suite at `runtime/admissibility/test_decision_packet.py`: 60 tests, 60 passed. Full admissibility suite: 297 tests, 297 passed (zero regressions). QA PASS. RTK truth_cleared.
+- **resolution:** Implemented at `runtime/admissibility/decision_packet.py`. `AdmissibilityDecisionPacket` (frozen dataclass) carries candidate*snapshot, authority_snapshot, canonical_snapshot_ref, freshness_token, evidence_bundle, packet_id, packet_schema_version. Six criterion pure functions (provenance, authority_class, canonical_alignment, freshness, source_grounding, admissibility_class) each return `CriterionResult` enum (pass*/fail/indeterminate). Resolution rules: fail takes precedence over indeterminate; indeterminate without fail → unresolved; all pass → admitted. Canonical serialization via `compute_packet_hash` (SHA-256 over sorted-key JSON, ASCII-safe, deterministic). `/replay_decision` verifies hash integrity then re-evaluates all 6 criteria, returning `ReplayResult` with `matched`, `hash_verified`, and `mismatch_reason`. No ambient state reads in any criterion function. Test suite at `runtime/admissibility/test_decision_packet.py`: 60 tests, 60 passed. Full admissibility suite: 297 tests, 297 passed (zero regressions). QA PASS. RTK truth_cleared.
 - **priority:** P1
 - **signal:** structural_design
 - **primary_owner:** Architect
@@ -2398,3 +2398,39 @@
   - Authority must be bound to context and cannot travel across domains by assumption.
   - Revocation and supersession must fail closed.
   - If violated → the system can deterministically admit structurally valid but illegitimate outcomes.
+
+## WQ-166 — Claude Code Agent File Format for /client Build
+
+- **date:** 2026-04-06
+- **status:** closed
+- **closed_date:** 2026-04-06
+- **resolution:** `agent_definition_schema.md` §3.3 added defining Claude Code agent file format (YAML frontmatter, imperative body, `## Conversation Starters` section). `profile_resolver.py` updated: `_agent_prompt_text()` now produces Claude Code subagent format with YAML frontmatter (`name`, `description`), direct imperative instructions (no bold labels), and markdown conversation starters. AGENT_SPECS filenames updated to archetype-based naming (01_weaver.md through 07_steward_of_systems.md). `_to_kebab_case()` helper added for frontmatter name field. All 7 output files validated: valid frontmatter, no banned patterns, deployable to `.claude/agents/` without modification. QA PASS. Truth-cleared 2026-04-06.
+- **priority:** P2
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:**
+  - Engineering
+  - QA Tester
+- **source:** Product direction — when `/client [slug]` runs, the `agent_prompts/` output should produce Claude Code subagent files (`.md` with YAML frontmatter) deployable directly to `.claude/agents/` without reformatting
+- **goal:**
+  - Specify the output format for `artifacts/delivered/[slug]/agent_prompts/` files so they are valid Claude Code subagent definitions
+  - Format: YAML frontmatter block (`name`, `description`) + direct instruction body + conversation starters
+  - No schema repetition, no boilerplate role descriptions — instructions are direct and imperative
+  - One file per archetype, named `01_weaver.md` through `07_steward_of_systems.md`
+- **tasks:**
+  - Architect: define `claude_code_agent_format` rule in `canonical/governance/agent_definition_schema.md` section 3 (Client Agent Extensions)
+  - Architect: specify file naming convention for `agent_prompts/` output (`01_[archetype_slug].md`)
+  - Engineering: update `artifact_builder.md` to reference the format rule for step 3 (generate agent prompt files)
+  - Engineering: update any pipeline agent generation logic to produce the Claude Code format
+  - QA Tester: verify that `/client [slug]` produces 7 files in `artifacts/delivered/[slug]/agent_prompts/` matching the Claude Code subagent schema
+- **success_criteria:**
+  - 7 `.md` files produced in `agent_prompts/` per `/client` run
+  - Each file has valid YAML frontmatter with `name` and `description`
+  - Each file body contains direct imperative instructions (no schema block repetition)
+  - Each file contains exactly 4 conversation starters grounded in the client's actual work
+  - Files are valid Claude Code subagent definitions — can be dropped into `.claude/agents/<slug>/` and used without modification
+- **constraints:**
+  - `canonical/` files are read-only — Architect must produce a governance amendment, not direct edits
+  - Format must match the established pattern from george/01_spec_architect.md through 07_rails_keeper.md
+  - Do not change the delivery path — files remain in `artifacts/delivered/[slug]/agent_prompts/`
+  - Existing `/client` build contract stages 1, 2, 4–8 are unchanged
