@@ -349,6 +349,62 @@ def _to_kebab_case(name: str) -> str:
     return name.lower().replace(" ", "-")
 
 
+def _resolve_agent_spec(
+    static_spec: dict[str, Any],
+    adapted_agents: list[dict[str, Any]] | None,
+) -> dict[str, Any]:
+    """Merge an adapted agent spec over the static spec for a given archetype.
+
+    If *adapted_agents* is ``None`` or contains no entry whose ``archetype``
+    matches *static_spec*, the static spec is returned unchanged.  Individual
+    adapted fields that are missing or empty fall back to the static value.
+    ``archetype`` and ``filename`` are always taken from the static spec
+    (contract §2, §4.1).
+    """
+    if not adapted_agents:
+        return static_spec
+
+    archetype = static_spec["archetype"]
+    adapted: dict[str, Any] | None = None
+    for entry in adapted_agents:
+        if entry.get("archetype") == archetype:
+            adapted = entry
+            break
+    if adapted is None:
+        return static_spec
+
+    # Validate minimum schema invariants (§4.1).
+    principles = adapted.get("adapted_operating_principles")
+    starters = adapted.get("adapted_starters")
+    if (
+        not isinstance(principles, list)
+        or len(principles) < 4
+        or not isinstance(starters, list)
+        or len(starters) != 4
+    ):
+        return static_spec
+
+    # Build merged spec — immutable fields from static, rest from adapted with
+    # fallback to static when an adapted field is empty/missing.
+    def _pick(adapted_key: str, static_key: str) -> Any:
+        val = adapted.get(adapted_key)  # type: ignore[union-attr]
+        if val and (not isinstance(val, str) or val.strip()):
+            return val
+        return static_spec[static_key]
+
+    return {
+        "filename": static_spec["filename"],
+        "archetype": static_spec["archetype"],
+        "name": _pick("adapted_name", "name"),
+        "purpose": _pick("adapted_description", "purpose"),
+        "instructions": adapted.get("adapted_instructions", ""),
+        "operating_principles": principles,
+        "starters": _pick("adapted_starters", "starters"),
+        "boundaries": _pick("adapted_boundaries", "boundaries"),
+        "_adapted": True,
+    }
+
+
 def _agent_prompt_text(
     display_name: str, payload: dict[str, Any], spec: dict[str, Any]
 ) -> str:
@@ -361,10 +417,7 @@ def _agent_prompt_text(
 
     archetype = spec["archetype"]
     agent_name = spec["name"]
-
-    # Build the Instructions narrative
-    instructions_template = _ARCHETYPE_INSTRUCTIONS.get(archetype, spec["purpose"])
-    instructions_body = instructions_template.replace("{display_name}", display_name)
+    is_adapted = spec.get("_adapted", False)
 
     signal_phrases_line = ""
     if signal_phrases:
@@ -374,17 +427,38 @@ def _agent_prompt_text(
             f"use these phrases verbatim: {phrases}."
         )
 
-    body = (
-        f"You are {agent_name}, {display_name}'s {archetype} agent.\n\n"
-        f"{instructions_body} "
-        f"{display_name}'s primary focus is {primary_use_case}. "
-        f"Their audience is {target_audience}. "
-        f"The friction they face right now is {friction}. "
-        f"The outcome they're working toward is {desired_outcome}. "
-        f"Context: {profile_context} "
-        f"{spec['boundaries']}"
-        f"{signal_phrases_line}"
-    )
+    if is_adapted:
+        # Adapted path — instructions and principles come pre-built from model
+        # inference upstream (contract §5).
+        instructions_body = spec.get("instructions", "")
+        principles = spec.get("operating_principles", [])
+        principles_block = ""
+        if principles:
+            items = "\n".join(f"- {p}" for p in principles)
+            principles_block = f"\n\n## Operating Principles\n\n{items}"
+
+        body = (
+            f"{instructions_body}"
+            f"{signal_phrases_line}"
+            f"{principles_block}\n\n"
+            f"{spec['boundaries']}"
+        )
+    else:
+        # Static path — construct instructions from archetype templates.
+        instructions_template = _ARCHETYPE_INSTRUCTIONS.get(archetype, spec["purpose"])
+        instructions_body = instructions_template.replace("{display_name}", display_name)
+
+        body = (
+            f"You are {agent_name}, {display_name}'s {archetype} agent.\n\n"
+            f"{instructions_body} "
+            f"{display_name}'s primary focus is {primary_use_case}. "
+            f"Their audience is {target_audience}. "
+            f"The friction they face right now is {friction}. "
+            f"The outcome they're working toward is {desired_outcome}. "
+            f"Context: {profile_context} "
+            f"{spec['boundaries']}"
+            f"{signal_phrases_line}"
+        )
 
     starters = "\n".join(f'- "{item}"' for item in spec["starters"])
 
@@ -437,7 +511,9 @@ def _materialize_cached_profile(slug: str, payload: dict[str, Any]) -> Path:
         _build_reflection_markdown(slug, payload), encoding="utf-8"
     )
 
-    for spec in AGENT_SPECS:
+    adapted_agents: list[dict[str, Any]] | None = payload.get("adapted_agents")
+    for static_spec in AGENT_SPECS:
+        spec = _resolve_agent_spec(static_spec, adapted_agents)
         (prompts_dir / spec["filename"]).write_text(
             _agent_prompt_text(display_name, payload, spec),
             encoding="utf-8",
