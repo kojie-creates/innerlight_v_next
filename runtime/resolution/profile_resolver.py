@@ -522,12 +522,14 @@ def _materialize_cached_profile(slug: str, payload: dict[str, Any]) -> Path:
     # Domain adaptation: if no pre-supplied adapted_agents, attempt model
     # inference per canonical/governance/domain_adaptation_contract.md section 5.
     if not adapted_agents:
-        logger.info("Attempting domain adaptation for %s", slug)
-        adapted_agents = generate_adapted_agents(payload, AGENT_SPECS)
-        if adapted_agents:
-            logger.info("Domain adaptation succeeded for %s (%d agents)", slug, len(adapted_agents))
-        else:
-            logger.info("Domain adaptation unavailable for %s — using static specs", slug)
+        import sys
+        print(f"[domain_adapt] ANTHROPIC_API_KEY present: {bool(os.environ.get('ANTHROPIC_API_KEY'))}", file=sys.stderr)
+        try:
+            adapted_agents = generate_adapted_agents(payload, AGENT_SPECS)
+            print(f"[domain_adapt] result: {len(adapted_agents) if adapted_agents else 'None'}", file=sys.stderr)
+        except Exception as exc:
+            print(f"[domain_adapt] exception: {exc}", file=sys.stderr)
+            adapted_agents = None
 
     for static_spec in AGENT_SPECS:
         spec = _resolve_agent_spec(static_spec, adapted_agents)
