@@ -142,6 +142,24 @@ _REQUIRED_ADAPTED_KEYS = {
 }
 
 
+_KEY_ALIASES: dict[str, str] = {
+    "name": "adapted_name",
+    "description": "adapted_description",
+    "instructions": "adapted_instructions",
+    "operating_principles": "adapted_operating_principles",
+    "starters": "adapted_starters",
+    "boundaries": "adapted_boundaries",
+}
+
+
+def _normalize_keys(spec: dict[str, Any]) -> dict[str, Any]:
+    """Map common model shorthand keys to the adapted_* canonical form."""
+    out = {}
+    for k, v in spec.items():
+        out[_KEY_ALIASES.get(k, k)] = v
+    return out
+
+
 def _validate_adapted_specs(
     specs: list[dict[str, Any]],
     agent_specs: list[dict[str, Any]],
@@ -153,6 +171,8 @@ def _validate_adapted_specs(
 
     expected_archetypes = {s["archetype"] for s in agent_specs}
     seen_archetypes: set[str] = set()
+
+    specs = [_normalize_keys(s) if isinstance(s, dict) else s for s in specs]
 
     for spec in specs:
         if not isinstance(spec, dict):
@@ -217,7 +237,7 @@ def generate_adapted_agents(
     try:
         client = anthropic.Anthropic(api_key=api_key)
         response = client.messages.create(
-            model="claude-sonnet-4-20250514",
+            model="claude-haiku-4-5-20251001",
             max_tokens=8192,
             system=_SYSTEM_PROMPT,
             messages=messages,
