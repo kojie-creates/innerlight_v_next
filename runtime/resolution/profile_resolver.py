@@ -546,49 +546,10 @@ def profile_resolver(slug: str) -> dict[str, Any] | None:
     if not _is_build_ready_profile_payload(cache_payload):
         return None
 
-    staged = STAGED_ROOT / slug
-    needs_materialize = not staged.exists()
-
-    if not needs_materialize:
-        required_paths = [
-            staged / "profile.json",
-            staged / "profession_os.md",
-            staged / "reflection.md",
-            staged / "agent_prompts",
-        ]
-        if not all(path.exists() for path in required_paths):
-            needs_materialize = True
-
-    # Re-materialize if adaptation is now available but prompts are static.
-    # Detect by checking whether any existing prompt contains the adapted
-    # frontmatter pattern (adapted agents use domain-specific names that
-    # differ from the static AGENT_SPECS names).
-    if not needs_materialize and os.environ.get("ANTHROPIC_API_KEY", "").strip():
-        prompts_dir = staged / "agent_prompts"
-        if prompts_dir.is_dir():
-            static_names = {s["name"] for s in AGENT_SPECS}
-            any_adapted = False
-            for prompt_file in prompts_dir.glob("*.md"):
-                try:
-                    head = prompt_file.read_text(encoding="utf-8")[:500]
-                    # If the name: field doesn't match any static name, it's adapted
-                    for line in head.split("\n"):
-                        if line.startswith("name:"):
-                            kebab_name = line.split(":", 1)[1].strip()
-                            static_kebabs = {_to_kebab_case(n) for n in static_names}
-                            if kebab_name not in static_kebabs:
-                                any_adapted = True
-                                break
-                    if any_adapted:
-                        break
-                except Exception:
-                    continue
-            if not any_adapted:
-                logger.info("API key present but prompts are static — re-materializing %s", slug)
-                needs_materialize = True
-
-    if needs_materialize:
-        staged = _materialize_cached_profile(slug, cache_payload)  # type: ignore[arg-type]
+    # Always materialize — domain adaptation requires a fresh build when
+    # an API key is available. This is a build-time operation (contract §5.3)
+    # and the cost of re-materializing is low.
+    staged = _materialize_cached_profile(slug, cache_payload)  # type: ignore[arg-type]
 
     return {
         "slug": slug,
