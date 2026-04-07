@@ -1246,6 +1246,12 @@ router = HostRouter(
     profile_resolver=profile_resolver,
 )
 
+# WQ-145 — Execution boundary gate (bind point 1.3).
+# Wraps registered handlers with execution proof enforcement.
+# Does not modify host_router.py or admissibility_gate.py.
+from runtime.admissibility.execution_boundary_gate import install_execution_boundary
+install_execution_boundary(router)
+
 # WQ-073 — Register session-end extraction as a process-exit handler.
 # Handles the implicit termination boundary (process close / host shutdown).
 # Explicit termination boundaries (user exit, session reset) call handle_session_end()
