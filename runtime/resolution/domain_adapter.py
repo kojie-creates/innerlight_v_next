@@ -18,17 +18,19 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-# Load .env from server/ if ANTHROPIC_API_KEY not already in environment.
+# Load .env if ANTHROPIC_API_KEY not already in environment.
 if not os.environ.get("ANTHROPIC_API_KEY"):
-    _env_path = Path(__file__).resolve().parents[2] / "server" / ".env"
-    if _env_path.is_file():
-        for _line in _env_path.read_text(encoding="utf-8").splitlines():
-            _line = _line.strip()
-            if _line and not _line.startswith("#") and "=" in _line:
-                _key, _, _val = _line.partition("=")
-                _key, _val = _key.strip(), _val.strip()
-                if _key and _key not in os.environ:
-                    os.environ[_key] = _val
+    _runtime_root = Path(__file__).resolve().parents[2]
+    for _env_path in [_runtime_root / ".env", _runtime_root / "server" / ".env"]:
+        if _env_path.is_file():
+            for _line in _env_path.read_text(encoding="utf-8").splitlines():
+                _line = _line.strip()
+                if _line and not _line.startswith("#") and "=" in _line:
+                    _key, _, _val = _line.partition("=")
+                    _key, _val = _key.strip(), _val.strip()
+                    if _key and _key not in os.environ:
+                        os.environ[_key] = _val
+            break
 
 # ---------------------------------------------------------------------------
 # Adaptation prompt
