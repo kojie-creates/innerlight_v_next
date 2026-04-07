@@ -207,7 +207,7 @@ class InnerLightMCPServer:
                 cwd=str(self.runtime_root),
                 capture_output=True,
                 text=True,
-                timeout=60,
+                timeout=120,
                 check=False,
                 env=env,
             )
@@ -216,7 +216,7 @@ class InnerLightMCPServer:
                 "ok": False,
                 "error_type": "runtime_timeout",
                 "message": "InnerLight command timed out.",
-                "timeout_seconds": 60,
+                "timeout_seconds": 120,
                 "stdout": exc.stdout or "",
                 "stderr": exc.stderr or "",
             }
