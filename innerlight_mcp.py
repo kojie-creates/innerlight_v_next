@@ -39,10 +39,25 @@ from typing import Any
 from fastmcp import FastMCP
 
 # ---------------------------------------------------------------------------
-# Constants
+# .env loader — load keys before any other constant reads os.environ
 # ---------------------------------------------------------------------------
 
 _PROJECT_ROOT = Path(__file__).resolve().parent
+
+for _env_candidate in [_PROJECT_ROOT / ".env", _PROJECT_ROOT / "server" / ".env"]:
+    if _env_candidate.is_file():
+        for _line in _env_candidate.read_text(encoding="utf-8").splitlines():
+            _line = _line.strip()
+            if _line and not _line.startswith("#") and "=" in _line:
+                _k, _, _v = _line.partition("=")
+                _k, _v = _k.strip(), _v.strip()
+                if _k and _k not in os.environ:
+                    os.environ[_k] = _v
+        break  # first found wins
+
+# ---------------------------------------------------------------------------
+# Constants
+# ---------------------------------------------------------------------------
 
 INNERLIGHT_ROOT = (
     Path(os.environ.get("INNERLIGHT_ROOT", "/Users/felixmontanez/Desktop/innerlight_v_next/"))
