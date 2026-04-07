@@ -12,9 +12,12 @@ No external dependencies — uses only hashlib, pathlib, os, secrets from the st
 from __future__ import annotations
 
 import hashlib
+import logging
 import secrets
 from datetime import datetime, timezone
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 
 # Session identity: set once at module import, stable for the entire process lifetime.
@@ -67,7 +70,8 @@ def _clean_stale_if_needed(state_root: Path) -> None:
     proof_dir = _proof_dir(state_root)
     try:
         proof_dir.mkdir(parents=True, exist_ok=True)
-    except OSError:
+    except OSError as exc:
+        logger.warning("execution_proof: proof directory creation failed: %s", exc)
         return
 
     marker_path = proof_dir / _SESSION_MARKER
@@ -75,7 +79,8 @@ def _clean_stale_if_needed(state_root: Path) -> None:
     if marker_path.exists():
         try:
             prior_session = marker_path.read_text(encoding="utf-8").strip()
-        except OSError:
+        except OSError as exc:
+            logger.warning("execution_proof: session marker read failed: %s", exc)
             prior_session = ""
 
         if prior_session != _SESSION_ID:
@@ -84,14 +89,15 @@ def _clean_stale_if_needed(state_root: Path) -> None:
                 if f.is_file() and f.name != _SESSION_MARKER:
                     try:
                         f.unlink()
-                    except OSError:
-                        pass
+                    except OSError as exc:
+                        logger.warning("execution_proof: stale proof file cleanup failed for %s: %s", f.name, exc)
 
     # Stamp the current session identifier.
     try:
         marker_path.write_text(_SESSION_ID, encoding="utf-8")
-    except OSError:
-        pass  # Non-fatal: cleanup is best-effort.
+    except OSError as exc:
+        # Non-fatal: cleanup is best-effort.
+        logger.warning("execution_proof: session marker write failed: %s", exc)
 
 
 def run_execution_proof(state_root: Path) -> ProofResult:

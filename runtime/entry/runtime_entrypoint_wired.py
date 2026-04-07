@@ -10,6 +10,7 @@ conversation middleware, or model invocation.
 from __future__ import annotations
 
 import json
+import logging
 import os
 from datetime import datetime, timezone
 from pathlib import Path
@@ -17,6 +18,8 @@ import sys
 import re
 from dataclasses import dataclass, field
 from typing import Callable
+
+logger = logging.getLogger(__name__)
 
 from ..diagnostics.friction_mapper import map_friction
 from ..diagnostics.handoff_packet import summarize_handoff_packet
@@ -250,7 +253,8 @@ def _get_profile_candidate_source(slug: str) -> dict[str, str] | None:
     try:
         data = json.loads(candidate_path.read_text(encoding="utf-8"))
         return data if isinstance(data, dict) else None
-    except Exception:
+    except Exception as exc:
+        logger.warning("runtime_entrypoint_wired: profile candidate load failed: %s", exc)
         return None
 
 
@@ -1263,7 +1267,8 @@ def handle_session_end(
                     ok = _pc_write_fact(fact_text, source_session=sid)
                     if ok:
                         written += 1
-                except Exception:
+                except Exception as exc:
+                    logger.warning("runtime_entrypoint_wired: memory event extraction failed for fact: %s", exc)
                     failed += 1
 
         # Mark session as evaluated even when no facts were written so repeated
@@ -1271,8 +1276,9 @@ def handle_session_end(
         _pc_mark_session_extracted(sid)
 
         return {"session_id": sid, "skipped": False, "written": written, "failed": failed}
-    except Exception:
+    except Exception as exc:
         # Fail safe: never block session termination on extraction failure.
+        logger.warning("runtime_entrypoint_wired: session extraction fail-safe triggered: %s", exc)
         return {"session_id": "", "skipped": False, "written": 0, "failed": 0, "error": "fail_safe"}
 
 
@@ -1379,7 +1385,8 @@ def _session_end_with_extraction() -> None:
             for e in events
             if isinstance(e.get("what"), str) and e["what"].strip()
         ]
-    except Exception:
+    except Exception as exc:
+        logger.warning("runtime_entrypoint_wired: session event retrieval failed: %s", exc)
         facts = None
     handle_session_end(facts=facts or None)
 
@@ -1437,7 +1444,8 @@ def _finalize_artifact_handoff(
 
     try:
         handed_off = bool(artifact_handoff_handler(bundle_path))
-    except Exception:
+    except Exception as exc:
+        logger.warning("runtime_entrypoint_wired: artifact handoff failed: %s", exc)
         handed_off = False
 
     if not handed_off:
@@ -1448,8 +1456,8 @@ def _finalize_artifact_handoff(
         router.runtime_health_state.setdefault("host_probe_results", {})[
             "downloadable_artifact_handoff"
         ] = True
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("runtime_entrypoint_wired: health state update failed: %s", exc)
 
     lines = output_text.splitlines()
     rewritten: list[str] = []
@@ -1765,8 +1773,8 @@ def handle_user_turn_structured(
         _verdict_path.write_text(
             _json.dumps(_verdict_record, indent=2), encoding="utf-8"
         )
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("runtime_entrypoint_wired: closure gate verdict write failed: %s", exc)
 
     return TurnResult(
         output=output,
@@ -1791,7 +1799,8 @@ if __name__ == "__main__":
             # replace this with real host-native attachment later
             print(f"[ATTACHMENT] {bundle_path}", file=sys.stderr)
             return True
-        except Exception:
+        except Exception as exc:
+            logger.warning("runtime_entrypoint_wired: main artifact handoff failed: %s", exc)
             return False
 
     print(

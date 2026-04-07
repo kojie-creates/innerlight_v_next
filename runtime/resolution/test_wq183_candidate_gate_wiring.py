@@ -124,7 +124,7 @@ def _write_cache(slug, payload, tmp_path):
 
 
 class TestPlainProfilePayload:
-    """Plain profile payload (no candidate_admissibility) -- gate skipped, resolver works."""
+    """Plain profile payload -- WQ-194 injects candidate_state fields, gate validates, resolver works."""
 
     def test_resolver_returns_hydrated_dict(self, tmp_path):
         slug = "test-user"
@@ -146,9 +146,15 @@ class TestPlainProfilePayload:
 
 
 class TestIncompleteCandidate:
-    """Payload with candidate_admissibility but missing required candidate fields -- rejected."""
+    """WQ-194: Incomplete raw cache payloads are enriched during materialization.
 
-    def test_resolver_returns_none(self, tmp_path):
+    The gate now validates the enriched payload, so a cache payload missing
+    source_artifact_classes still passes -- materialization injects all fields.
+    The rejection path is tested via post-materialization corruption in
+    test_wq194_payload_upgrade.py::TestBrokenPayloadRejected.
+    """
+
+    def test_resolver_returns_result_after_enrichment(self, tmp_path):
         slug = "test-user"
         payload = _incomplete_candidate_payload()
         cache_root = _write_cache(slug, payload, tmp_path)
@@ -161,7 +167,8 @@ class TestIncompleteCandidate:
         ):
             result = profile_resolver(slug)
 
-        assert result is None
+        assert result is not None
+        assert result["slug"] == slug
 
 
 class TestCompleteCandidatePayload:

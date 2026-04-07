@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 import shlex
 import shutil
@@ -49,6 +50,8 @@ from ..agents.verifier_agent import (
     VerifierRequest,
 )
 from ..diagnostics.host_environment import resolve_host_environment
+
+logger = logging.getLogger(__name__)
 
 RegistryMap = dict[str, set[str]]
 SchemaMap = dict[str, dict[str, Any]]
@@ -2722,8 +2725,8 @@ class HostRouter:
                 str(probe_dir / "bundle_test"), "zip", root_dir=probe_dir
             )
             results["package_creation"] = Path(zip_probe).exists()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("host_router: host probe failed: %s", exc)
         return results
 
     def _create_delivery_bundle(self, delivered_root: Path, target: str) -> Path | None:
@@ -2739,7 +2742,8 @@ class HostRouter:
             )
             archive_path = Path(archive).resolve()
             return archive_path if archive_path.exists() else None
-        except Exception:
+        except Exception as exc:
+            logger.warning("host_router: delivery bundle creation failed: %s", exc)
             return None
 
     def _validate_client_delivery(

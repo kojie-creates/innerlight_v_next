@@ -25,9 +25,12 @@ Pre_model records a lifecycle checkpoint with input summary and router state sna
 from __future__ import annotations
 
 import json
+import logging
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from ..router.host_router import HostRouter
@@ -101,7 +104,8 @@ def fire_pre_model_hook(
             "verdict": None,
         }
         return _write_hook_record(state_root, f"pre_model_{turn_id}", record)
-    except Exception:
+    except Exception as exc:
+        logger.warning("hook_dispatcher: fire_pre_model_hook failed: %s", exc)
         return ""
 
 
@@ -211,5 +215,6 @@ def fire_post_turn_hook(
             "verdict": verdict_record,
         }
         return _write_hook_record(state_root, f"post_turn_{turn_id}", record)
-    except Exception:
+    except Exception as exc:
+        logger.warning("hook_dispatcher: fire_post_turn_hook failed: %s", exc)
         return ""
