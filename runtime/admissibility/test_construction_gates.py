@@ -33,7 +33,20 @@ from .construction_gates import (
     UNCONSTRUCTABLE_DERIVED_ARTIFACT,
     BROKEN_PROVENANCE_CHAIN,
     NON_AUTHORITATIVE_PROMOTION,
+    _get_value_bearing_fields,
 )
+
+
+def _add_field_authority_map(candidate, source_artifact_id, source_class="canonical_artifact"):
+    """Add a complete field_authority_map to a candidate dict (WQ-175)."""
+    candidate["field_authority_map"] = {}
+    for f in _get_value_bearing_fields(candidate):
+        candidate["field_authority_map"][f] = {
+            "source_class": source_class,
+            "authority_class": "authoritative",
+            "source_artifact_id": source_artifact_id,
+        }
+    return candidate
 
 
 class TestCandidateConstructionGate:
@@ -248,8 +261,31 @@ class TestCandidateConstructionGate:
                 "source_artifacts": ["formation_admissibility_contract.md"],
                 "freshness_marker": "state_004",
                 "admissibility_class": "constructable-authoritative"
-            }
+            },
+            "source_artifact_classes": {
+                "allowed_classes": ["canonical_artifact"],
+                "grounding_map": {
+                    "formation_admissibility_contract.md": "canonical_artifact"
+                }
+            },
+            "formation_input_provenance": [
+                {
+                    "source_id": "formation_admissibility_contract.md",
+                    "authority_class": "canonical",
+                    "produced_at": "2025-04-05T14:30:00Z",
+                    "canonical_state_at": "2025-04-05T14:30:00Z",
+                    "provenance_chain": []
+                }
+            ],
+            "source_reference": [
+                {
+                    "artifact_path": "canonical/governance/formation_admissibility_contract.md",
+                    "artifact_class": "canonical",
+                    "resolution_status": "resolved"
+                }
+            ]
         }
+        _add_field_authority_map(candidate, "formation_admissibility_contract.md")
         result = self.gate.validate(candidate)
         assert result.ok is True
         assert result.failure_type is None
@@ -277,8 +313,43 @@ class TestCandidateConstructionGate:
                 "source_artifacts": ["schema_analysis_artifact_001"],
                 "freshness_marker": "state_004",
                 "admissibility_class": "constructable-non-authoritative"
-            }
+            },
+            "source_artifact_classes": {
+                "allowed_classes": ["exploratory_reasoning_artifact"],
+                "grounding_map": {
+                    "schema_analysis_artifact_001": "exploratory_reasoning_artifact"
+                }
+            },
+            "non_authoritative_marker": {
+                "reason": "Candidate includes exploratory analysis not grounded in verification",
+                "usage_constraint": "context-only",
+                "source_of_unverifiability": "exploratory_reasoning"
+            },
+            "formation_input_provenance": [
+                {
+                    "source_id": "schema_analysis_artifact_001",
+                    "authority_class": "non-authoritative",
+                    "produced_at": "2025-04-05T14:35:00Z",
+                    "canonical_state_at": "2025-04-05T14:35:00Z",
+                    "provenance_chain": ["canonical_root"]
+                }
+            ],
+            "source_reference": [
+                {
+                    "artifact_path": "canonical/schemas/candidate_state_schema.md",
+                    "artifact_class": "canonical",
+                    "resolution_status": "resolved"
+                }
+            ]
         }
+        # WQ-175: non-authoritative candidate needs field_authority_map
+        candidate["field_authority_map"] = {}
+        for f in _get_value_bearing_fields(candidate):
+            candidate["field_authority_map"][f] = {
+                "source_class": "exploratory_reasoning_artifact",
+                "authority_class": "non-authoritative",
+                "source_artifact_id": "schema_analysis_artifact_001",
+            }
         result = self.gate.validate(candidate)
         assert result.ok is True
         assert result.failure_type is None
@@ -306,8 +377,36 @@ class TestCandidateConstructionGate:
                 "source_artifacts": ["derived_artifact_1"],
                 "freshness_marker": "state_004",
                 "admissibility_class": "constructable-authoritative"
-            }
+            },
+            "source_artifact_classes": {
+                "allowed_classes": ["derived_decision_artifact"],
+                "grounding_map": {
+                    "derived_artifact_1": "derived_decision_artifact"
+                }
+            },
+            "non_authoritative_marker": {
+                "reason": "Derived source with unverified provenance chain",
+                "usage_constraint": "context-only",
+                "source_of_unverifiability": "unresolved_provenance"
+            },
+            "formation_input_provenance": [
+                {
+                    "source_id": "derived_artifact_1",
+                    "authority_class": "derived",
+                    "produced_at": "2025-04-05T15:00:00Z",
+                    "canonical_state_at": "2025-04-05T15:00:00Z",
+                    "provenance_chain": ["canonical_source", "state_004"]
+                }
+            ],
+            "source_reference": [
+                {
+                    "artifact_path": "canonical/governance/source_resolution_contract.md",
+                    "artifact_class": "canonical",
+                    "resolution_status": "resolved"
+                }
+            ]
         }
+        _add_field_authority_map(candidate, "derived_artifact_1", "derived_decision_artifact")
         result = self.gate.validate(candidate)
         assert result.ok is True
 
@@ -689,6 +788,13 @@ class TestQueueItemConstructionGate:
                 "do not auto-fill missing fields",
                 "construction failures must be typed and explicit",
                 "no partial objects returned on failure"
+            ],
+            "source_reference": [
+                {
+                    "artifact_path": "canonical/governance/formation_admissibility_contract.md",
+                    "artifact_class": "canonical",
+                    "resolution_status": "resolved"
+                }
             ]
         }
         result = self.gate.validate(queue_item)
@@ -715,7 +821,14 @@ class TestQueueItemConstructionGate:
                 "primary_owner": "Engineering",
                 "goal": f"address {signal}",
                 "success_criteria": ["item closed"],
-                "constraints": ["appropriate bounds"]
+                "constraints": ["appropriate bounds"],
+                "source_reference": [
+                    {
+                        "artifact_path": "canonical/schemas/work_queue_item_schema.md",
+                        "artifact_class": "canonical",
+                        "resolution_status": "resolved"
+                    }
+                ]
             }
             result = self.gate.validate(queue_item)
             assert result.ok is True, f"Failed for signal: {signal}"
@@ -760,7 +873,7 @@ class TestCandidateAdmissibilityClassValidation:
         self.gate = CandidateConstructionGate()
 
     def _base_candidate(self, admissibility_class="constructable-authoritative"):
-        return {
+        candidate = {
             "candidate_id": "cand_001",
             "candidate_admissibility": {
                 "provenance": {
@@ -774,15 +887,45 @@ class TestCandidateAdmissibilityClassValidation:
                 "source_artifacts": ["artifact_001"],
                 "freshness_marker": "state_001",
                 "admissibility_class": admissibility_class,
-            }
+            },
+            "source_artifact_classes": {
+                "allowed_classes": ["canonical_artifact"],
+                "grounding_map": {
+                    "artifact_001": "canonical_artifact",
+                },
+            },
+            "formation_input_provenance": [
+                {
+                    "source_id": "artifact_001",
+                    "authority_class": "canonical",
+                    "produced_at": "2026-04-05T00:00:00Z",
+                    "canonical_state_at": "2026-04-05T00:00:00Z",
+                    "provenance_chain": [],
+                }
+            ],
+            "source_reference": [
+                {
+                    "artifact_path": "canonical/schemas/candidate_state_schema.md",
+                    "artifact_class": "canonical",
+                    "resolution_status": "resolved"
+                }
+            ],
         }
+        _add_field_authority_map(candidate, "artifact_001")
+        return candidate
 
     def test_valid_constructable_authoritative(self):
         result = self.gate.validate(self._base_candidate("constructable-authoritative"))
         assert result.ok is True
 
     def test_valid_constructable_non_authoritative(self):
-        result = self.gate.validate(self._base_candidate("constructable-non-authoritative"))
+        candidate = self._base_candidate("constructable-non-authoritative")
+        candidate["non_authoritative_marker"] = {
+            "reason": "Non-authoritative input used",
+            "usage_constraint": "context-only",
+            "source_of_unverifiability": "exploratory_reasoning",
+        }
+        result = self.gate.validate(candidate)
         assert result.ok is True
 
     def test_unknown_admissibility_class_rejected(self):
@@ -879,6 +1022,13 @@ class TestQueueItemAdmissibilityClassValidation:
             "goal": "implement existence gating",
             "success_criteria": ["all constructors fail on missing fields"],
             "constraints": ["do not auto-fill missing fields"],
+            "source_reference": [
+                {
+                    "artifact_path": "canonical/schemas/work_queue_item_schema.md",
+                    "artifact_class": "canonical",
+                    "resolution_status": "resolved"
+                }
+            ],
         }
 
     def test_no_admissibility_class_still_passes(self):
@@ -935,7 +1085,10 @@ class TestDerivedArtifactConstructionGate:
     def test_valid_derived_artifact_with_chain_passes(self):
         artifact = self._base_artifact()
         artifact["source_provenance"]["authority_class"] = "derived"
-        artifact["source_provenance"]["provenance_chain"] = ["wq_111_doc", "wq_122_doc"]
+        artifact["source_provenance"]["provenance_chain"] = [
+            {"source_id": "wq_111_doc", "authority_class": "derived"},
+            {"source_id": "wq_122_doc", "authority_class": "canonical"},
+        ]
         result = self.gate.validate(artifact)
         assert result.ok is True
 

@@ -37,6 +37,13 @@ class TestQueueIngestionGateAdmittedItems:
             "success_criteria": ["all constructors fail on missing fields"],
             "constraints": ["do not auto-fill missing fields"],
             "status": "open",
+            "source_reference": [
+                {
+                    "artifact_path": "canonical/governance/formation_admissibility_contract.md",
+                    "artifact_class": "canonical",
+                    "resolution_status": "resolved"
+                }
+            ],
         }
 
     def test_valid_open_item_admitted_parse(self):
@@ -206,6 +213,13 @@ class TestQueueIngestionGateSpeculativeSource:
             "success_criteria": ["gate rejects missing fields"],
             "constraints": ["no auto-fill"],
             "status": "open",
+            "source_reference": [
+                {
+                    "artifact_path": "canonical/governance/formation_admissibility_contract.md",
+                    "artifact_class": "canonical",
+                    "resolution_status": "resolved"
+                }
+            ],
         }
 
     def test_speculative_source_quarantined(self):
@@ -269,6 +283,13 @@ class TestQueueIngestionGateTransition:
             "goal": "implement gating",
             "success_criteria": ["gate rejects missing fields"],
             "constraints": ["no auto-fill"],
+            "source_reference": [
+                {
+                    "artifact_path": "canonical/governance/formation_admissibility_contract.md",
+                    "artifact_class": "canonical",
+                    "resolution_status": "resolved"
+                }
+            ],
         }
         result = self.gate.validate_transition_to_open(item)
         assert result.ok is True
@@ -299,6 +320,13 @@ class TestQueueIngestionGateBatch:
             "success_criteria": ["gate rejects missing fields"],
             "constraints": ["no auto-fill"],
             "status": "open",
+            "source_reference": [
+                {
+                    "artifact_path": "canonical/governance/formation_admissibility_contract.md",
+                    "artifact_class": "canonical",
+                    "resolution_status": "resolved"
+                }
+            ],
         }
 
     def test_batch_all_valid(self):

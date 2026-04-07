@@ -26,8 +26,13 @@ Ingestion closure report:
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Dict, List, Optional
+
+# Runtime root: two levels up from this file (innerlight_v_next/)
+_RUNTIME_ROOT = Path(__file__).resolve().parents[2]
 
 from .construction_gates import (
     QueueItemConstructionGate,
@@ -143,6 +148,7 @@ class IngestionResult:
     missing_fields: List[str] = field(default_factory=list)
     detail: Optional[str] = None
     item_id: str = ""
+    warnings: List[str] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -420,10 +426,14 @@ class QueueIngestionGate:
                     item_id=item_id,
                 )
 
+            # WQ-172: Check canonical reference resolution (warning only)
+            canonical_warnings = self._check_canonical_references(item)
+
             return IngestionResult(
                 ok=True,
                 status="admitted",
                 item_id=item_id,
+                warnings=canonical_warnings,
             )
 
         # Unknown status: quarantine — do not allow ambiguously encoded items
@@ -463,3 +473,33 @@ class QueueIngestionGate:
                     f"source must be a non-speculative, grounded event"
                 )
         return None
+
+    # Regex to match canonical artifact paths (e.g. canonical/governance/foo.md)
+    _CANONICAL_REF_PATTERN = re.compile(r"canonical/[\w/._-]+")
+
+    def _check_canonical_references(self, item: Dict[str, Any]) -> List[str]:
+        """
+        WQ-172 — Check that canonical artifact paths referenced in the
+        source and admissibility_basis fields are resolvable on disk.
+
+        Returns a list of WARNING strings for unresolvable references.
+        Returns an empty list if all references resolve or no references exist.
+        This check is non-blocking: items are still admitted even with warnings.
+        """
+        warnings: List[str] = []
+        fields_to_check = ("source", "admissibility_basis")
+
+        for field_name in fields_to_check:
+            value = item.get(field_name, "")
+            if not isinstance(value, str):
+                continue
+            refs = self._CANONICAL_REF_PATTERN.findall(value)
+            for ref in refs:
+                resolved = _RUNTIME_ROOT / ref
+                if not resolved.exists():
+                    warnings.append(
+                        f"unresolvable canonical reference in '{field_name}': "
+                        f"'{ref}' does not exist at {resolved}"
+                    )
+
+        return warnings

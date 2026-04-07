@@ -2472,3 +2472,312 @@
   - Do not modify the archetype registry or signal-to-archetype mapping
   - Format must remain WQ-166 compliant (YAML frontmatter + imperative body + conversation starters)
 - **stop_condition:** Stop if the adaptation requires changing the archetype registry, signal mapping, or introducing non-deterministic content that cannot be reproduced from the same profile payload.
+
+## WQ-168 — Source Artifact Classes and Grounding Map on Candidate State
+
+- **date:** 2026-04-07
+- **status:** closed
+- **closed_date:** 2026-04-07
+- **resolution:** `source_artifact_classes` block and `grounding_map` validation implemented in `CandidateConstructionGate` (`runtime/admissibility/construction_gates.py`). Three typed failures added: `MISSING_GROUNDING_MAP`, `UNMAPPED_SOURCE_ARTIFACT`, `DISALLOWED_SOURCE_CLASS`. Validates `allowed_classes` list, `grounding_map` dict, unmapped artifact check, and disallowed class check. 10 tests in `test_wq168_source_artifact_classes.py`. 5 existing fixtures updated. Full suite: 803 passed, 0 failed. QA PASS 2026-04-07.
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:** [QA Tester, Runtime Truth Keeper]
+- **priority:** P0
+- **source:** Canonical governance gap — `canonical/governance/candidate_state_schema.md` (WQ-117) requires `source_artifact_classes` structure with `allowed_classes[]` enumeration and `grounding_map` (artifact_id → artifact_class mapping) on all candidate state. `CandidateConstructionGate` in `runtime/admissibility/construction_gates.py` enforces field presence but has no mechanism to enumerate, map, or validate source artifact classes. Candidates can currently be grounded by any source type without structural validation.
+- **admissibility_basis:** WQ-117 §4 (source_artifact_classes block), §5 (grounding_map validation), §6 failure modes MISSING_GROUNDING_MAP, UNMAPPED_SOURCE_ARTIFACT, DISALLOWED_SOURCE_CLASS. Contract is canonical and closed. Implementation is the open gap.
+- **goal:** Implement `source_artifact_classes` block and `grounding_map` validation in `CandidateConstructionGate` so that candidate state cannot be constructed without explicit enumeration and classification of all source artifacts.
+- **tasks:**
+  - Add `source_artifact_classes` field with `allowed_classes` list to candidate state validation in `CandidateConstructionGate`
+  - Add `grounding_map` field validation — every source artifact must be mapped to an artifact class
+  - Validate that all mapped classes exist in `allowed_classes`
+  - Add typed failures: `MISSING_GROUNDING_MAP`, `UNMAPPED_SOURCE_ARTIFACT`, `DISALLOWED_SOURCE_CLASS`
+  - Add tests covering: valid mapping, missing map, unmapped artifact, disallowed class
+- **success_criteria:**
+  - `CandidateConstructionGate.validate()` rejects candidates without `source_artifact_classes` block
+  - All source artifacts must appear in `grounding_map`
+  - All mapped classes must appear in `allowed_classes`
+  - Typed failures emitted for each invalid condition
+  - Existing construction gate tests pass without regression
+- **constraints:**
+  - Do not modify `host_router.py` or `admissibility_gate.py`
+  - Do not change the candidate state fields that are already validated — additive only
+  - Typed failure names must match WQ-117 §6 exactly
+- **stop_condition:** Stop if implementation requires modifying the admissibility evaluation path or changing existing construction gate behavior for other state classes.
+
+## WQ-169 — Non-Authoritative Marker on Candidate State
+
+- **date:** 2026-04-07
+- **status:** closed
+- **closed_date:** 2026-04-07
+- **resolution:** `non_authoritative_marker` validation added to `CandidateConstructionGate`. Triggers on `admissibility_class == "constructable-non-authoritative"` or `authority_class` not in ("canonical", "source"). Validates `reason` and `source_of_unverifiability` as non-empty strings. Typed failure: `MISSING_NON_AUTHORITATIVE_MARKER`. 6 tests in `test_wq169_non_authoritative_marker.py`. 3 existing fixtures updated. Full suite: 803 passed, 0 failed. QA PASS 2026-04-07.
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:** [QA Tester]
+- **priority:** P0
+- **source:** Canonical governance gap — `canonical/governance/candidate_state_schema.md` (WQ-117) requires `non_authoritative_marker` structure with `reason` and `source_of_unverifiability` on candidates whose inputs include non-authoritative sources. `CandidateConstructionGate` has no mechanism to detect or enforce this. Non-authoritative candidates currently pass construction without marking.
+- **admissibility_basis:** WQ-117 §4 (non_authoritative_marker), WQ-112 §3 (non-authoritative field tracking). Both contracts canonical and closed.
+- **goal:** Implement `non_authoritative_marker` validation in `CandidateConstructionGate` so that candidates with non-authoritative inputs must carry explicit marking with reason and source of unverifiability.
+- **tasks:**
+  - Add `non_authoritative_marker` structure validation to `CandidateConstructionGate`
+  - Require marker when any input source has `authority_class` != canonical/source
+  - Validate `reason` and `source_of_unverifiability` fields are non-empty when marker is present
+  - Add typed failure: `MISSING_NON_AUTHORITATIVE_MARKER`
+  - Add tests covering: authoritative candidate (no marker needed), non-authoritative candidate with marker, non-authoritative candidate without marker (rejected)
+- **success_criteria:**
+  - Candidates with non-authoritative inputs are rejected unless `non_authoritative_marker` is present
+  - Marker must contain non-empty `reason` and `source_of_unverifiability`
+  - Authoritative candidates are not affected
+  - Typed failure matches WQ-117 §6
+- **constraints:**
+  - Do not modify `host_router.py` or `admissibility_gate.py`
+  - Additive to existing `CandidateConstructionGate` — do not change existing field validations
+- **stop_condition:** Stop if determining authority_class of inputs requires runtime model inference or external lookups.
+
+## WQ-170 — Formation Input Provenance Structure
+
+- **date:** 2026-04-07
+- **status:** closed
+- **closed_date:** 2026-04-07
+- **resolution:** `formation_input_provenance` field enforcement added to `CandidateConstructionGate`. Validates non-empty list of dicts, each with 5 fields: `source_id`, `authority_class`, `produced_at`, `canonical_state_at`, `provenance_chain`. Lightweight ISO8601 check on `canonical_state_at`. Typed failures: `MISSING_FORMATION_PROVENANCE`, `INCOMPLETE_PROVENANCE`. Helper `_looks_like_iso8601()` added. 16 tests in `test_wq170_formation_provenance.py`. 4 existing fixtures updated. Full suite: 803 passed, 0 failed. QA PASS 2026-04-07.
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:** [QA Tester]
+- **priority:** P1
+- **source:** Canonical governance gap — `canonical/governance/candidate_formation_admissibility.md` (WQ-112) §2 requires `formation_input_provenance` structure with 5 fields: `source_id`, `authority_class`, `produced_at`, `canonical_state_at`, and `provenance_chain`. Inputs to candidate formation currently carry no provenance structure. Without this, the runtime cannot validate that candidate inputs are admissible at formation time.
+- **admissibility_basis:** WQ-112 §2 (formation_input_provenance), §3 (provenance chain validation). Contract canonical and closed.
+- **goal:** Implement `formation_input_provenance` field enforcement on all inputs to candidate formation, so that candidates cannot be constructed from inputs without explicit provenance declaration.
+- **tasks:**
+  - Define `formation_input_provenance` structure in `construction_gates.py` or a new provenance module
+  - Require provenance on all inputs passed to `CandidateConstructionGate`
+  - Validate all 5 fields are present and non-empty
+  - Validate `canonical_state_at` is a valid ISO8601 timestamp
+  - Add typed failure: `MISSING_FORMATION_PROVENANCE`, `INCOMPLETE_PROVENANCE`
+  - Add tests covering: complete provenance, missing provenance, partial provenance
+- **success_criteria:**
+  - `CandidateConstructionGate.validate()` rejects candidates whose inputs lack `formation_input_provenance`
+  - All 5 provenance fields validated as non-empty
+  - Timestamp binding validated on `canonical_state_at`
+  - Existing construction gate tests pass without regression
+- **constraints:**
+  - Do not modify `host_router.py` or `admissibility_gate.py`
+  - Provenance structure must match WQ-112 §2 schema exactly
+  - Do not require external lookups to validate provenance — structural validation only
+- **stop_condition:** Stop if provenance validation requires resolving artifact references against the filesystem at construction time.
+
+## WQ-171 — Source Reference Fields on Governance-Critical Claims
+
+- **date:** 2026-04-07
+- **status:** closed
+- **closed_date:** 2026-04-07
+- **resolution:** `source_reference` field validation added to both `CandidateConstructionGate` and `QueueItemConstructionGate` via shared `_validate_source_reference()` helper. Structure: `artifact_path`, `artifact_class`, `resolution_status` (resolved/unresolved/ambiguous/conflicting). Rejects wiki-only or derived-only grounding (`DERIVED_SUBSTITUTION`). Items with `resolution_status: "unresolved"` pass (non-blocking). Typed failures: `MISSING_SOURCE_REFERENCE`, `DERIVED_SUBSTITUTION`, `UNRESOLVED_SOURCE`. 25 tests in `test_wq171_source_reference.py`. 7 existing fixtures updated. Full suite: 803 passed, 0 failed. QA PASS 2026-04-07.
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:** [QA Tester]
+- **priority:** P1
+- **source:** Canonical governance gap — `canonical/governance/source_resolution_contract.md` (WQ-115) requires `source_reference` structure on all governance-critical claims with direct resolution against authoritative artifacts. Currently no `source_reference` field exists on candidate state, work queue items, or derived artifacts. Claims can be grounded by wiki or handoff summaries without traceability to canonical sources.
+- **admissibility_basis:** WQ-115 §3 (source_reference structure), §4 (resolution requirements), §5 (derived substitution prohibition). Contract canonical and closed.
+- **goal:** Implement `source_reference` field on candidate state and work queue items so that governance-critical claims carry explicit, resolvable references to authoritative artifacts.
+- **tasks:**
+  - Define `source_reference` structure: `artifact_path`, `artifact_class`, `resolution_status` (resolved/unresolved/ambiguous/conflicting)
+  - Add `source_reference` validation to `CandidateConstructionGate` and `QueueItemConstructionGate`
+  - Validate that `artifact_class` is not `derived` or `wiki` when claim is governance-critical
+  - Add typed failures: `MISSING_SOURCE_REFERENCE`, `DERIVED_SUBSTITUTION`, `UNRESOLVED_SOURCE`
+  - Add tests covering: valid canonical reference, wiki-only reference (rejected), missing reference, conflicting sources
+- **success_criteria:**
+  - Governance-critical claims on candidates and queue items must carry `source_reference`
+  - References with `artifact_class: derived` or `artifact_class: wiki` are rejected as sole grounding
+  - Typed failures emitted for each invalid condition
+  - Existing construction gate tests pass without regression
+- **constraints:**
+  - Do not modify `host_router.py` or `admissibility_gate.py`
+  - Resolution validation is structural (field presence + class check) — do not resolve paths at construction time
+  - Do not block items with `resolution_status: unresolved` — surface the status, do not gate on it
+- **stop_condition:** Stop if source reference validation requires filesystem artifact resolution at construction time.
+
+## WQ-172 — Canonical Reference Resolution in Queue Admission
+
+- **date:** 2026-04-07
+- **status:** closed
+- **closed_date:** 2026-04-07
+- **resolution:** Canonical reference resolution check added to `QueueIngestionGate` (`runtime/admissibility/queue_ingestion_gate.py`). `_check_canonical_references()` extracts `canonical/` paths via regex from `source` and `admissibility_basis` fields, validates existence relative to `_RUNTIME_ROOT`. Returns warnings (non-blocking) via new `warnings: List[str]` field on `IngestionResult`. Non-executable statuses skip check. 6 tests in `test_wq172_canonical_resolution.py`. Full suite: 803 passed, 0 failed. QA PASS 2026-04-07. Note: warning-only behavior is authorized deviation from contract §1.3 per ticket constraints.
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:** [QA Tester]
+- **priority:** P2
+- **source:** Canonical governance gap — `canonical/governance/queue_admissibility_contract.md` (WQ-114) §1.3 requires authority validation: queue items must reference canonical artifacts that exist. `QueueIngestionGate` validates field presence and speculative language but does not verify that referenced canonical artifacts are resolvable. Items can reference non-existent governance documents and pass admission.
+- **admissibility_basis:** WQ-114 §1.3 (Authority check). Contract canonical and closed. `QueueIngestionGate` in `runtime/admissibility/queue_ingestion_gate.py` implements checks 1, 2, 4, 5 but not 3.
+- **goal:** Add canonical reference resolution check to `QueueIngestionGate` so that queue items referencing canonical artifacts are validated against the filesystem.
+- **tasks:**
+  - Extract canonical artifact references from `source` and `admissibility_basis` fields (pattern: paths matching `canonical/`)
+  - Validate that referenced paths exist relative to `RUNTIME_ROOT`
+  - Add warning-level finding (not blocking) when references are unresolvable — surface the gap without rejecting the item
+  - Add tests covering: valid reference, non-existent reference (warning), no canonical reference (pass — not all items reference canonical)
+- **success_criteria:**
+  - Queue items with canonical references are checked against filesystem
+  - Unresolvable references produce a warning finding, not a rejection
+  - Items without canonical references are not affected
+  - Existing queue ingestion tests pass without regression
+- **constraints:**
+  - Do not block queue items on unresolvable references — warning only (prevents false rejections during active development)
+  - Do not modify `host_router.py` or `admissibility_gate.py`
+  - Reference extraction must be pattern-based — do not parse markdown content
+- **stop_condition:** Stop if reference resolution requires parsing markdown content or resolving non-path references.
+
+## WQ-173 — Provenance Chain Integrity Validation on Derived Artifacts
+
+- **date:** 2026-04-07
+- **status:** closed
+- **closed_date:** 2026-04-07
+- **resolution:** Provenance chain integrity validation added to `DerivedArtifactConstructionGate` (`runtime/admissibility/construction_gates.py`). Validates chain is non-empty list, each entry is dict with non-empty `source_id` and `authority_class`, terminal entry has `authority_class` in {"canonical", "source"}. Typed failures: `EMPTY_PROVENANCE_CHAIN`, `BROKEN_CHAIN_TERMINAL`. `TERMINAL_AUTHORITY_CLASSES` constant added. Pre-existing test updated from string-based to dict-based chain entries. 11 tests in `test_wq173_provenance_chain.py`. Full suite: 803 passed, 0 failed. QA PASS 2026-04-07.
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:** [QA Tester]
+- **priority:** P2
+- **source:** Canonical governance gap — `canonical/governance/persistence_construction_rules.md` (WQ-118) and `canonical/governance/formation_admissibility_contract.md` (WQ-116) §3.4 require derived artifacts to carry complete `provenance_chain` with non-empty entries tracing to canonical sources. `DerivedArtifactConstructionGate` validates field presence but does not validate chain completeness — derived artifacts with empty chains or broken terminal links pass construction.
+- **admissibility_basis:** WQ-118 §3 (derived artifact schema), WQ-116 §3.4 (derived artifact required fields). Both contracts canonical and closed.
+- **goal:** Add provenance chain integrity validation to `DerivedArtifactConstructionGate` so that derived artifacts cannot be constructed with empty or broken provenance chains.
+- **tasks:**
+  - Validate `provenance_chain` is a non-empty list
+  - Validate each chain entry has required fields (`source_id`, `authority_class`)
+  - Validate terminal entry has `authority_class` in {`canonical`, `source`} — chain must terminate at authoritative source
+  - Add typed failure: `EMPTY_PROVENANCE_CHAIN`, `BROKEN_CHAIN_TERMINAL`
+  - Add tests covering: valid chain, empty chain, chain terminating at derived source
+- **success_criteria:**
+  - Derived artifacts with empty `provenance_chain` are rejected
+  - Chains that do not terminate at a canonical or source authority are rejected
+  - Valid chains pass without change
+  - Existing construction gate tests pass without regression
+- **constraints:**
+  - Do not modify `host_router.py` or `admissibility_gate.py`
+  - Validate structure only — do not resolve chain entries against filesystem
+  - Do not change existing `DerivedArtifactConstructionGate` field validations — additive only
+- **stop_condition:** Stop if chain validation requires resolving artifact references or accessing external state.
+
+## WQ-174 — Field-Level Authority Tracking on Candidate State
+
+- **date:** 2026-04-07
+- **status:** closed
+- **closed_date:** 2026-04-07
+- **resolution:** Design spec written at `canonical/governance/field_authority_tracking.md` (322 lines). Defines `field_authority_map` schema (§1): field_name → {source_class, authority_class, source_artifact_id}. Validation rules (§2): completeness (fail-closed), consistency with `grounding_map`, no-inference rule. Interaction with `non_authoritative_marker` (§3): field-level is ground truth, candidate-level derived. 7 failure modes (§4). Enforcement at construction gate only (§5.1 steps 9a/9b/9c). Exempt fields (§6). Examples (§7). Engineering constraints (§8) and 9 testability requirements (§9). QA PASS 2026-04-07. Implementation ticket: WQ-175.
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:** [Engineering]
+- **priority:** P1
+- **source:** Canonical governance gap — `canonical/governance/candidate_state_schema.md` (WQ-117) requires per-field authority tracking: each field on a candidate must carry its source class and authority level so that non-authoritative inputs cannot silently promote candidate fields to authoritative status. No mechanism for field-level annotation exists in the runtime. This is a design problem before it is an implementation problem — the schema for field-level tracking needs architectural specification.
+- **admissibility_basis:** WQ-117 §4 (field-level authority tracking), §6 failure mode UNMARKED_NON_AUTHORITATIVE_FIELD. WQ-112 §3 (non-authoritative field determination). Both contracts canonical and closed.
+- **goal:** Design the schema and enforcement mechanism for per-field authority tracking on candidate state, so that each field carries explicit source class and authority annotations.
+- **tasks:**
+  - Define `field_authority_map` structure: field_name → {source_class, authority_class, source_artifact_id}
+  - Define validation rules: non-authoritative fields must be explicitly marked; unmarked fields default to non-authoritative (fail-closed)
+  - Define how field-level authority interacts with candidate-level `non_authoritative_marker` (WQ-169)
+  - Specify where `field_authority_map` lives in the candidate state schema
+  - Specify enforcement point (construction gate vs formation gate vs both)
+  - Produce specification document or update WQ-117 implementation notes
+- **success_criteria:**
+  - Schema for `field_authority_map` defined with clear field structure
+  - Interaction with `non_authoritative_marker` documented
+  - Enforcement point specified
+  - Engineering can implement from the specification without ambiguity
+- **constraints:**
+  - Do not implement — design only. Engineering ticket follows.
+  - Must not require model inference to determine field authority
+  - Must be structurally enforceable at construction time
+  - Must not change existing candidate state fields — additive only
+- **stop_condition:** Stop if field-level tracking requires runtime introspection of formation inputs that are not structurally available at construction time.
+
+## WQ-175 — Field Authority Map Implementation on Candidate State
+
+- **date:** 2026-04-07
+- **status:** closed
+- **closed_date:** 2026-04-07
+- **resolution:** `field_authority_map` validation implemented in `CandidateConstructionGate` per `canonical/governance/field_authority_tracking.md`. Steps 9a (presence), 9b (consistency: dangling reference, class mismatch, illegal promotion), 9c (candidate-level: incomplete map, authority conflict) all enforced. 7 failure constants added matching §4 exactly. `_get_value_bearing_fields()` helper walks candidates with dot-notation, exempts §6 fields. No inference of authority_class from source_class (§2.4). 12 tests in `test_wq175_field_authority_map.py`. 6 existing test files updated with `field_authority_map` fixtures. Full suite: 814 passed, 0 failed. QA PASS 2026-04-07.
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:** [QA Tester, Runtime Truth Keeper]
+- **priority:** P1
+- **source:** WQ-174 structural design complete — `canonical/governance/field_authority_tracking.md` defines the `field_authority_map` schema, validation rules (§2), failure modes (§4), and enforcement point (§5.1 steps 9a/9b/9c). Design is canonical and frozen. Implementation in `CandidateConstructionGate` is the open gap. Depends on WQ-168 (source_artifact_classes/grounding_map) and WQ-169 (non_authoritative_marker), both implemented.
+- **admissibility_basis:** `canonical/governance/field_authority_tracking.md` §5.1 (enforcement point), §4 (failure modes), §8 (engineering constraints). WQ-174 design spec is the authoritative source.
+- **goal:** Implement `field_authority_map` validation in `CandidateConstructionGate` per `canonical/governance/field_authority_tracking.md` so that every field on a candidate carries explicit source class and authority annotations, and non-authoritative fields cannot silently promote candidates to authoritative status.
+- **tasks:**
+  - Add `field_authority_map` presence check (step 9a): reject with `MISSING_FIELD_AUTHORITY_MAP` if absent, null, or not a dict
+  - Add field authority consistency check (step 9b): for each entry validate `source_artifact_id` exists in `source_artifacts[]` (`FIELD_AUTHORITY_DANGLING_REFERENCE`), `source_class` matches `grounding_map[source_artifact_id]` (`FIELD_AUTHORITY_CLASS_MISMATCH`), non-authoritative source class cannot have `authority_class: "authoritative"` (`FIELD_AUTHORITY_ILLEGAL_PROMOTION`)
+  - Add field-candidate authority consistency check (step 9c): if `admissibility_class == "constructable-authoritative"` then all value-bearing fields must be in map (`FIELD_AUTHORITY_INCOMPLETE_MAP`) and none may be non-authoritative (`FIELD_CANDIDATE_AUTHORITY_CONFLICT`)
+  - Add all 7 failure mode constants from §4: `MISSING_FIELD_AUTHORITY_MAP`, `FIELD_AUTHORITY_DANGLING_REFERENCE`, `FIELD_AUTHORITY_CLASS_MISMATCH`, `FIELD_AUTHORITY_ILLEGAL_PROMOTION`, `UNMARKED_NON_AUTHORITATIVE_FIELD`, `FIELD_CANDIDATE_AUTHORITY_CONFLICT`, `FIELD_AUTHORITY_INCOMPLETE_MAP`
+  - Write tests in `runtime/admissibility/test_wq175_field_authority_map.py` covering all 9 testability requirements from §9: missing map, dangling reference, class mismatch, illegal promotion, incomplete map on authoritative candidate, field-candidate authority conflict, unmarked non-authoritative field, valid authoritative candidate with complete map, valid non-authoritative candidate with mixed authority
+  - Update existing test fixtures to include `field_authority_map` on candidate payloads
+- **success_criteria:**
+  - All 7 failure modes from §4 are implemented and tested
+  - Steps 9a, 9b, 9c from §5.1 are enforced in `CandidateConstructionGate.validate()`
+  - Authoritative candidates with complete, consistent field authority maps pass construction
+  - Non-authoritative candidates with mixed authority and correct `non_authoritative_marker` pass construction
+  - No inference of `authority_class` from `source_class` — gate validates consistency only
+  - Existing construction gate tests pass without regression
+  - Full test suite passes
+- **constraints:**
+  - Do not modify `runtime/router/host_router.py` or `runtime/admissibility/admissibility_gate.py`
+  - Do not infer `authority_class` from `source_class` — the producing layer declares, the gate validates (§2.4)
+  - `field_authority_map` is immutable after construction — no post-construction mutation (§5.3)
+  - Exempt fields per §6: `candidate_id`, `formed_at`, `formation_context`, `field_authority_map` itself, container objects
+  - Additive only to `CandidateConstructionGate` — do not change existing WQ-168/169/170/171 validations
+  - Failure mode names must match §4 exactly
+- **stop_condition:** Stop if implementation requires modifying the admissibility evaluation path, changing existing construction gate behavior for other state classes, or inferring field authority from source class.
+
+## WQ-176 — Wire Execution Boundary Gate into Runpack Distributions
+
+- **date:** 2026-04-07
+- **status:** closed
+- **closed_date:** 2026-04-07
+- **resolution:** `execution_boundary_gate.py` copied (byte-identical) into both `v1_claude_runpack/runtime/admissibility/` and `v1_gpt_runpack/runtime/admissibility/`. `install_execution_boundary(router)` wired into both runpack `runtime_entrypoint_wired.py` files after `HostRouter(...)` construction. Dependency on `app_state.py` resolved by WQ-177 (prior ticket). Full suite: 814 passed, 0 failed.
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:** [QA Tester, Runtime Truth Keeper]
+- **priority:** P1
+- **source:** Direct verification — source runtime has `install_execution_boundary(router)` at lines 1252–1253 of `runtime/entry/runtime_entrypoint_wired.py`; neither `v1_claude_runpack` nor `v1_gpt_runpack` contain `execution_boundary_gate.py` or call `install_execution_boundary`. Execution proof enforcement (bind point 1.3) is active in source but absent in deployed distributions.
+- **admissibility_basis:** `execution_boundary_gate.py` exists in source at `runtime/admissibility/execution_boundary_gate.py`. `execution_proof.py` confirmed present in both runpack `runtime/entry/` directories. The wiring gap is verified — not speculative.
+- **goal:** Execution proof is a condition of dispatch in deployed runpacks, not just in source — proof failure blocks handler execution before token issuance.
+- **tasks:**
+  - Copy `runtime/admissibility/execution_boundary_gate.py` into `distributions/runpacks/v1_claude_runpack/runtime/admissibility/` and `v1_gpt_runpack/runtime/admissibility/`
+  - Add `install_execution_boundary(router)` call in both runpack `runtime_entrypoint_wired.py` files, immediately after `HostRouter(...)` construction (matching source lines 1252–1253)
+  - Confirm `execution_proof.py` is already present in both runpack `runtime/entry/` directories
+  - Run the full test suite against source to confirm no regressions before syncing
+- **success_criteria:**
+  - `execution_boundary_gate.py` exists in both runpack `admissibility/` directories with identical content to source
+  - Both runpack entrypoints call `install_execution_boundary(router)` after router construction
+  - A dispatch call with a failing proof returns `""` and emits a `DenialRecord` in both runpacks
+  - Full test suite passes with zero regressions
+- **constraints:**
+  - Do not modify `host_router.py` or `admissibility_gate.py` in any runpack — gate installs externally by wrapping, per existing design
+  - Runpack files are not scratch space — copy exact source, do not adapt or simplify
+  - Both runpacks must be updated atomically — partial wiring is not acceptable
+- **stop_condition:** If `execution_boundary_gate.py` imports anything not present in the runpack tree, stop and scope a separate dependency resolution ticket before proceeding.
+
+## WQ-177 — Sync app_state.py into Runpack Distributions
+
+- **date:** 2026-04-07
+- **status:** closed
+- **closed_date:** 2026-04-07
+- **resolution:** Byte-identical copy of source `runtime/router/app_state.py` into both `v1_claude_runpack/runtime/router/` and `v1_gpt_runpack/runtime/router/`. No inline types in runpack `host_router.py` — both already had `from .app_state import ...` at line 36, the file was simply missing. No modifications to any existing files. Full suite: 814 passed, 0 failed.
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:** [QA Tester]
+- **priority:** P1
+- **source:** WQ-176 stop condition hit — `execution_boundary_gate.py` imports `DenialRecord` from `runtime/router/app_state.py`, which does not exist in either runpack's `runtime/router/` directory. Both runpacks contain only `__init__.py`, `conversation_mediator.py`, and `host_router.py` in `runtime/router/`. The `app_state.py` module was likely extracted from `host_router.py` after the runpacks were last synced. `DenialRecord`, `AppState`, `AttestationPayload`, and `PermissionDecision` are all defined in `app_state.py` and may be referenced by `host_router.py` in the runpacks via inline definitions or imports that need updating.
+- **admissibility_basis:** Direct verification — `app_state.py` absent from both `distributions/runpacks/v1_claude_runpack/runtime/router/` and `v1_gpt_runpack/runtime/router/`. WQ-176 blocked on this dependency.
+- **goal:** Sync `runtime/router/app_state.py` into both runpack distributions so that downstream modules (including `execution_boundary_gate.py`) can import `DenialRecord` and other shared types.
+- **tasks:**
+  - Audit `runtime/router/app_state.py` imports to identify all types defined there (`AppState`, `DenialRecord`, `AttestationPayload`, `PermissionDecision`, `BoundaryViolationError`, etc.)
+  - Check whether runpack `host_router.py` files define these types inline or import them — determine if adding `app_state.py` creates a conflict
+  - If no conflict: copy `runtime/router/app_state.py` into both runpack `runtime/router/` directories
+  - If conflict (types defined inline in runpack `host_router.py`): extract them to `app_state.py` and update imports in runpack `host_router.py`
+  - Verify both runpack `host_router.py` files can import from `app_state.py` without errors
+  - Run full test suite against source to confirm no regressions
+- **success_criteria:**
+  - `app_state.py` exists in both runpack `runtime/router/` directories
+  - `from ..router.app_state import DenialRecord` resolves correctly in both runpack trees
+  - Runpack `host_router.py` files are not broken by the addition
+  - Full test suite passes with zero regressions
+- **constraints:**
+  - Do not modify source `runtime/router/app_state.py` or `runtime/router/host_router.py`
+  - Runpack `host_router.py` may be modified only to update imports if types were previously defined inline
+  - Both runpacks must be updated atomically
+- **stop_condition:** Stop if runpack `host_router.py` defines types with different signatures than `app_state.py` — that indicates a structural divergence requiring a broader runpack sync ticket.

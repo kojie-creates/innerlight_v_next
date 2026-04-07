@@ -1,7 +1,7 @@
 # Index
 
 _authority: operational_
-_Updated: 2026-04-06 (auto-ingest — batch 4)_
+_Updated: 2026-04-07 (auto-ingest — batch 5)_
 
 This file is the primary navigation catalog for the wiki. The LLM reads it at the start of every query and updates it on every ingest. Do not summarize canonical content here — link and describe only.
 
@@ -55,6 +55,22 @@ This file is the primary navigation catalog for the wiki. The LLM reads it at th
 - [Denial as Artifact](concepts/denial-as-artifact.md) — WQ-147: blocked transitions must produce a provable non-event DenialRecord with external verifiability
 - [Layer Separation Boundary](concepts/layer-separation-boundary.md) — Structural separation between persistence execution layer (WQ-117) and role pipeline layer; falsifiability requirement scoped to persistence only
 - [Agent Activation Authority](concepts/agent-activation-authority.md) — Write authority for agent_topology; OS signal classifier is the sole writer; mediation layer reads only
+- [Extended Admissibility Invariant](concepts/governance-admissibility-invariant-extended.md) — WQ-111: extends admissibility invariant to all influence-bearing state upstream of the execution boundary
+- [Candidate Formation Admissibility](concepts/governance-candidate-formation-admissibility.md) — WQ-112: admissibility rules for upstream state formation; inadmissible inputs produce inadmissible candidates
+- [Persistence Layer Governance](concepts/governance-persistence-layer.md) — WQ-113 + WQ-118: governance and construction rules for memory events, knowledge layers, and derived artifacts
+- [Queue, Source, and Formation Admissibility](concepts/governance-queue-source-formation.md) — WQ-114 + WQ-115 + WQ-116: queue admission, source resolution, and unified formation-time admissibility contracts
+- [Candidate State Schema](concepts/governance-candidate-state-schema.md) — WQ-117: canonical schema for candidate_state with structural gates enforcing provenance and authority binding
+- [Work Queue Item Schema](concepts/governance-work-queue-item-schema.md) — WQ-119: canonical schema for work queue items; structurally prevents ungrounded items from reaching open status
+- [Authority Legitimacy Contract](concepts/governance-authority-legitimacy.md) — WQ-165: pre-adjudication layer requiring authority legitimacy before any admissibility evaluation begins
+- [Bind-Time Constraint Layer](concepts/governance-bind-time-constraint-layer.md) — WQ-145: three named bind points enforcing admissibility at routing, commit, and execution boundaries
+- [Boundary Re-entry Contract](concepts/governance-boundary-reentry.md) — WQ-156: ExternalArtifactEnvelope schema and classification rules preventing loopback contamination
+- [Canonical State Mutation Governance](concepts/governance-canonical-state-mutation.md) — WQ-152: write authority paths, snapshot semantics, tombstone protocol, and conflict resolution for canonical state
+- [Operator Control Surface](concepts/governance-operator-control-surface.md) — WQ-161: human operator interaction boundary; operators inform, system decides; no direct state writes
+- [Remediation Path](concepts/governance-remediation-path.md) — WQ-157: non-authoritative retry mechanism via RemediationProposal re-entering the admissibility pipeline
+- [Surface Registry Enforcement](concepts/governance-surface-registry.md) — WQ-159: mandatory declaration layer; undeclared surfaces are rejected at build time and runtime
+- [Version Interoperability](concepts/governance-version-interoperability.md) — WQ-160: cross-version decision reproducibility; mixed-version negotiation; fails closed on negotiation failure
+- [Agent Definition Schema](concepts/governance-agent-definition-schema.md) — Canonical schema for execution team and client agents; archetype registry and validation rules
+- [Domain Adaptation Contract](concepts/governance-domain-adaptation.md) — Structural contract for producing domain-adapted agent content from the /client build pipeline
 - [InnerLight — Claude Handoff Document](concepts/docs-claude-handoff.md) — Complete build specification for product behavior, runtime, IA, UI states, storage model, and implementation constraints
 - [New Runtime Packager Invocation](concepts/docs-new-runtime-packager.md) — Distribution-packager invocation parameters and constraints for v1_gpt_runpack
 - [External-Origin Grounding Invariant](concepts/governance-external-grounding.md) — WQ-129: every admissibility proof must terminate in a verified external_origin source; self-grounded graphs are inadmissible
@@ -187,6 +203,39 @@ This file is the primary navigation catalog for the wiki. The LLM reads it at th
 - [governance--authority_root_independence.md](../raw/governance--authority_root_independence.md) — 2026-04-05 | Authority root independence (WQ-141): structural independence of external verifiers; verifier_independence_declaration artifact
 - [governance--terminology_consistency_enforcement.md](../raw/governance--terminology_consistency_enforcement.md) — 2026-04-05 | Terminology consistency enforcement (WQ-142): rules for "proof", "complete", "guarantee" to prevent overstated assurance
 - [governance--layer_separation_boundary.md](../raw/governance--layer_separation_boundary.md) — 2026-04-06 | Layer separation boundary: persistence execution layer vs role pipeline layer; WQ-117 scoped to persistence only
+- [governance--admissibility_invariant_extended.md](../raw/governance--admissibility_invariant_extended.md) — 2026-04-07 | Extended admissibility invariant (WQ-111): no influence-bearing state may act unless admissible or explicitly non-authoritative
+- [governance--candidate_formation_admissibility.md](../raw/governance--candidate_formation_admissibility.md) — 2026-04-07 | Candidate formation admissibility (WQ-112): inadmissible inputs produce inadmissible candidates; provenance required at formation
+- [governance--persistence_layer_governance.md](../raw/governance--persistence_layer_governance.md) — 2026-04-07 | Persistence layer governance (WQ-113): classifies memory/knowledge/artifact layers; governs admissible influence and isolation
+- [governance--queue_admissibility_contract.md](../raw/governance--queue_admissibility_contract.md) — 2026-04-07 | Queue admissibility contract (WQ-114): work queue items must pass admissibility before reaching open status
+- [governance--source_resolution_contract.md](../raw/governance--source_resolution_contract.md) — 2026-04-07 | Source resolution contract (WQ-115): governance-critical claims must resolve to raw/ or canonical/ directly
+- [governance--formation_admissibility_contract.md](../raw/governance--formation_admissibility_contract.md) — 2026-04-07 | Formation-time admissibility contract (WQ-116): unified contract governing all three formation classes; structural impossibility is primary mechanism
+- [governance--candidate_state_schema.md](../raw/governance--candidate_state_schema.md) — 2026-04-07 | Candidate state schema (WQ-117): canonical schema with provenance, authority context, source artifacts, and freshness marker required
+- [governance--persistence_construction_rules.md](../raw/governance--persistence_construction_rules.md) — 2026-04-07 | Persistence construction rules (WQ-118): construction rules for memory events and derived artifacts; extends WQ-116 §3.2 and §3.4
+- [governance--work_queue_item_schema.md](../raw/governance--work_queue_item_schema.md) — 2026-04-07 | Work queue item schema (WQ-119): canonical schema with admission-time grounding; structurally prevents ungrounded open items
+- [governance--admissibility_independence.md](../raw/governance--admissibility_independence.md) — 2026-04-07 | Admissibility independence (WQ-144): raw governance version; non-derivability invariant with coupling vector audit
+- [governance--admissibility_schema.md](../raw/governance--admissibility_schema.md) — 2026-04-07 | Admissibility schema (WQ-146): raw governance version; three-input schema with determinism rule and verification scenarios
+- [governance--denial_as_artifact.md](../raw/governance--denial_as_artifact.md) — 2026-04-07 | Denial as artifact (WQ-147): raw governance version; DenialRecord schema and token model
+- [governance--bind_time_constraint_layer.md](../raw/governance--bind_time_constraint_layer.md) — 2026-04-07 | Bind-time constraint layer (WQ-145): raw governance version; three bind points, execution token, cross-host enforcement
+- [governance--boundary_reentry_contract.md](../raw/governance--boundary_reentry_contract.md) — 2026-04-07 | Boundary re-entry contract (WQ-156): raw governance version; ExternalArtifactEnvelope and loopback contamination prevention
+- [governance--canonical_state_mutation_governance.md](../raw/governance--canonical_state_mutation_governance.md) — 2026-04-07 | Canonical state mutation governance (WQ-152): raw governance version; write authority paths and snapshot semantics
+- [governance--operator_control_surface.md](../raw/governance--operator_control_surface.md) — 2026-04-07 | Operator control surface (WQ-161): raw governance version; operators inform, system decides
+- [governance--remediation_path.md](../raw/governance--remediation_path.md) — 2026-04-07 | Remediation path (WQ-157): raw governance version; RemediationProposal schema and lifecycle
+- [governance--surface_registry_enforcement.md](../raw/governance--surface_registry_enforcement.md) — 2026-04-07 | Surface registry enforcement (WQ-159): raw governance version; mandatory declaration layer for all execution surfaces
+- [governance--version_interoperability.md](../raw/governance--version_interoperability.md) — 2026-04-07 | Version interoperability (WQ-160): raw governance version; cross-version replay and negotiation protocol
+- [governance--authority_legitimacy_contract.md](../raw/governance--authority_legitimacy_contract.md) — 2026-04-07 | Authority legitimacy contract (WQ-165): raw governance version; five-question pre-adjudication legitimacy evaluation
+- [governance--agent_definition_schema.md](../raw/governance--agent_definition_schema.md) — 2026-04-07 | Agent definition schema: canonical schema for execution team and client agents; archetype registry and validation
+- [governance--domain_adaptation_contract.md](../raw/governance--domain_adaptation_contract.md) — 2026-04-07 | Domain adaptation contract: /client build pipeline structural contract for domain-adapted agent content
+
+### Canonical Governance (additions — 8 files)
+
+- [canonical--governance--authority_legitimacy_contract.md](../raw/canonical--governance--authority_legitimacy_contract.md) — 2026-04-07 | Authority legitimacy contract (WQ-165): canonical; pre-adjudication authority legitimacy layer
+- [canonical--governance--bind_time_constraint_layer.md](../raw/canonical--governance--bind_time_constraint_layer.md) — 2026-04-07 | Bind-time constraint layer (WQ-145): canonical; three bind points across all hosts
+- [canonical--governance--boundary_reentry_contract.md](../raw/canonical--governance--boundary_reentry_contract.md) — 2026-04-07 | Boundary re-entry contract (WQ-156): canonical; ExternalArtifactEnvelope; loopback contamination prevention
+- [canonical--governance--canonical_state_mutation_governance.md](../raw/canonical--governance--canonical_state_mutation_governance.md) — 2026-04-07 | Canonical state mutation governance (WQ-152): canonical; write authority paths, snapshots, tombstones
+- [canonical--governance--operator_control_surface.md](../raw/canonical--governance--operator_control_surface.md) — 2026-04-07 | Operator control surface (WQ-161): canonical; human operator interaction surface; HUMAN_BYPASS violation
+- [canonical--governance--remediation_path.md](../raw/canonical--governance--remediation_path.md) — 2026-04-07 | Remediation path (WQ-157): canonical; RemediationProposal schema; non-authoritative retry
+- [canonical--governance--surface_registry_enforcement.md](../raw/canonical--governance--surface_registry_enforcement.md) — 2026-04-07 | Surface registry enforcement (WQ-159): canonical; mandatory surface declaration; build-time and runtime enforcement
+- [canonical--governance--version_interoperability.md](../raw/canonical--governance--version_interoperability.md) — 2026-04-07 | Version interoperability (WQ-160): canonical; version binding, compatibility classification, fails-closed negotiation
 
 ### Host (1 file)
 
@@ -352,15 +401,15 @@ This file is the primary navigation catalog for the wiki. The LLM reads it at th
 
 ## Summary
 
-Total files ingested: **144**
+Total files ingested: **174**
 
 Organized by subfolder:
 
 - Adapters: 4
 - Builder: 1
 - Commands: 1
-- Canonical Governance: 3
-- Governance: 30
+- Canonical Governance: 11 (3 prior + 8 new)
+- Governance: 52 (30 prior + 22 new)
 - Host: 1
 - Identity: 3
 - Router: 4
@@ -386,3 +435,4 @@ Wiki pages created:
 - Concepts: 23 pages (9 original + 8 new from docs + 1 admissibility + 1 whitepaper-v4-response + 1 claude-handoff + 1 new-runtime-packager + expanded schemas)
 - Handoffs: 17 pages (one per handoff packet)
 - Batch 3 additions: 14 concept pages + 1 entity page + 2 decision pages (36 raw files ingested)
+- Batch 5 additions: 15 new concept pages; 3 existing pages updated with additional sources (admissibility-independence, admissibility-schema, denial-as-artifact)
