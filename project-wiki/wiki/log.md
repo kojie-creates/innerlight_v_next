@@ -42,6 +42,8 @@ Parseable with: `grep "^## \[" wiki/log.md`
 
 ## [2026-04-06] auto-ingest | canonical--governance--admissibility_schema.md, canonical--governance--admissibility_independence.md, canonical--governance--denial_as_artifact.md, governance--layer_separation_boundary.md, router--agent_activation_authority.md
 
+## [2026-04-07] ingest | governance--causal_trace_schema.md, governance--orchestrator_recovery_contract.md — WQ-197 causal traceability and recovery contracts
+
 ## [2026-04-07] writeback | queries/governance-implementation-2026-04-07.md — governance implementation one-sheet (WQ-168–175)
 
 ## [2026-04-07] writeback | queries/project-status-2026-04-07.md — full session status: 26 tickets, 882 tests, enforcement + observability + distribution

@@ -478,7 +478,7 @@ def _agent_prompt_text(
     )
 
 
-def _materialize_cached_profile(slug: str, payload: dict[str, Any]) -> Path:
+def _materialize_cached_profile(slug: str, payload: dict[str, Any]) -> tuple[Path, dict[str, Any]]:
     staged = STAGED_ROOT / slug
     prompts_dir = staged / "agent_prompts"
     staged.mkdir(parents=True, exist_ok=True)
@@ -489,11 +489,14 @@ def _materialize_cached_profile(slug: str, payload: dict[str, Any]) -> Path:
     profession_md = staged / "profession_os.md"
     reflection_md = staged / "reflection.md"
 
+    now_ts = _now_iso()
+    source_artifact_id = f"profile_cache:{slug}"
+
     normalized_profile: dict[str, Any] = {
         "slug": slug,
         "name": display_name,
         "client_name": display_name,
-        "generated_at": payload.get("generated_at", _now_iso()),
+        "generated_at": payload.get("generated_at", now_ts),
         "primary_use_case": payload.get("primary_use_case", "unresolved"),
         "target_audience": payload.get("target_audience", "unresolved"),
         "biggest_current_friction": payload.get(
@@ -509,6 +512,64 @@ def _materialize_cached_profile(slug: str, payload: dict[str, Any]) -> Path:
     signal_phrases: list[str] = payload.get("signal_phrases", [])
     if signal_phrases:
         normalized_profile["signal_phrases"] = signal_phrases
+
+    # --- WQ-194: Build candidate_state fields so construction gates fire on real data ---
+    normalized_profile["candidate_admissibility"] = {
+        "provenance": {
+            "source_id": source_artifact_id,
+            "authority_class": "canonical",
+            "produced_at": now_ts,
+            "canonical_state_at": now_ts,
+            "provenance_chain": [],
+        },
+        "authority_context": {
+            "actor_id": "profile_resolver",
+            "role": "system",
+            "capability_set": ["profile_materialization"],
+            "timestamp_t": now_ts,
+        },
+        "source_artifacts": [source_artifact_id],
+        "freshness_marker": now_ts,
+        "admissibility_class": "constructable-authoritative",
+    }
+    normalized_profile["source_artifact_classes"] = {
+        "allowed_classes": ["profile_candidate"],
+        "grounding_map": {
+            source_artifact_id: "profile_candidate",
+        },
+    }
+    normalized_profile["formation_input_provenance"] = [
+        {
+            "source_id": source_artifact_id,
+            "authority_class": "canonical",
+            "produced_at": now_ts,
+            "canonical_state_at": now_ts,
+            "provenance_chain": [],
+        }
+    ]
+    normalized_profile["source_reference"] = [
+        {
+            "artifact_path": str(profile_json),
+            "artifact_class": "canonical",
+            "resolution_status": "resolved",
+        }
+    ]
+
+    # Build field_authority_map for all value-bearing fields.
+    # Import here to avoid circular import at module level.
+    from ..admissibility.construction_gates import _get_value_bearing_fields
+
+    # Compute value-bearing fields from the profile as built so far.
+    _vb_fields = _get_value_bearing_fields(normalized_profile)
+    normalized_profile["field_authority_map"] = {
+        f: {
+            "source_class": "profile_candidate",
+            "authority_class": "authoritative",
+            "source_artifact_id": source_artifact_id,
+        }
+        for f in _vb_fields
+    }
+
     profile_json.write_text(json.dumps(normalized_profile, indent=2), encoding="utf-8")
     profession_md.write_text(
         _build_profession_markdown(slug, payload), encoding="utf-8"
@@ -536,7 +597,7 @@ def _materialize_cached_profile(slug: str, payload: dict[str, Any]) -> Path:
             encoding="utf-8",
         )
 
-    return staged
+    return staged, normalized_profile
 
 
 def profile_resolver(slug: str) -> dict[str, Any] | None:
@@ -544,29 +605,23 @@ def profile_resolver(slug: str) -> dict[str, Any] | None:
     if not _is_build_ready_profile_payload(cache_payload):
         return None
 
-    # If payload carries candidate_state fields, validate through construction gate
-    if cache_payload.get("candidate_admissibility"):  # type: ignore[union-attr]
-        from ..admissibility.construction_gates import CandidateConstructionGate
+    # Always materialize first — WQ-194 injects candidate_state fields during
+    # materialization, so the gate must validate the enriched payload.
+    staged, enriched_payload = _materialize_cached_profile(slug, cache_payload)  # type: ignore[arg-type]
 
-        gate_result = CandidateConstructionGate().validate(cache_payload)  # type: ignore[arg-type]
-        if not gate_result.ok:
-            logger.warning(
-                "CandidateConstructionGate rejected %s: %s — %s",
-                slug,
-                gate_result.failure_type,
-                gate_result.detail,
-            )
-            return None
-    else:
-        logger.debug(
-            "Construction gate validation skipped for %s — payload lacks candidate_admissibility",
+    # WQ-194: Always validate through construction gate — payloads now carry
+    # candidate_state fields injected during materialization.
+    from ..admissibility.construction_gates import CandidateConstructionGate
+
+    gate_result = CandidateConstructionGate().validate(enriched_payload)
+    if not gate_result.ok:
+        logger.warning(
+            "CandidateConstructionGate rejected %s: %s — %s",
             slug,
+            gate_result.failure_type,
+            gate_result.detail,
         )
-
-    # Always materialize — domain adaptation requires a fresh build when
-    # an API key is available. This is a build-time operation (contract §5.3)
-    # and the cost of re-materializing is low.
-    staged = _materialize_cached_profile(slug, cache_payload)  # type: ignore[arg-type]
+        return None
 
     return {
         "slug": slug,

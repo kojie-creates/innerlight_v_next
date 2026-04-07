@@ -91,6 +91,7 @@ Define the exact source manifest for a hierarchical Python package runtime pack.
 - runtime/admissibility/construction_gates.py
 - runtime/admissibility/queue_ingestion_gate.py
 - runtime/admissibility/execution_boundary_gate.py
+- runtime/admissibility/delivery_artifact_gate.py
 
 ## Authority-only (package-required)
 
