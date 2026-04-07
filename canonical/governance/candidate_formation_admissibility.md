@@ -67,7 +67,9 @@ formation_input_provenance:
   authority_class:    string        # one of: "canonical", "derived", "non-authoritative"
   produced_at:        ISO8601       # timestamp of production
   canonical_state_at: string        # identifier of canonical state at time of production
-  provenance_chain:   string[]      # ordered list of source_ids tracing to canonical root
+  provenance_chain:   list[dict]    # ordered list of entries tracing to canonical root
+                                    # each entry: { source_id: string, authority_class: string }
+                                    # terminal entry authority_class must be "canonical" or "source"
                                     # (empty for canonical-class inputs; required for derived)
 ```
 

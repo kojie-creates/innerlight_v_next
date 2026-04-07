@@ -24,10 +24,17 @@ Constraints:
 from __future__ import annotations
 
 import json
+import logging
 import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+logger = logging.getLogger(__name__)
+
+from runtime.admissibility.construction_gates import MemoryEventConstructionGate
+
+_gate = MemoryEventConstructionGate()
 
 # Required fields per the locked memory_event schema.
 _REQUIRED_FIELDS: tuple[str, ...] = ("what", "when", "why", "who", "where", "how")
@@ -61,9 +68,9 @@ def _load_store() -> None:
                 except (json.JSONDecodeError, ValueError):
                     # Skip malformed lines — never crash on bad data.
                     continue
-    except Exception:
+    except Exception as exc:
         # If file is unreadable for any reason, continue with empty store.
-        pass
+        logger.warning("memory_store load failed: %s — starting with empty store", exc)
 
 
 # Load on import so count() and the store reflect prior session state.
@@ -103,6 +110,12 @@ def append(event: dict[str, Any]) -> None:
     if not isinstance(event["who"], list):
         raise ValueError("memory_event field 'who' must be a list")
 
+    result = _gate.validate(event)
+    if not result.ok:
+        raise ValueError(
+            f"memory_event rejected by MemoryEventConstructionGate: {result.detail}"
+        )
+
     record = dict(event)
     _store.append(record)
 
@@ -111,9 +124,9 @@ def append(event: dict[str, Any]) -> None:
         _STORE_FILE.parent.mkdir(parents=True, exist_ok=True)
         with _STORE_FILE.open("a", encoding="utf-8") as f:
             f.write(json.dumps(record) + "\n")
-    except Exception:
+    except Exception as exc:
         # Persistence failure is non-fatal — in-memory store remains authoritative.
-        pass
+        logger.warning("memory_store append write failed: %s — event in memory only, not persisted", exc)
 
 
 def count() -> int:
@@ -168,13 +181,4 @@ def create_event(
         when:  ISO 8601 timestamp. Defaults to current UTC time if not provided.
 
     Returns:
-        A dict conforming to the memory_event schema, ready for append().
-    """
-    return {
-        "what": what,
-        "when": when or datetime.now(timezone.utc).isoformat(),
-        "why": why,
-        "who": who,
-        "where": where,
-        "how": how,
-    }
+        A dict conforming to the memory

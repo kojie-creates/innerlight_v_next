@@ -42,4 +42,10 @@ Parseable with: `grep "^## \[" wiki/log.md`
 
 ## [2026-04-06] auto-ingest | canonical--governance--admissibility_schema.md, canonical--governance--admissibility_independence.md, canonical--governance--denial_as_artifact.md, governance--layer_separation_boundary.md, router--agent_activation_authority.md
 
+## [2026-04-07] writeback | queries/governance-implementation-2026-04-07.md — governance implementation one-sheet (WQ-168–175)
+
+## [2026-04-07] writeback | queries/project-status-2026-04-07.md — full session status: 26 tickets, 882 tests, enforcement + observability + distribution
+
+## [2026-04-07] ingest | governance--field_authority_tracking.md — WQ-174 canonical spec for per-field authority tracking
+
 ## [2026-04-07] auto-ingest | canonical--governance--authority_legitimacy_contract.md, canonical--governance--bind_time_constraint_layer.md, canonical--governance--boundary_reentry_contract.md, canonical--governance--canonical_state_mutation_governance.md, canonical--governance--operator_control_surface.md, canonical--governance--remediation_path.md, canonical--governance--surface_registry_enforcement.md, canonical--governance--version_interoperability.md, governance--admissibility_independence.md, governance--admissibility_invariant_extended.md, governance--admissibility_schema.md, governance--agent_definition_schema.md, governance--authority_legitimacy_contract.md, governance--bind_time_constraint_layer.md, governance--boundary_reentry_contract.md, governance--candidate_formation_admissibility.md, governance--candidate_state_schema.md, governance--canonical_state_mutation_governance.md, governance--denial_as_artifact.md, governance--domain_adaptation_contract.md, governance--formation_admissibility_contract.md, governance--operator_control_surface.md, governance--persistence_construction_rules.md, governance--persistence_layer_governance.md, governance--queue_admissibility_contract.md, governance--remediation_path.md, governance--source_resolution_contract.md, governance--surface_registry_enforcement.md, governance--version_interoperability.md, governance--work_queue_item_schema.md

@@ -120,10 +120,12 @@ derived_artifact:
     produced_at:      ISO8601       # timestamp of artifact creation (required)
     produced_by:      string        # agent or process that created artifact (required)
     usage_constraint: string        # "formation-eligible" | "context-only" (required)
-    provenance_chain: string[]      # ordered source IDs to canonical root (required for
+    provenance_chain: list[dict]    # ordered entries to canonical root (required for
                                     # authority_class="derived"; must be empty array for
                                     # authority_class="canonical"; prohibited for
                                     # authority_class="non-authoritative")
+                                    # each entry: { source_id: string, authority_class: string }
+                                    # terminal entry authority_class must be "canonical" or "source"
 ```
 
 Construction rule: A derived artifact missing any of these required admissibility fields

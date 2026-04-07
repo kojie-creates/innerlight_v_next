@@ -67,6 +67,7 @@ Define the exact source manifest for a hierarchical Python package runtime pack.
 - runtime/entry/innerlight_bootstrap.py
 - runtime/router/host_router.py
 - runtime/router/conversation_mediator.py
+- runtime/router/app_state.py
 - runtime/state/runtime_bootstrap.py
 - runtime/diagnostics/host_environment.py
 - runtime/build/render_client_package.py
@@ -89,6 +90,7 @@ Define the exact source manifest for a hierarchical Python package runtime pack.
 - runtime/admissibility/admissibility_closure.py
 - runtime/admissibility/construction_gates.py
 - runtime/admissibility/queue_ingestion_gate.py
+- runtime/admissibility/execution_boundary_gate.py
 
 ## Authority-only (package-required)
 

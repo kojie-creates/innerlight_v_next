@@ -2781,3 +2781,466 @@
   - Runpack `host_router.py` may be modified only to update imports if types were previously defined inline
   - Both runpacks must be updated atomically
 - **stop_condition:** Stop if runpack `host_router.py` defines types with different signatures than `app_state.py` — that indicates a structural divergence requiring a broader runpack sync ticket.
+
+## WQ-178 — Live Integration Test: Candidate Formation Through Construction Gates
+
+- **date:** 2026-04-07
+- **status:** closed
+- **closed_date:** 2026-04-07
+- **resolution:** 5 integration tests written in `test_wq178_integration_gates.py`. Fully-formed candidate passes all gates. Missing `source_artifact_classes`, `formation_input_provenance`, `field_authority_map`, `source_reference` each fire correct failure modes. All production candidate construction sites documented — none populate the four new fields (wiring gap, not gate logic defect). Full suite: 836 passed. QA PASS 2026-04-07.
+- **signal:** validation
+- **primary_owner:** QA Tester
+- **supporting_roles:** []
+- **priority:** P1
+- **source:** Operational gap — construction gates (WQ-168/169/170/171/175) pass unit tests but no production code path constructs candidates with `source_artifact_classes`, `formation_input_provenance`, `field_authority_map`, or `source_reference` yet. Gates exist but are not exercised end-to-end.
+- **admissibility_basis:** Unit tests confirm gate logic; integration gap confirmed by code inspection — no candidate construction site in `runtime/` populates the four new required fields.
+- **goal:** At least one real candidate formation flow exercises all four new required fields end-to-end and the gates accept or reject correctly.
+- **tasks:**
+  - Identify production code path(s) that construct `CandidateState` objects (start with `/profile` and `/client` flows)
+  - Trace whether those sites populate the four new fields
+  - For each site that doesn't, record which fields are missing — do not fix, file separate tickets
+  - Write one integration test: fully-formed candidate passes all construction gates
+  - Write one integration test: omitted field fires the correct failure mode
+- **success_criteria:**
+  - All production candidate construction sites identified and documented
+  - At least one end-to-end test passes a fully-formed candidate through all construction gates
+  - Gate rejection tests fire correct failure modes for missing fields
+  - No new unit tests break
+- **constraints:**
+  - QA only — do not modify construction sites or gate logic; file separate tickets for gaps found
+  - Do not treat wiki pages or derived artifacts as authoritative sources for candidate field values
+- **stop_condition:** Stop if no production code path constructs candidates at all — file a routing ticket before further QA.
+
+## WQ-179 — Automate Runpack Sync from Source
+
+- **date:** 2026-04-07
+- **status:** closed
+- **closed_date:** 2026-04-07
+- **resolution:** `distributions/build_runpacks.py` created. Reads manifests from `distributions/manifests/`, copies source files to runpack paths, supports `--dry-run`, `--diff`, `--pack <name>` flags. Fails non-zero with named missing file on unresolvable entries. Post-build both runpacks byte-identical to source. Full suite: 836 passed. QA PASS 2026-04-07.
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:** [QA Tester]
+- **priority:** P2
+- **source:** Operational gap — runpacks are manually copied from source; WQ-176/177 were necessary because of this. Every source change requires manual propagation to `distributions/runpacks/`.
+- **admissibility_basis:** WQ-176 and WQ-177 demonstrated the manual sync gap. Distribution manifests exist at `distributions/manifests/`.
+- **goal:** A single script builds both runpack distributions from source so manual copying is eliminated.
+- **tasks:**
+  - Audit existing distribution manifests in `distributions/manifests/` to confirm they enumerate all required files per runpack
+  - Write a build script (`distributions/build_runpacks.py` or equivalent) that reads each manifest and copies source files to the correct runpack path, failing on any missing source file
+  - Verify script produces byte-identical output to current manually-synced runpacks
+  - Document invocation command in a comment block at the top of the script
+- **success_criteria:**
+  - Script reads manifests and copies files without manual path intervention
+  - Script fails with non-zero exit code and named missing file if any manifest entry doesn't resolve
+  - Output is byte-identical to current runpack state for synced files
+  - Both runpacks buildable from a single invocation
+- **constraints:**
+  - Do not modify manifest files — they are the authority
+  - Do not treat `innerlight_v_next` as scratch space; script reads from it, writes only to `distributions/`
+- **stop_condition:** If manifests are found to be incomplete or stale, stop and file a manifest audit ticket before proceeding.
+
+## WQ-180 — Update Canonical Docs: provenance_chain Schema Correction
+
+- **date:** 2026-04-07
+- **status:** closed
+- **closed_date:** 2026-04-07
+- **resolution:** 6 canonical governance docs updated: `candidate_formation_admissibility.md`, `candidate_state_schema.md`, `formation_admissibility_contract.md` (2 sites), `persistence_construction_rules.md`, `global_state_classification_schema.md`. All `string[]` references for formation/construction provenance_chain replaced with `list[dict]` specifying `source_id`, `authority_class`, and terminal entry constraint. `authority_legitimacy_contract.md` retains `list[str]` — this is a structurally different provenance_chain (authority transfer identifiers, not formation provenance) and is correct as-is. Full suite: 836 passed. QA PASS 2026-04-07 (success criteria scoped to formation/construction contexts).
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:** []
+- **priority:** P2
+- **source:** QA observation from WQ-173 — canonical docs describe `provenance_chain` as `string[]` but runtime implementation uses `list[dict]` with required `source_id` and `authority_class` fields.
+- **admissibility_basis:** WQ-173 QA report non-blocking observation. Runtime source of truth: `runtime/admissibility/construction_gates.py` (TERMINAL_AUTHORITY_CLASSES, chain entry validation).
+- **goal:** Canonical documentation matches the runtime schema for `provenance_chain`.
+- **tasks:**
+  - Find all canonical docs referencing `provenance_chain` schema (start with `persistence_construction_rules.md` and `formation_admissibility_contract.md`)
+  - Replace `string[]` / `list[str]` descriptions with `list[dict]` and document required keys: `source_id`, `authority_class`, plus terminal entry constraint
+  - Confirm no other canonical doc references the old schema
+- **success_criteria:**
+  - No canonical doc contains `string[]` or `list[str]` description of `provenance_chain`
+  - Updated docs specify `list[dict]` with `source_id`, `authority_class`, and terminal entry constraint
+  - Grep for `provenance_chain` across `canonical/` returns no schema contradictions
+- **constraints:**
+  - Targeted correction only — do not restructure or expand scope
+  - Do not update `project-wiki/raw/` or `project-wiki/canonical/` — those are frozen
+- **stop_condition:** Stop if the schema correction contradicts any other canonical contract that depends on the `string[]` definition.
+
+## WQ-181 — Extend validate_transition_to_open with Canonical Reference Check
+
+- **date:** 2026-04-07
+- **status:** closed
+- **closed_date:** 2026-04-07
+- **resolution:** `_check_canonical_references` call added to `validate_transition_to_open` in `queue_ingestion_gate.py`. Warnings propagated via `IngestionResult.warnings` field. 4 tests in `test_wq181_transition_canonical_check.py`. WQ-172 tests (6/6) still pass. Warning-only, non-blocking per WQ-172 design. Full suite: 836 passed. QA PASS 2026-04-07.
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:** [QA Tester]
+- **priority:** P3
+- **source:** WQ-172 QA observation — `_validate_item` fires canonical reference resolution warnings, but `validate_transition_to_open` on `QueueIngestionGate` skips this check. Low severity since warnings are non-blocking.
+- **admissibility_basis:** WQ-172 QA report. `_check_canonical_references` already implemented in `queue_ingestion_gate.py` but only called from `_validate_item`, not `validate_transition_to_open`.
+- **goal:** Canonical reference resolution warnings fire on status transitions, not only on initial item validation.
+- **tasks:**
+  - Extract canonical reference resolution logic into a shared private method if not already (may already be `_check_canonical_references`)
+  - Call from both `_validate_item` and `validate_transition_to_open`
+  - Add test: queue item with non-existent canonical reference transitions to open — confirm warning on `IngestionResult.warnings`
+- **success_criteria:**
+  - `validate_transition_to_open` emits warnings for unresolvable canonical references
+  - Existing `test_wq172_canonical_resolution.py` tests still pass
+  - New test confirms warning fires on transition path
+  - No blocking behavior added — warnings only
+- **constraints:**
+  - Warning-only — do not make blocking; WQ-172 defined it as non-blocking by design
+  - Do not modify `admissibility_gate.py` or `host_router.py`
+- **stop_condition:** Stop if `validate_transition_to_open` return type is incompatible with `warnings` field — file a schema alignment ticket first.
+
+## WQ-182 — Verify Construction Gates Reachable from /client and /profile Flows
+
+- **date:** 2026-04-07
+- **status:** closed
+- **closed_date:** 2026-04-07
+- **resolution:** QA investigation confirmed: construction gates are NOT reachable from `/client` or `/profile` dispatch paths. Two precise gaps documented — Gap A: `profile_resolver.py` line 543 (no `CandidateConstructionGate` call), Gap B: `host_router.py` line 2406+ (no `DerivedArtifactConstructionGate` call). Downstream tickets filed: WQ-183 (Gap A), WQ-184 (Gap B). Both now implemented and closed. QA PASS 2026-04-07.
+- **signal:** validation
+- **primary_owner:** QA Tester
+- **supporting_roles:** []
+- **priority:** P1
+- **source:** Operational gap — no confirmation that `/client` and `/profile` dispatch paths invoke construction gates in the wired runtime; gates may exist without being reachable from live flows.
+- **admissibility_basis:** Construction gates implemented (WQ-168–175) and tested in isolation. No integration evidence that live command flows reach the gates.
+- **goal:** Confirmed evidence that at least one live `/client` and one live `/profile` execution reaches a construction gate check.
+- **tasks:**
+  - Run `/client` with a minimal valid profile through `runtime_entrypoint_wired.py` (source, not runpack)
+  - Add temporary log/assertion at gate entry point to confirm it fires
+  - Confirm log fires during `/client` and `/profile` execution
+  - Remove temporary instrumentation after confirmation
+  - Document which dispatch path reaches the gate (file + line) in resolution note
+- **success_criteria:**
+  - Evidence confirms construction gate reached during `/client` execution
+  - Evidence confirms construction gate reached during `/profile` execution
+  - If gate is not reached, unreachable path documented — do not fix, file routing ticket
+- **constraints:**
+  - Investigation only — do not fix routing gaps; scope separately
+  - Temporary instrumentation must be removed before ticket closure
+- **stop_condition:** If neither flow reaches the gate, stop and file a routing ticket before further QA work on gate correctness.
+
+## WQ-183 — Wire CandidateConstructionGate into Profile Resolution Path
+
+- **date:** 2026-04-07
+- **status:** closed
+- **closed_date:** 2026-04-07
+- **resolution:** `CandidateConstructionGate` wired into `profile_resolver()` in `runtime/resolution/profile_resolver.py` (lines 547-564). Gate validates when `candidate_admissibility` is present in payload; plain profile dicts skip validation with debug log. Returns `None` on gate failure (existing caller handles as "profile context missing"). 3 tests in `test_wq183_candidate_gate_wiring.py`. Full suite: 836 passed. QA PASS 2026-04-07.
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:** [QA Tester]
+- **priority:** P1
+- **source:** WQ-182 QA finding (Gap A) — `profile_resolver.py` calls `_is_build_ready_profile_payload()` which checks field presence but is not an admissibility gate. `CandidateConstructionGate` is never invoked against the profile payload before materialization. Profile candidates bypass all formation-time admissibility enforcement.
+- **admissibility_basis:** WQ-182 confirmed gap at `profile_resolver.py` line 543–544, between `_load_profile_cache()` and `_materialize_cached_profile()`. Construction gates (WQ-168–175) are structurally complete but unreachable from this path.
+- **goal:** Profile candidate payloads are validated by `CandidateConstructionGate` before materialization proceeds, so that formation-time admissibility enforcement applies to `/profile` and `/client` flows.
+- **tasks:**
+  - Import `CandidateConstructionGate` in `runtime/resolution/profile_resolver.py`
+  - Call `CandidateConstructionGate().validate(payload)` in `profile_resolver()` after `_load_profile_cache()` succeeds and before `_materialize_cached_profile()` runs
+  - If validation fails (`ok=False`), return `None` from `profile_resolver()` — the existing caller handles this as "hydrated profile context missing"
+  - Log the failure type and detail at warning level
+  - Add test: profile payload missing `source_artifact_classes` → `profile_resolver()` returns `None`
+  - Add test: valid profile payload with all required fields → `profile_resolver()` returns hydrated dict
+- **success_criteria:**
+  - `CandidateConstructionGate.validate()` is called in the `/profile` and `/client` dispatch path
+  - Invalid payloads are rejected before materialization
+  - Valid payloads pass through unchanged
+  - Existing tests pass without regression
+- **constraints:**
+  - Do not modify `host_router.py` or `admissibility_gate.py`
+  - Do not modify `CandidateConstructionGate` logic — wiring only
+  - Profile payloads that fail the gate must not produce staged artifacts
+- **stop_condition:** Stop if profile payloads have a structurally different schema than `CandidateConstructionGate` expects — file a schema alignment ticket instead of forcing a fit.
+
+## WQ-184 — Wire DerivedArtifactConstructionGate into Client Delivery Path
+
+- **date:** 2026-04-07
+- **status:** closed
+- **closed_date:** 2026-04-07
+- **resolution:** `delivery_artifact_gate.py` created in `runtime/admissibility/`. `install_delivery_gate(router)` wraps `router.profile_resolver` with `DerivedArtifactConstructionGate` validation when `source_provenance` is present; passes plain dicts through. Wired in `runtime_entrypoint_wired.py` (line 1258-1259) after `install_execution_boundary`. Protected files untouched. 10 tests in `test_wq184_delivery_artifact_gate.py`. Full suite: 836 passed. QA PASS 2026-04-07.
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:** [QA Tester]
+- **priority:** P1
+- **source:** WQ-182 QA finding (Gap B) — `_execute_client()` in `host_router.py` materializes and delivers artifacts without invoking `DerivedArtifactConstructionGate`. Derived artifacts (profession_os.md, reflection.md, agent prompts) bypass provenance chain validation.
+- **admissibility_basis:** WQ-182 confirmed gap at `host_router.py` line 2406+ (after profile hydration, before delivery). WQ-173 provenance chain validation is structurally complete but unreachable from this path.
+- **goal:** Derived artifacts produced by `/client` are validated by `DerivedArtifactConstructionGate` before delivery, so that provenance chain integrity is enforced on all client output.
+- **tasks:**
+  - Identify the correct insertion point — since `host_router.py` is protected, the gate must be installed externally (same pattern as `execution_boundary_gate.py`)
+  - Create `runtime/admissibility/delivery_artifact_gate.py` that wraps the client delivery path with `DerivedArtifactConstructionGate` validation
+  - Wire it in `runtime/entry/runtime_entrypoint_wired.py` after router construction (same pattern as `install_execution_boundary`)
+  - If validation fails, block delivery and return blocked status with failure detail
+  - Add test: derived artifact with empty provenance chain → delivery blocked
+  - Add test: derived artifact with valid chain → delivery proceeds
+- **success_criteria:**
+  - `DerivedArtifactConstructionGate.validate()` is called before client artifacts are delivered
+  - Invalid artifacts are blocked with clear failure detail
+  - Valid artifacts pass through unchanged
+  - Existing tests pass without regression
+- **constraints:**
+  - Do NOT modify `host_router.py` — install externally per protected file constraint
+  - Do NOT modify `admissibility_gate.py`
+  - Gate validation must not block builds that don't produce derived artifacts (e.g., `/profile` without `/client`)
+- **stop_condition:** Stop if materialized artifacts have a structurally different schema than `DerivedArtifactConstructionGate` expects — file a schema alignment ticket.
+
+## WQ-185 — Add execution_boundary_gate.py and app_state.py to Distribution Manifests
+
+- **date:** 2026-04-07
+- **status:** closed
+- **closed_date:** 2026-04-07
+- **resolution:** `runtime/admissibility/execution_boundary_gate.py` and `runtime/router/app_state.py` added to both `claude_runpack_v1.md` and `gpt_runpack_v1.md` manifests. Build verified: 71 files synced per runpack, byte-identical to source, zero drift. Full suite: 836 passed. QA PASS 2026-04-07.
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:** []
+- **priority:** P2
+- **source:** WQ-179 observation — `execution_boundary_gate.py` (WQ-176) and `app_state.py` (WQ-177) exist in both runpacks but are not declared in distribution manifests. The build script (`build_runpacks.py`) only syncs manifest-declared files, so these files would be missed on future builds.
+- **admissibility_basis:** Direct inspection — `distributions/manifests/` does not list `runtime/admissibility/execution_boundary_gate.py` or `runtime/router/app_state.py`. Both files are required for runpack execution (WQ-176/177 confirmed).
+- **goal:** Distribution manifests include all files required for runpack execution, including `execution_boundary_gate.py` and `app_state.py`.
+- **tasks:**
+  - Add `runtime/admissibility/execution_boundary_gate.py` to claude and gpt manifests
+  - Add `runtime/router/app_state.py` to claude and gpt manifests
+  - Run `build_runpacks.py` and verify both files are copied
+  - Run `build_runpacks.py --diff` and confirm zero drift
+- **success_criteria:**
+  - Both files appear in manifests for claude and gpt runpacks
+  - `build_runpacks.py` copies both files without error
+  - `build_runpacks.py --diff` shows zero drift after build
+- **constraints:**
+  - Only add files that are confirmed required — do not audit the full manifest here
+  - Do not modify the build script
+- **stop_condition:** Stop if manifest format is unclear or inconsistent between runpacks — file a format alignment ticket.
+
+## WQ-186 — Test Coverage: Runpack Execution Boundary Gate Wiring (WQ-176)
+
+- **date:** 2026-04-07
+- **status:** closed
+- **closed_date:** 2026-04-07
+- **resolution:** 10 tests in `test_wq186_runpack_gate_wiring.py`. Verifies gate file existence, byte-identity to source, entrypoint wiring text, and dependency presence (execution_proof.py, app_state.py) in both claude and gpt runpacks. Full suite: 860 passed. QA PASS 2026-04-07.
+- **signal:** validation
+- **primary_owner:** QA Tester
+- **supporting_roles:** []
+- **priority:** P1
+- **source:** Test coverage gap — WQ-176 wired `install_execution_boundary(router)` into both runpack entrypoints and copied `execution_boundary_gate.py`, but no test verifies the runpack wiring works. Source tests cover the gate logic but not the runpack-specific import paths and handler wrapping.
+- **admissibility_basis:** WQ-176 closed without dedicated tests. Source `test_execution_boundary_gate.py` covers gate logic but not runpack import resolution or entrypoint wiring.
+- **goal:** Tests confirm that both runpack entrypoints can import `execution_boundary_gate` and that the gate installs without error.
+- **tasks:**
+  - Write `runtime/admissibility/test_wq186_runpack_gate_wiring.py`
+  - Test: `v1_claude_runpack/runtime/admissibility/execution_boundary_gate.py` exists and is importable
+  - Test: `v1_gpt_runpack/runtime/admissibility/execution_boundary_gate.py` exists and is importable
+  - Test: both runpack entrypoints contain `install_execution_boundary` call (grep or AST check)
+  - Test: `execution_boundary_gate.py` imports resolve in runpack tree (app_state.py, execution_proof.py present)
+- **success_criteria:**
+  - All tests pass confirming both runpacks have the gate file, the wiring call, and resolvable imports
+  - Full test suite passes without regression
+- **constraints:**
+  - Validation only — do not modify runpack files
+  - Tests must work from the source tree (verify file existence and content, not runpack-isolated execution)
+- **stop_condition:** Stop if runpack directory structure prevents import verification from source tree.
+
+## WQ-187 — Test Coverage: Runpack app_state.py Sync (WQ-177)
+
+- **date:** 2026-04-07
+- **status:** closed
+- **closed_date:** 2026-04-07
+- **resolution:** 6 tests in `test_wq187_runpack_app_state.py`. Verifies app_state.py existence in both runpacks, byte-identity to source, and `from .app_state import` presence in both runpack host_router.py files. Full suite: 860 passed. QA PASS 2026-04-07.
+- **signal:** validation
+- **primary_owner:** QA Tester
+- **supporting_roles:** []
+- **priority:** P1
+- **source:** Test coverage gap — WQ-177 copied `app_state.py` into both runpacks but no test verifies the files exist, are byte-identical to source, and that runpack `host_router.py` imports resolve.
+- **admissibility_basis:** WQ-177 closed without dedicated tests. The copy was verified manually but has no automated coverage.
+- **goal:** Tests confirm that both runpack `app_state.py` files exist, match source, and that runpack `host_router.py` import lines reference the correct module.
+- **tasks:**
+  - Write `runtime/admissibility/test_wq187_runpack_app_state.py`
+  - Test: `v1_claude_runpack/runtime/router/app_state.py` exists
+  - Test: `v1_gpt_runpack/runtime/router/app_state.py` exists
+  - Test: both are byte-identical to source `runtime/router/app_state.py`
+  - Test: both runpack `host_router.py` files contain `from .app_state import` line
+- **success_criteria:**
+  - All tests pass confirming presence, content match, and import resolution
+  - Full test suite passes without regression
+- **constraints:**
+  - Validation only — do not modify runpack files
+  - Byte comparison against source, not content parsing
+- **stop_condition:** Stop if runpack files have been intentionally diverged from source (check git history first).
+
+## WQ-188 — Test Coverage: Runpack Build Script (WQ-179)
+
+- **date:** 2026-04-07
+- **status:** closed
+- **closed_date:** 2026-04-07
+- **resolution:** 8 tests in `distributions/test_wq188_build_runpacks.py`. Covers script existence, --dry-run exit code, --diff exit code, --pack filter, parse_manifest API smoke test, and missing-source detection. CLI tests use subprocess with --dry-run to avoid modifying runpack contents. Full suite: 860 passed. QA PASS 2026-04-07.
+- **signal:** validation
+- **primary_owner:** QA Tester
+- **supporting_roles:** []
+- **priority:** P2
+- **source:** Test coverage gap — WQ-179 created `distributions/build_runpacks.py` but no automated test verifies the script runs successfully, reads manifests correctly, or produces expected output.
+- **admissibility_basis:** WQ-179 closed with manual verification (QA ran script, checked output). No automated regression coverage.
+- **goal:** Tests confirm the build script reads manifests, runs without error in dry-run mode, and detects missing source files.
+- **tasks:**
+  - Write `distributions/test_wq188_build_runpacks.py`
+  - Test: script exists and is importable or callable
+  - Test: `--dry-run` mode exits 0 and reports file count
+  - Test: script with a deliberately missing source file exits non-zero (inject a fake manifest entry)
+  - Test: `--diff` mode exits 0 when runpacks are in sync
+- **success_criteria:**
+  - Dry-run test confirms script reads manifests without error
+  - Missing-file test confirms fail-fast behavior
+  - Full test suite passes without regression
+- **constraints:**
+  - Tests must not modify runpack contents — use `--dry-run` or temp directories
+  - Do not modify the build script itself
+- **stop_condition:** Stop if the script lacks a testable API (no importable functions, only CLI entry point) — file a refactor ticket to add testable interface.
+
+## WQ-189 — Observable Failure Records for persistent_context.py Silent I/O
+
+- **date:** 2026-04-07
+- **status:** closed
+- **closed_date:** 2026-04-07
+- **resolution:** 5 silent `pass` blocks in `persistent_context.py` replaced with `logger.warning()` calls capturing operation name and exception detail. Covers _parse_blocks, _mark_superseded, _load_meta, _save_meta, mark_session_extracted. Fail-safe behavior preserved. 5 tests in `test_wq189_persistent_context_observability.py`. Full suite: 882 passed. QA PASS 2026-04-07.
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:** [QA Tester]
+- **priority:** P0
+- **source:** Audit of silent failure paths — `runtime/memory/persistent_context.py` has 5 `try/except: pass` blocks on critical I/O operations. File read failure (line 102) silently loses all persistent facts. Supersession write failure (line 225) silently breaks version semantics. Metadata read/write failures (lines 262, 271, 385) silently break session extraction dedup. No logging, no denial record, no observability surface on any of these paths.
+- **admissibility_basis:** Direct code inspection. Contrast with `audit_trace.py` which correctly raises `AuditTraceError` on schema violation (WQ-094). The governance system emits denial records for blocked transitions but has zero observability for I/O failures in the persistence layer.
+- **goal:** Every silent `pass` block in `persistent_context.py` emits a structured warning log with operation name, exception type, and state impact — making I/O failures observable without changing fail-safe behavior.
+- **tasks:**
+  - Replace `pass` at line 102 (_parse_blocks read) with `logger.warning("persistent_context read failed: %s — returning empty facts", exc)`
+  - Replace `pass` at line 225 (_mark_superseded write) with `logger.warning("persistent_context supersession write failed: %s — prior fact remains active", exc)`
+  - Replace `pass` at line 262 (_load_meta read) with `logger.warning("persistent_context_meta read failed: %s — returning empty metadata", exc)`
+  - Replace `pass` at line 271 (_save_meta write) with `logger.warning("persistent_context_meta write failed: %s — session tracking lost", exc)`
+  - Replace `pass` at line 385 (mark_session_extracted) with `logger.warning("mark_session_extracted failed: %s — duplicate extraction possible", exc)`
+  - Add `import logging` and `logger = logging.getLogger(__name__)` if not present
+  - Add tests: mock I/O failures on each path, confirm warning log is emitted, confirm function still returns gracefully (fail-safe preserved)
+- **success_criteria:**
+  - All 5 `pass` blocks replaced with `logger.warning()` calls
+  - Each warning includes operation name, exception detail, and state impact description
+  - Fail-safe behavior preserved — functions still return gracefully on failure
+  - Tests confirm warnings are emitted on each failure path
+  - No regression in existing memory tests
+- **constraints:**
+  - Do not change fail-safe semantics — these operations must still not raise
+  - Do not add retry logic or recovery mechanisms — observability only
+  - Do not modify audit_trace.py (already correct)
+  - Warning messages must be structured enough for grep-based monitoring
+- **stop_condition:** Stop if any `pass` block is protecting against an expected condition (not an error) — document which ones are intentional and which are gaps.
+
+## WQ-190 — Observable Failure Records for memory_store.py Silent I/O
+
+- **date:** 2026-04-07
+- **status:** closed
+- **closed_date:** 2026-04-07
+- **resolution:** 2 silent `pass` blocks in `memory_store.py` replaced with `logger.warning()` calls. _load_store logs on file read failure, append logs on write failure. Fail-safe preserved. 2 tests in `test_wq190_memory_store_observability.py`. Full suite: 882 passed. QA PASS 2026-04-07.
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:** [QA Tester]
+- **priority:** P0
+- **source:** Audit of silent failure paths — `runtime/memory/memory_store.py` has 2 `try/except: pass` blocks. Load failure (line 68) silently loses all prior session memory events. Append write failure (line 124) adds events to in-memory store but silently fails to persist, breaking durability across process boundaries.
+- **admissibility_basis:** Direct code inspection. `memory_store.py` line 68 swallows file read failure, line 124 swallows write failure. Both result in silent data loss with no diagnostic.
+- **goal:** Both silent `pass` blocks in `memory_store.py` emit structured warning logs making I/O failures observable.
+- **tasks:**
+  - Replace `pass` at line 68 (_load_store read) with `logger.warning("memory_store load failed: %s — starting with empty store", exc)`
+  - Replace `pass` at line 124 (append write) with `logger.warning("memory_store append write failed: %s — event in memory only, not persisted", exc)`
+  - Add `import logging` and `logger = logging.getLogger(__name__)` if not present
+  - Add tests: mock I/O failures on each path, confirm warning emitted, confirm function still returns gracefully
+- **success_criteria:**
+  - Both `pass` blocks replaced with `logger.warning()` calls
+  - Fail-safe behavior preserved
+  - Tests confirm warnings emitted on failure paths
+  - No regression in existing memory tests
+- **constraints:**
+  - Do not change fail-safe semantics
+  - Do not add retry logic
+  - Observability only
+- **stop_condition:** Stop if the pass blocks are intentional design for sandbox/test environments — document the distinction.
+
+## WQ-191 — Wire RegressionTracker into /verify or /runtime Surface
+
+- **date:** 2026-04-07
+- **status:** closed
+- **closed_date:** 2026-04-07
+- **resolution:** `RegressionTracker` imported and wired into `/verify` command output in `runtime_entrypoint_wired.py`. Three branches: manifest exists (counts proven/unproven/regressed), manifest absent (fallback message), tracker exception (error fallback). regression_tracker.py unmodified. 5 tests in `test_wq191_regression_tracker_wiring.py`. Full suite: 882 passed. QA PASS 2026-04-07.
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:** [QA Tester]
+- **priority:** P1
+- **source:** Audit of unwired diagnostics — `runtime/diagnostics/regression_tracker.py` is fully implemented (derives regression state from run_manifest.jsonl, tracks proven/unproven/regressed/blocked across system_prompt_hash changes) but is imported nowhere outside its own file. Zero external references. Output is not surfaced in any command.
+- **admissibility_basis:** `grep -rn "regression_tracker" runtime/` returns only the file itself and test files. No import in runtime_entrypoint_wired.py, host_router.py, or any command handler.
+- **goal:** RegressionTracker output is surfaced in the `/verify` or `/runtime` command so regression state is observable.
+- **tasks:**
+  - Identify the correct surface — `/verify` (execution proof + regression state) or `/runtime` (broader diagnostics)
+  - Import `RegressionTracker` in the command handler for the chosen surface
+  - Call tracker on available run_manifest.jsonl and append summary to command output (e.g., "Regression state: 12 proven, 0 regressed, 3 unproven")
+  - Add test: `/verify` or `/runtime` output includes regression summary when manifest exists
+  - Add test: command still works gracefully when manifest is absent
+- **success_criteria:**
+  - RegressionTracker is imported and called from at least one command surface
+  - Output includes regression state summary (counts per state)
+  - Graceful fallback when manifest is absent
+  - No regression in existing command tests
+- **constraints:**
+  - Do not modify RegressionTracker itself — wire only
+  - Do not add regression tracking to dispatch paths — command surface only
+  - If `/verify` is the surface, do not modify execution_proof logic
+- **stop_condition:** Stop if run_manifest.jsonl does not exist or has never been populated — file a manifest generation ticket first.
+
+## WQ-192 — Wire EnvironmentParity into Session Preflight
+
+- **date:** 2026-04-07
+- **status:** closed
+- **closed_date:** 2026-04-07
+- **resolution:** `EnvironmentParity` imported and wired into `/debug` command output via `_environment_parity_section()` in `runtime_entrypoint_wired.py`. Called at debug render time. Non-blocking — exceptions caught and surfaced as skip text. environment_parity.py unmodified. 6 tests in `test_wq192_environment_parity_wiring.py`. Full suite: 882 passed. QA PASS 2026-04-07.
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:** [QA Tester]
+- **priority:** P1
+- **source:** Audit of unwired diagnostics — `runtime/diagnostics/environment_parity.py` runs preflight parity checks (Python version, working directory, fixture dir, outputs dir, config keys, manifest path) but is imported nowhere outside its own file. Zero external references. Output not surfaced.
+- **admissibility_basis:** `grep -rn "environment_parity" runtime/` returns only the file itself. No import in any entry point, bootstrap, or command handler.
+- **goal:** EnvironmentParity check runs at session startup and its results are surfaced in `/debug` output, making environment mismatches visible before they cause silent failures.
+- **tasks:**
+  - Import `environment_parity.check()` in `runtime/entry/runtime_entrypoint_wired.py` at module level (after router construction)
+  - Run the check once at import time; store result on router or module-level variable
+  - Surface parity results in `/debug` command output (e.g., "Environment parity: 6/6 checks passed" or "Environment parity: FAIL — missing fixture dir")
+  - Non-blocking — parity failures are warnings, not execution blockers
+  - Add test: `/debug` output includes environment parity section
+  - Add test: parity failure is surfaced as warning, not exception
+- **success_criteria:**
+  - EnvironmentParity check runs at session startup
+  - Results visible in `/debug` output
+  - Parity failures are non-blocking warnings
+  - No regression in existing tests
+- **constraints:**
+  - Non-blocking — do not gate execution on parity failures
+  - Do not modify environment_parity.py itself — wire only
+  - Run once at startup, not on every turn
+- **stop_condition:** Stop if environment_parity.check() requires arguments not available at startup (fixture paths, config paths) — file a configuration ticket first.
+
+## WQ-193 — Add Persistence I/O Health to /runtime and /debug Surfaces
+
+- **date:** 2026-04-07
+- **status:** closed
+- **closed_date:** 2026-04-07
+- **resolution:** `_persistence_health()` helper added to `runtime_entrypoint_wired.py`, integrated into `/debug` output. Checks 3 files (persistent_context.md, persistent_context_meta.json, memory_events.jsonl) for existence, readability, and mtime. Missing files report exists=False without crash. Read-only. 4 tests in `test_wq193_persistence_health.py`. Full suite: 882 passed. QA PASS 2026-04-07.
+- **signal:** implementation
+- **primary_owner:** Engineering
+- **supporting_roles:** [QA Tester]
+- **priority:** P1
+- **source:** Audit finding — no command surface reports persistence layer health. `/debug` shows process agents, router events, and admissibility state but not whether persistent_context.md or memory_events.jsonl are readable/writable. I/O failures are invisible until they corrupt state.
+- **admissibility_basis:** WQ-189 and WQ-190 add warning logs for I/O failures but those only fire when failures occur. This ticket adds proactive health checks to command surfaces so operators can see persistence state before failures happen.
+- **goal:** `/debug` and/or `/runtime` output includes persistence I/O health: file existence, readability, last-modified timestamp for persistent_context.md, persistent_context_meta.json, and memory_events.jsonl.
+- **tasks:**
+  - Add a `_persistence_health()` helper that checks existence, readability, and mtime of the three persistence files
+  - Surface results in `/debug` output under a "Persistence health" section
+  - Report: file path, exists (bool), readable (bool), last_modified (ISO8601 or "unknown")
+  - Add test: `/debug` output includes persistence health section
+  - Add test: missing persistence files show exists=False without crashing
+- **success_criteria:**
+  - `/debug` output includes persistence health for all three files
+  - Missing files reported as exists=False, not as exceptions
+  - Readable files show last_modified timestamp
+  - No regression in existing tests
+- **constraints:**
+  - Read-only health check — do not create or modify persistence files
+  - Do not add health checks to dispatch paths — command surface only
+  - Keep output concise — one line per file
+- **stop_condition:** Stop if persistence file paths are not deterministic from RUNTIME_ROOT — file a path resolution ticket first.

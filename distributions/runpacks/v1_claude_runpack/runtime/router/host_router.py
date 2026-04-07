@@ -32,8 +32,9 @@ from ..signal.continuation_validator import (
 )
 from ..admissibility.admissibility_gate import AdmissibilityGate
 from ..admissibility.admissibility_closure import AdmissibilityClosureGuard
+from ..admissibility.decision_packet import FreshnessToken
 from ..skills.skill_loader import SkillMetadata
-from .app_state import AppState, AdmissibilityResult, AttestationPayload, IntegrityResult, IntegritySnapshot, PendingConfirmation, PermissionDecision
+from .app_state import AppState, AdmissibilityResult, AttestationPayload, DenialRecord, IntegrityResult, IntegritySnapshot, PendingConfirmation, PermissionDecision
 
 try:
     from pypdf import PdfReader
@@ -96,7 +97,7 @@ class RuntimeStateUpdate:
     command_layer: str = ""
     # WQ-078 — Replaced multi_agent_execution with two fields that separate
     # topology definition from active execution state.
-    agent_topology: str = ""       # "none" | "declared" | "active"
+    agent_topology: str = ""       # "none" | "declared" | <agent_signal> (e.g. "creation")
     orchestration_mode: str = ""   # "single-router" | "multi-agent-handoff"
 
 
@@ -120,6 +121,12 @@ class HostRouter:
     # WQ-076 — `ask` confirmation turn window. If user does not respond
     # within this many turns, the pending confirmation expires (fail-closed).
     ASK_CONFIRMATION_TURN_WINDOW: int = 3
+
+    # WQ-154 — Freshness contract defaults.
+    # TTL: maximum age in seconds before a candidate is considered stale.
+    # Skew tolerance: allowed clock difference between nodes.
+    FRESHNESS_TTL_SECONDS: int = 300
+    FRESHNESS_SKEW_TOLERANCE_SECONDS: int = 5
 
     def __init__(
         self,
@@ -193,6 +200,10 @@ class HostRouter:
         self._signal_engine = _SignalEngine()
         self._continuation_validator = _ContinuationValidator()
 
+        # WQ-154 — Current freshness token. Constructed once per route() call.
+        # None until the first route() invocation.
+        self._current_freshness_token: FreshnessToken | None = None
+
         # WQ-067 — Admissibility gate. Single owner, non-overridable.
         # Evaluates at pre-routing and commit-boundary points every turn.
         self._admissibility_gate = AdmissibilityGate()
@@ -245,6 +256,17 @@ class HostRouter:
         # WQ-074 — Increment monotonic turn counter for context-pressure tracking.
         self.app_state.turn_number += 1
 
+        # WQ-154 — Bind time once at evaluation entry.
+        # This is the single wall-clock read for the entire evaluation pass.
+        # No further datetime.now() calls are permitted during evaluation.
+        _evaluation_time = datetime.now(timezone.utc).isoformat()
+        self._current_freshness_token = FreshnessToken(
+            evaluated_at=_evaluation_time,
+            time_source="system_utc",
+            ttl_seconds=self.FRESHNESS_TTL_SECONDS,
+            skew_tolerance_seconds=self.FRESHNESS_SKEW_TOLERANCE_SECONDS,
+        )
+
         # WQ-076 — Resolve pending `ask` confirmation before normal routing.
         _pending = self.app_state.pending_confirmation
         if _pending is not None:
@@ -286,6 +308,17 @@ class HostRouter:
                     reason=_cv.reason,
                     zeroed=_cv.zeroed,
                 )
+            # WQ-148 — Emit denial artifact before return.
+            _admissibility_class = (
+                "unresolved"
+                if _pre_route_verdict.reason.startswith("evaluation_failure")
+                else "inadmissible"
+            )
+            self._emit_denial_record(
+                bind_site="pre_routing",
+                admissibility=_admissibility_class,
+                reason=_pre_route_verdict.reason,
+            )
             return RouteResult(
                 mode="command",
                 response_text=self._format_blocked("", "admissibility_gate"),
@@ -293,6 +326,8 @@ class HostRouter:
                     "status": "blocked",
                     "blocked_stage": "admissibility_gate_pre_routing",
                     "reason": _pre_route_verdict.reason,
+                    "token_issued": False,
+                    "execution_path_entered": False,
                 },
             )
 
@@ -635,6 +670,17 @@ class HostRouter:
                     reason=_cv.reason,
                     zeroed=_cv.zeroed,
                 )
+            # WQ-148 — Emit denial artifact before return.
+            _admissibility_class = (
+                "unresolved"
+                if _commit_verdict.reason.startswith("evaluation_failure")
+                else "inadmissible"
+            )
+            self._emit_denial_record(
+                bind_site="commit_boundary_command_followup",
+                admissibility=_admissibility_class,
+                reason=_commit_verdict.reason,
+            )
             return RouteResult(
                 mode="conversation",
                 response_text=self._format_blocked("", "admissibility_gate"),
@@ -642,6 +688,8 @@ class HostRouter:
                     "status": "blocked",
                     "blocked_stage": "admissibility_gate_commit_boundary",
                     "reason": _commit_verdict.reason,
+                    "token_issued": False,
+                    "execution_path_entered": False,
                 },
             )
 
@@ -779,6 +827,17 @@ class HostRouter:
                     reason=_cv.reason,
                     zeroed=_cv.zeroed,
                 )
+            # WQ-148 — Emit denial artifact before return.
+            _admissibility_class = (
+                "unresolved"
+                if _commit_verdict.reason.startswith("evaluation_failure")
+                else "inadmissible"
+            )
+            self._emit_denial_record(
+                bind_site="commit_boundary_system_query",
+                admissibility=_admissibility_class,
+                reason=_commit_verdict.reason,
+            )
             return RouteResult(
                 mode="conversation",
                 response_text=self._format_blocked("", "admissibility_gate"),
@@ -786,6 +845,8 @@ class HostRouter:
                     "status": "blocked",
                     "blocked_stage": "admissibility_gate_commit_boundary",
                     "reason": _commit_verdict.reason,
+                    "token_issued": False,
+                    "execution_path_entered": False,
                 },
             )
 
@@ -1096,6 +1157,17 @@ class HostRouter:
                     reason=_cv.reason,
                     zeroed=_cv.zeroed,
                 )
+            # WQ-148 — Emit denial artifact before return.
+            _admissibility_class = (
+                "unresolved"
+                if _commit_verdict.reason.startswith("evaluation_failure")
+                else "inadmissible"
+            )
+            self._emit_denial_record(
+                bind_site="commit_boundary_general_conversation",
+                admissibility=_admissibility_class,
+                reason=_commit_verdict.reason,
+            )
             return RouteResult(
                 mode="conversation",
                 response_text=self._format_blocked("", "admissibility_gate"),
@@ -1103,6 +1175,8 @@ class HostRouter:
                     "status": "blocked",
                     "blocked_stage": "admissibility_gate_commit_boundary",
                     "reason": _commit_verdict.reason,
+                    "token_issued": False,
+                    "execution_path_entered": False,
                 },
             )
 
@@ -1460,6 +1534,46 @@ class HostRouter:
         )
         return dict(self.host_environment)
 
+    def _emit_denial_record(
+        self,
+        *,
+        bind_site: str,
+        admissibility: str,
+        reason: str,
+    ) -> DenialRecord:
+        """
+        WQ-148 — Emit a DenialRecord at every blocked bind transition.
+
+        Must be called before returning on any path where admissibility resolves
+        to inadmissible or unresolved. Stores the record on app_state and returns
+        it for the caller to include in the event log.
+
+        Invariants: token_issued=False, execution_path_entered=False are structural
+        constants of this type — they are never overridden.
+
+        Args:
+            bind_site:     Which execution path is being blocked.
+            admissibility: Outcome classification: "inadmissible" | "unresolved"
+            reason:        Forwarded from AdmissibilityResult.reason or block reason.
+        """
+        record = DenialRecord(
+            bind_site=bind_site,
+            admissibility=admissibility,
+            reason=reason,
+            token_issued=False,
+            execution_path_entered=False,
+        )
+        self.app_state.last_denial_record = record
+        self._record_event(
+            "router.denial_record_emitted",
+            bind_site=bind_site,
+            admissibility=admissibility,
+            reason=reason,
+            token_issued=False,
+            execution_path_entered=False,
+        )
+        return record
+
     def _dispatch(self, payload: dict[str, str], resolved_provider: str) -> str:
         """
         WQ-057: dispatch structured payload to the correct generation backend.
@@ -1488,9 +1602,16 @@ class HostRouter:
         # boundary gate pass path. Any call that reaches here without gate
         # clearance is structurally inadmissible — fail closed immediately.
         if not self.app_state.dispatch_cleared:
+            _choke_reason = "dispatch_cleared not set — commit boundary gate not cleared for this invocation"
             self._record_event(
                 "router.dispatch_choke_blocked",
-                reason="dispatch_cleared not set — commit boundary gate not cleared for this invocation",
+                reason=_choke_reason,
+            )
+            # WQ-148 — Emit denial artifact before return.
+            self._emit_denial_record(
+                bind_site="dispatch_choke",
+                admissibility="inadmissible",
+                reason=_choke_reason,
             )
             return ""  # sentinel — callers use no_handler fallback
         self.app_state.dispatch_cleared = False  # consume one-shot clearance
@@ -1500,9 +1621,16 @@ class HostRouter:
         # Fail closed: any structural or semantic failure blocks dispatch.
         _attestation = self.app_state.pending_attestation
         if _attestation is None:
+            _attest_reason = "pending_attestation is None — no attestation issued for this dispatch"
             self._record_event(
                 "router.dispatch_attestation_blocked",
-                reason="pending_attestation is None — no attestation issued for this dispatch",
+                reason=_attest_reason,
+            )
+            # WQ-148 — Emit denial artifact before return.
+            self._emit_denial_record(
+                bind_site="dispatch_attestation",
+                admissibility="unresolved",
+                reason=_attest_reason,
             )
             return ""
         _BLOCK_REASONS = ("authority_violation", "pipeline_bypass", "evaluation_failure")
@@ -1515,32 +1643,60 @@ class HostRouter:
             and _attestation.dispatch_sequence > 0
         )
         if not _struct_ok:
+            _struct_reason = "attestation failed structural validation — missing or empty required field"
             self._record_event(
                 "router.dispatch_attestation_blocked",
-                reason="attestation failed structural validation — missing or empty required field",
+                reason=_struct_reason,
             )
             self.app_state.pending_attestation = None
+            # WQ-148 — Emit denial artifact before return.
+            self._emit_denial_record(
+                bind_site="dispatch_attestation",
+                admissibility="unresolved",
+                reason=_struct_reason,
+            )
             return ""
         if _attestation.attester != "commit_boundary_gate":
+            _attester_reason = f"attester mismatch — expected 'commit_boundary_gate', got '{_attestation.attester}'"
             self._record_event(
                 "router.dispatch_attestation_blocked",
-                reason=f"attester mismatch — expected 'commit_boundary_gate', got '{_attestation.attester}'",
+                reason=_attester_reason,
             )
             self.app_state.pending_attestation = None
+            # WQ-148 — Emit denial artifact before return.
+            self._emit_denial_record(
+                bind_site="dispatch_attestation",
+                admissibility="inadmissible",
+                reason=_attester_reason,
+            )
             return ""
         if any(_attestation.admissibility_reason.startswith(r) for r in _BLOCK_REASONS):
+            _block_reason = f"admissibility_reason is a block-reason: {_attestation.admissibility_reason}"
             self._record_event(
                 "router.dispatch_attestation_blocked",
-                reason=f"admissibility_reason is a block-reason: {_attestation.admissibility_reason}",
+                reason=_block_reason,
             )
             self.app_state.pending_attestation = None
+            # WQ-148 — Emit denial artifact before return.
+            self._emit_denial_record(
+                bind_site="dispatch_attestation",
+                admissibility="inadmissible",
+                reason=_block_reason,
+            )
             return ""
         if _attestation.dispatch_sequence <= self.app_state.last_consumed_attestation_sequence:
+            _replay_reason = f"stale dispatch_sequence {_attestation.dispatch_sequence} — replay detected"
             self._record_event(
                 "router.dispatch_attestation_blocked",
-                reason=f"stale dispatch_sequence {_attestation.dispatch_sequence} — replay detected",
+                reason=_replay_reason,
             )
             self.app_state.pending_attestation = None
+            # WQ-148 — Emit denial artifact before return.
+            self._emit_denial_record(
+                bind_site="dispatch_attestation",
+                admissibility="inadmissible",
+                reason=_replay_reason,
+            )
             return ""
         # Consume attestation — clear payload, update last consumed sequence.
         self.app_state.last_consumed_attestation_sequence = _attestation.dispatch_sequence
