@@ -44,17 +44,6 @@ from fastmcp import FastMCP
 
 _PROJECT_ROOT = Path(__file__).resolve().parent
 
-for _env_candidate in [_PROJECT_ROOT / ".env", _PROJECT_ROOT / "server" / ".env"]:
-    if _env_candidate.is_file():
-        for _line in _env_candidate.read_text(encoding="utf-8").splitlines():
-            _line = _line.strip()
-            if _line and not _line.startswith("#") and "=" in _line:
-                _k, _, _v = _line.partition("=")
-                _k, _v = _k.strip(), _v.strip()
-                if _k and _k not in os.environ:
-                    os.environ[_k] = _v
-        break  # first found wins
-
 # ---------------------------------------------------------------------------
 # Constants
 # ---------------------------------------------------------------------------
@@ -64,6 +53,26 @@ INNERLIGHT_ROOT = (
     .expanduser()
     .resolve()
 )
+
+# .env loader — check MCP dir, runtime root, and runtime/server in order.
+def _load_dotenv() -> None:
+    candidates = [
+        _PROJECT_ROOT / ".env",
+        INNERLIGHT_ROOT / ".env",
+        INNERLIGHT_ROOT / "server" / ".env",
+    ]
+    for path in candidates:
+        if path.is_file():
+            for line in path.read_text(encoding="utf-8").splitlines():
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    k, _, v = line.partition("=")
+                    k, v = k.strip(), v.strip()
+                    if k and k not in os.environ:
+                        os.environ[k] = v
+            break
+
+_load_dotenv()
 
 # Process-level host fallback — overridden by per-call host parameter.
 INNERLIGHT_HOST = os.environ.get("INNERLIGHT_HOST", "")
