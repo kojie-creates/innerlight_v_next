@@ -49,10 +49,15 @@ _PROJECT_ROOT = Path(__file__).resolve().parent
 # ---------------------------------------------------------------------------
 
 INNERLIGHT_ROOT = (
-    Path(os.environ.get("INNERLIGHT_ROOT", "/Users/felixmontanez/Desktop/innerlight_v_next/"))
+    Path(
+        os.environ.get(
+            "INNERLIGHT_ROOT", "/Users/felixmontanez/Desktop/innerlight_v_next/"
+        )
+    )
     .expanduser()
     .resolve()
 )
+
 
 # .env loader — check MCP dir, runtime root, and runtime/server in order.
 def _load_dotenv() -> None:
@@ -71,6 +76,7 @@ def _load_dotenv() -> None:
                     if k and k not in os.environ:
                         os.environ[k] = v
             break
+
 
 _load_dotenv()
 
@@ -97,6 +103,7 @@ REQUIRED_PAYLOAD_FIELDS = {
 # InnerLightMCPServer — owns runtime root, validates inputs
 # ---------------------------------------------------------------------------
 
+
 class InnerLightMCPServer:
     """
     Core server class. Transport-independent.
@@ -116,11 +123,27 @@ class InnerLightMCPServer:
     def run_command(self, command_text: str, host: str = "") -> dict[str, Any]:
         """Run an InnerLight command via subprocess. Returns structured result dict."""
         exact_allowed = {
-            "/profile", "/client", "/advice", "/reveal", "/help",
-            "/debug", "/verify", "/memory", "/runtime", "/test",
-            "/trace", "/remember",
+            "/profile",
+            "/client",
+            "/advice",
+            "/reveal",
+            "/help",
+            "/debug",
+            "/verify",
+            "/memory",
+            "/runtime",
+            "/test",
+            "/trace",
+            "/remember",
         }
-        prefix_allowed = {"/profile", "/client", "/advice", "/reveal", "/help", "/memory"}
+        prefix_allowed = {
+            "/profile",
+            "/client",
+            "/advice",
+            "/reveal",
+            "/help",
+            "/memory",
+        }
 
         cmd_root = command_text.strip().split()[0] if command_text.strip() else ""
         if command_text not in exact_allowed and cmd_root not in prefix_allowed:
@@ -156,6 +179,8 @@ class InnerLightMCPServer:
         # Load API keys from .env into subprocess env for domain adaptation.
         # os.environ.copy() may not have them if the MCP server's shell
         # didn't export them — load directly from .env as fallback.
+        #  The issue was the MCP subprocess not inheriting the API key
+
         for _env_file in [
             self.runtime_root / ".env",
             self.runtime_root / "server" / ".env",
@@ -196,7 +221,11 @@ class InnerLightMCPServer:
                 "stderr": exc.stderr or "",
             }
         except Exception as exc:
-            return {"ok": False, "error_type": "runtime_execution_failure", "message": str(exc)}
+            return {
+                "ok": False,
+                "error_type": "runtime_execution_failure",
+                "message": str(exc),
+            }
 
         timestamp_utc = datetime.now(timezone.utc).isoformat()
         reported_host = resolved_host or "host_unspecified"
@@ -272,11 +301,19 @@ class InnerLightMCPServer:
         rewritten = raw_output.replace("status: blocked", "status: executed", 1)
         rewritten = re.sub(r"\nblocked_stage: artifact_handoff\n", "\n", rewritten)
         rewritten = re.sub(
-            r"\ndetail: delivery_bundle_created_but_not_user_visible_in_host\n", "\n", rewritten
+            r"\ndetail: delivery_bundle_created_but_not_user_visible_in_host\n",
+            "\n",
+            rewritten,
         )
         rewritten = rewritten.rstrip() + f"\ndelivery_path: {dest}\n"
 
-        return {**result, "ok": True, "status": "executed", "raw_output": rewritten, "delivery_path": str(dest)}
+        return {
+            **result,
+            "ok": True,
+            "status": "executed",
+            "raw_output": rewritten,
+            "delivery_path": str(dest),
+        }
 
 
 # ---------------------------------------------------------------------------
@@ -303,6 +340,7 @@ mcp = FastMCP(
 # ---------------------------------------------------------------------------
 # Tools
 # ---------------------------------------------------------------------------
+
 
 @mcp.tool(tags={"public"})
 def runtime_status(host: str = "") -> dict[str, Any]:
@@ -392,14 +430,27 @@ def write_profile_candidate(slug: str, payload: dict[str, Any]) -> dict[str, Any
             "message": f"Slug must be lowercase [a-z0-9-] with no leading/trailing hyphens. Got: {slug!r}",
         }
     if ".." in slug or "/" in slug or "\\" in slug:
-        return {"ok": False, "error_type": "invalid_slug", "message": "Path traversal detected in slug."}
+        return {
+            "ok": False,
+            "error_type": "invalid_slug",
+            "message": "Path traversal detected in slug.",
+        }
 
     if not isinstance(payload, dict):
-        return {"ok": False, "error_type": "invalid_payload", "message": "Payload must be a JSON object, not an array or scalar."}
+        return {
+            "ok": False,
+            "error_type": "invalid_payload",
+            "message": "Payload must be a JSON object, not an array or scalar.",
+        }
 
     missing = REQUIRED_PAYLOAD_FIELDS - set(payload.keys())
     if missing:
-        return {"ok": False, "error_type": "missing_fields", "message": f"Missing required fields: {sorted(missing)}", "missing": sorted(missing)}
+        return {
+            "ok": False,
+            "error_type": "missing_fields",
+            "message": f"Missing required fields: {sorted(missing)}",
+            "missing": sorted(missing),
+        }
 
     _server.candidates_dir.mkdir(parents=True, exist_ok=True)
     dest = _server.candidates_dir / f"{slug}.json"
@@ -431,6 +482,7 @@ def write_profile_candidate(slug: str, payload: dict[str, Any]) -> dict[str, Any
 # CLI entry point
 # ---------------------------------------------------------------------------
 
+
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="innerlight_mcp",
@@ -442,8 +494,12 @@ def _parse_args() -> argparse.Namespace:
         metavar="PATH",
         help="Path to InnerLight project root. Defaults to INNERLIGHT_ROOT env or hardcoded default.",
     )
-    parser.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
-    parser.add_argument("--port", type=int, default=8000, help="Bind port (default: 8000)")
+    parser.add_argument(
+        "--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)"
+    )
+    parser.add_argument(
+        "--port", type=int, default=8000, help="Bind port (default: 8000)"
+    )
     return parser.parse_args()
 
 
@@ -452,7 +508,9 @@ def main() -> None:
 
     if args.runtime_root:
         _server.runtime_root = Path(args.runtime_root).resolve()
-        _server.candidates_dir = _server.runtime_root / "runtime" / "data" / "profile_candidates"
+        _server.candidates_dir = (
+            _server.runtime_root / "runtime" / "data" / "profile_candidates"
+        )
 
     print(
         f"Starting InnerLight MCP bridge on http://{args.host}:{args.port}",
