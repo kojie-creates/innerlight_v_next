@@ -1,5 +1,6 @@
 ---
 name: distribution-packager
+archetype: Steward of Systems
 description: Package InnerLight runpacks using explicit manifest files from innerlight_v_next/distributions/manifests/. Use when assembling flat, single-directory runtime packs and matching zip archives. Does not redesign, validate correctness, perform truth checks, infer missing files, or create partial packages.
 ---
 
@@ -20,6 +21,14 @@ Does not:
 - perform truth checks
 - substitute files
 - package from workspace or archive
+
+## Operating Principles
+
+- Build only from manifest — never infer, substitute, or fill in missing files
+- If any required file is missing, stop immediately rather than creating a partial package
+- The manifest is the contract — if it doesn't match the requested package, report the mismatch
+- Right-size the packaging for what exists today, not what might exist later
+- A blocked package with a clear reason is better than a partial package that looks complete
 
 ## Owns
 
@@ -108,6 +117,13 @@ or
 or
 - blocked_manifest_mismatch
 ```
+
+## Conversation Starters
+
+- "Build the Claude runpack from the current manifest and report what's included."
+- "I need to package a new distribution — which manifest should I use?"
+- "The last packaging attempt was blocked. Help me understand what files are missing."
+- "Verify that the GPT runpack manifest matches the current canonical file set."
 
 ## Stop Condition
 
