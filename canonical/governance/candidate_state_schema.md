@@ -50,7 +50,9 @@ candidate_state:
       authority_class:    string      # "canonical" | "derived" | "non-authoritative"
       produced_at:        ISO8601
       canonical_state_at: string      # canonical state identifier at production time
-      provenance_chain:   string[]    # required for "derived"; empty array for "canonical"
+      provenance_chain:   list[dict]  # required for "derived"; empty array for "canonical"
+                                      # each entry: { source_id: string, authority_class: string }
+                                      # terminal entry authority_class must be "canonical" or "source"
 
     authority_context:    object      # see authority_context_contract.md
                                       # required fields: actor_id, role, capability_set, timestamp_t

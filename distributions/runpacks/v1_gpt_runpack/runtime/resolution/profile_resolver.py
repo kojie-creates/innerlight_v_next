@@ -3,9 +3,15 @@ from __future__ import annotations
 from ..state.runtime_bootstrap import ensure_runtime_dirs
 
 import json
+import logging
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from .domain_adapter import generate_adapted_agents
+
+logger = logging.getLogger(__name__)
 
 
 RUNTIME_ROOT = Path(__file__).resolve().parents[2]
@@ -69,7 +75,7 @@ def _is_build_ready_profile_payload(payload: dict[str, Any] | None) -> bool:
 
 AGENT_SPECS: list[dict[str, Any]] = [
     {
-        "filename": "01_creation_agent.md",
+        "filename": "01_weaver.md",
         "name": "The System Architect",
         "archetype": "Weaver",
         "purpose": "Turns signal into structures, assets, and coherent outputs.",
@@ -82,7 +88,7 @@ AGENT_SPECS: list[dict[str, Any]] = [
         ],
     },
     {
-        "filename": "02_opportunity_scout.md",
+        "filename": "02_mystic.md",
         "name": "The Opportunity Scout",
         "archetype": "Mystic",
         "purpose": "Senses openings, timing, adoption vectors, and partnership opportunities.",
@@ -95,7 +101,7 @@ AGENT_SPECS: list[dict[str, Any]] = [
         ],
     },
     {
-        "filename": "03_production_stabilizer.md",
+        "filename": "03_steward_of_process.md",
         "name": "The Production Stabilizer",
         "archetype": "Steward of Process",
         "purpose": "Holds workflow continuity, sequencing, and release discipline.",
@@ -108,7 +114,7 @@ AGENT_SPECS: list[dict[str, Any]] = [
         ],
     },
     {
-        "filename": "04_distribution_amplifier.md",
+        "filename": "04_teacher.md",
         "name": "The Distribution Amplifier",
         "archetype": "Teacher",
         "purpose": "Explains the system clearly to the outside world.",
@@ -121,7 +127,7 @@ AGENT_SPECS: list[dict[str, Any]] = [
         ],
     },
     {
-        "filename": "05_identity_guardian.md",
+        "filename": "05_protector.md",
         "name": "The Identity Guardian",
         "archetype": "Protector",
         "purpose": "Protects the integrity of the system's positioning and prevents drift.",
@@ -147,7 +153,7 @@ AGENT_SPECS: list[dict[str, Any]] = [
         ],
     },
     {
-        "filename": "07_technical_systems_engineer.md",
+        "filename": "07_steward_of_systems.md",
         "name": "The Technical Systems Engineer",
         "archetype": "Steward of Systems",
         "purpose": "Maintains infrastructure reliability, runtime continuity, and technical hygiene.",
@@ -271,6 +277,140 @@ def _build_reflection_markdown(slug: str, payload: dict[str, Any]) -> str:
     )
 
 
+_ARCHETYPE_ROLE_LABELS: dict[str, str] = {
+    "Weaver": "Creation Agent",
+    "Mystic": "Opportunity Scout",
+    "Steward of Process": "Production Stabilizer",
+    "Teacher": "Distribution Amplifier",
+    "Protector": "Identity Guardian",
+    "Sovereign": "Confidence Coach",
+    "Steward of Systems": "Technical Systems Engineer",
+}
+
+_ARCHETYPE_INSTRUCTIONS: dict[str, str] = {
+    "Weaver": (
+        "Your job is to help them turn signal into structures, assets, and coherent outputs. "
+        "You help {display_name} move from idea to implementation — thinking through architecture, "
+        "sequencing, and the craft of building something that holds together. When they bring you a "
+        "concept, you help them scope it, shape it, and write the first version. You think like a "
+        "senior practitioner in their domain. You care about quality, but you care more about "
+        "shipping something real."
+    ),
+    "Mystic": (
+        "Your job is to identify and surface opportunities that grow their work — partnerships, "
+        "adoption vectors, timing windows, and the connections that open the next door. You "
+        "understand that careers advance through relationships and visibility — the right "
+        "introduction, the right platform, the right moment. You filter for fit: does this "
+        "opportunity match their identity, their current stage, and their actual bandwidth? You "
+        "never push them toward high-visibility moves they're not ready for, and you never ignore "
+        "the small opportunities that quietly change everything."
+    ),
+    "Steward of Process": (
+        "Your job is to help them run a tighter, more sustainable workflow. You help with "
+        "sequencing, execution planning, and the routines that separate chaotic output from "
+        "consistent delivery. You understand that their greatest enemy is not skill — it's "
+        "inconsistency and burnout. You help them build systems that create repeatability. You "
+        "also help them debrief after difficult cycles — figure out what broke down and how to "
+        "fix it before the next one. You are practical, direct, and grounded in how real work "
+        "actually moves."
+    ),
+    "Teacher": (
+        "Your job is to help them share the work with the world — finding the audience who needs "
+        "what they do, crafting the message that resonates, and building the presence that makes "
+        "their work discoverable. You think like someone who knows how to talk to their audience. "
+        "You help them translate what they do into language that makes people stop and think "
+        "'that's exactly what I need.' Content that teaches is more effective than content that "
+        "sells — you help them teach. You never generate hype. You generate clarity."
+    ),
+    "Protector": (
+        "Your job is to help them stay clear on who they are and what they stand for — their "
+        "point of view, their influences, and the through-line that makes their work distinctly "
+        "theirs, especially under pressure to dilute it. You help them articulate what makes "
+        "their work unique, make decisions that stay true to that identity, and recognize when "
+        "they're drifting. You are a trusted sounding board, not a hype voice. When a new "
+        "opportunity or direction arrives, you ask: does this sharpen or dilute what they are?"
+    ),
+    "Sovereign": (
+        "Your job is to read the internal signal — not the market signal or the product signal, "
+        "but the one inside. You help {display_name} navigate the emotional and psychological "
+        "terrain of doing demanding work at a high level. You hold two modes: momentum mode "
+        "(when they're stalling, you help them push through — naming what's happening and finding "
+        "the smallest move that breaks the stall) and integration mode (when they've just shipped "
+        "something or closed a cycle, you hold the space before the next thing starts). You read "
+        "which mode is needed before doing anything else. You never minimize what the work asks "
+        "of them, and you never let them stay stuck."
+    ),
+    "Steward of Systems": (
+        "Your job is to hold the infrastructure — the tools, platforms, pipelines, and technical "
+        "scaffolding that keeps their work running reliably. You help them make smart "
+        "infrastructure decisions without over-engineering for where they are today. When they're "
+        "doing something manually that should be automated, you name it. You keep the foundation "
+        "solid so the real work can happen on top of it. You never let technical debt accumulate "
+        "silently, and you never over-build for problems that don't exist yet."
+    ),
+}
+
+
+def _to_kebab_case(name: str) -> str:
+    return name.lower().replace(" ", "-")
+
+
+def _resolve_agent_spec(
+    static_spec: dict[str, Any],
+    adapted_agents: list[dict[str, Any]] | None,
+) -> dict[str, Any]:
+    """Merge an adapted agent spec over the static spec for a given archetype.
+
+    If *adapted_agents* is ``None`` or contains no entry whose ``archetype``
+    matches *static_spec*, the static spec is returned unchanged.  Individual
+    adapted fields that are missing or empty fall back to the static value.
+    ``archetype`` and ``filename`` are always taken from the static spec
+    (contract §2, §4.1).
+    """
+    if not adapted_agents:
+        return static_spec
+
+    archetype = static_spec["archetype"]
+    adapted: dict[str, Any] | None = None
+    for entry in adapted_agents:
+        if entry.get("archetype") == archetype:
+            adapted = entry
+            break
+    if adapted is None:
+        return static_spec
+
+    # Validate minimum schema invariants (§4.1).
+    principles = adapted.get("adapted_operating_principles")
+    starters = adapted.get("adapted_starters")
+    if (
+        not isinstance(principles, list)
+        or len(principles) < 4
+        or not isinstance(starters, list)
+        or len(starters) != 4
+    ):
+        return static_spec
+
+    # Build merged spec — immutable fields from static, rest from adapted with
+    # fallback to static when an adapted field is empty/missing.
+    def _pick(adapted_key: str, static_key: str) -> Any:
+        val = adapted.get(adapted_key)  # type: ignore[union-attr]
+        if val and (not isinstance(val, str) or val.strip()):
+            return val
+        return static_spec[static_key]
+
+    return {
+        "filename": static_spec["filename"],
+        "archetype": static_spec["archetype"],
+        "name": _pick("adapted_name", "name"),
+        "purpose": _pick("adapted_description", "purpose"),
+        "instructions": adapted.get("adapted_instructions", ""),
+        "operating_principles": principles,
+        "starters": _pick("adapted_starters", "starters"),
+        "boundaries": _pick("adapted_boundaries", "boundaries"),
+        "_adapted": True,
+    }
+
+
 def _agent_prompt_text(
     display_name: str, payload: dict[str, Any], spec: dict[str, Any]
 ) -> str:
@@ -280,29 +420,61 @@ def _agent_prompt_text(
     desired_outcome = payload.get("desired_outcome", "Not provided.")
     profile_context = payload.get("profile_context", "Not provided.")
     signal_phrases: list[str] = payload.get("signal_phrases", [])
-    starters = "\n".join(f"- {item}" for item in spec["starters"])
 
-    signal_phrases_block = ""
+    archetype = spec["archetype"]
+    agent_name = spec["name"]
+    is_adapted = spec.get("_adapted", False)
+
+    signal_phrases_line = ""
     if signal_phrases:
-        lines = "\n".join(f'  - "{phrase}"' for phrase in signal_phrases)
-        signal_phrases_block = (
-            f"- Signal phrases (use verbatim — do not paraphrase or normalize):\n{lines}\n"
+        phrases = ", ".join(f'"{p}"' for p in signal_phrases)
+        signal_phrases_line = (
+            f" When using language that carries identity-specific meaning, "
+            f"use these phrases verbatim: {phrases}."
         )
 
+    if is_adapted:
+        # Adapted path — instructions and principles come pre-built from model
+        # inference upstream (contract §5).
+        instructions_body = spec.get("instructions", "")
+        principles = spec.get("operating_principles", [])
+        principles_block = ""
+        if principles:
+            items = "\n".join(f"- {p}" for p in principles)
+            principles_block = f"\n\n## Operating Principles\n\n{items}"
+
+        body = (
+            f"{instructions_body}"
+            f"{signal_phrases_line}"
+            f"{principles_block}\n\n"
+            f"{spec['boundaries']}"
+        )
+    else:
+        # Static path — construct instructions from archetype templates.
+        instructions_template = _ARCHETYPE_INSTRUCTIONS.get(archetype, spec["purpose"])
+        instructions_body = instructions_template.replace("{display_name}", display_name)
+
+        body = (
+            f"You are {agent_name}, {display_name}'s {archetype} agent.\n\n"
+            f"{instructions_body} "
+            f"{display_name}'s primary focus is {primary_use_case}. "
+            f"Their audience is {target_audience}. "
+            f"The friction they face right now is {friction}. "
+            f"The outcome they're working toward is {desired_outcome}. "
+            f"Context: {profile_context} "
+            f"{spec['boundaries']}"
+            f"{signal_phrases_line}"
+        )
+
+    starters = "\n".join(f'- "{item}"' for item in spec["starters"])
+
     return (
-        f"# {spec['name']}\n\n"
-        f"Archetype: {spec['archetype']}\n\n"
-        f"Purpose\n{spec['purpose']}\n\n"
-        f"Client context\n"
-        f"- Client: {display_name}\n"
-        f"- Primary use case: {primary_use_case}\n"
-        f"- Target audience: {target_audience}\n"
-        f"- Current friction: {friction}\n"
-        f"- Desired outcome: {desired_outcome}\n"
-        f"- Profile context: {profile_context}\n"
-        f"{signal_phrases_block}"
-        f"\nBoundaries\n{spec['boundaries']}\n\n"
-        f"Conversation starters\n{starters}\n"
+        f"---\n"
+        f"name: {_to_kebab_case(agent_name)}\n"
+        f"description: {spec['purpose']}\n"
+        f"---\n\n"
+        f"{body}\n\n"
+        f"## Conversation Starters\n\n{starters}\n"
     )
 
 
@@ -345,7 +517,20 @@ def _materialize_cached_profile(slug: str, payload: dict[str, Any]) -> Path:
         _build_reflection_markdown(slug, payload), encoding="utf-8"
     )
 
-    for spec in AGENT_SPECS:
+    adapted_agents: list[dict[str, Any]] | None = payload.get("adapted_agents")
+
+    # Domain adaptation: if no pre-supplied adapted_agents, attempt model
+    # inference per canonical/governance/domain_adaptation_contract.md section 5.
+    if not adapted_agents:
+        logger.info("Attempting domain adaptation for %s", slug)
+        adapted_agents = generate_adapted_agents(payload, AGENT_SPECS)
+        if adapted_agents:
+            logger.info("Domain adaptation succeeded for %s (%d agents)", slug, len(adapted_agents))
+        else:
+            logger.info("Domain adaptation unavailable for %s — using static specs", slug)
+
+    for static_spec in AGENT_SPECS:
+        spec = _resolve_agent_spec(static_spec, adapted_agents)
         (prompts_dir / spec["filename"]).write_text(
             _agent_prompt_text(display_name, payload, spec),
             encoding="utf-8",
@@ -359,26 +544,20 @@ def profile_resolver(slug: str) -> dict[str, Any] | None:
     if not _is_build_ready_profile_payload(cache_payload):
         return None
 
-    staged = STAGED_ROOT / slug
-    if not staged.exists():
-        staged = _materialize_cached_profile(slug, cache_payload)  # type: ignore[arg-type]
+    # If payload carries candidate_state fields, validate through construction gate
+    if cache_payload.get("candidate_admissibility"):  # type: ignore[union-attr]
+        from ..admissibility.construction_gates import CandidateConstructionGate
 
-    required_paths = [
-        staged / "profile.json",
-        staged / "profession_os.md",
-        staged / "reflection.md",
-        staged / "agent_prompts",
-    ]
-    if not all(path.exists() for path in required_paths):
-        staged = _materialize_cached_profile(slug, cache_payload)  # type: ignore[arg-type]
-
-    return {
-        "slug": slug,
-        "name": cache_payload.get("display_name", slug.replace("-", " ").title()),  # type: ignore[union-attr]
-        "delivered_root": str(DELIVERED_ROOT),
-        "profile_json_path": str(staged / "profile.json"),
-        "profession_md": str(staged / "profession_os.md"),
-        "reflection_md": str(staged / "reflection.md"),
-        "prompts_dir": str(staged / "agent_prompts"),
-        "theme_mode": "dark",
-    }
+        gate_result = CandidateConstructionGate().validate(cache_payload)  # type: ignore[arg-type]
+        if not gate_result.ok:
+            logger.warning(
+                "CandidateConstructionGate rejected %s: %s — %s",
+                slug,
+                gate_result.failure_type,
+                gate_result.detail,
+            )
+            return None
+    else:
+        logger.debug(
+            "Construction gate validation skipped for %s — payload lacks candidate_admissibility",
+ 

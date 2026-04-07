@@ -198,7 +198,9 @@ derived_artifact:
     authority_class:    required — "canonical" | "derived"
                                    ("non-authoritative" permitted only with explicit marker)
     produced_at:        required
-    provenance_chain:   required for "derived" — list of source IDs forming the chain
+    provenance_chain:   required for "derived" — list[dict] where each entry contains
+                                               { source_id: string, authority_class: string }
+                                               terminal entry authority_class must be "canonical" or "source"
                                                empty only if authority_class = "canonical"
 
   # derived_artifact-specific required fields

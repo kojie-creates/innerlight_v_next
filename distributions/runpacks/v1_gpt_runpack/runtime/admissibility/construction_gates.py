@@ -72,6 +72,76 @@ MISSING_MEMORY_EVENT_FIELD = "MISSING_MEMORY_EVENT_FIELD"
 # Derived artifact failure constants — WQ-123 §3.4
 UNCONSTRUCTABLE_DERIVED_ARTIFACT = "UNCONSTRUCTABLE_DERIVED_ARTIFACT"
 
+# Provenance chain integrity failure constants — WQ-173
+EMPTY_PROVENANCE_CHAIN = "EMPTY_PROVENANCE_CHAIN"
+BROKEN_CHAIN_TERMINAL = "BROKEN_CHAIN_TERMINAL"
+
+# Terminal authority classes — chain must terminate at authoritative source
+TERMINAL_AUTHORITY_CLASSES = {"canonical", "source"}
+
+# Source artifact class failure constants — candidate_state_schema.md §6 (WQ-117)
+MISSING_GROUNDING_MAP = "MISSING_GROUNDING_MAP"
+UNMAPPED_SOURCE_ARTIFACT = "UNMAPPED_SOURCE_ARTIFACT"
+DISALLOWED_SOURCE_CLASS = "DISALLOWED_SOURCE_CLASS"
+
+# Non-authoritative marker failure constant — candidate_state_schema.md §6/§9 (WQ-169)
+MISSING_NON_AUTHORITATIVE_MARKER = "MISSING_NON_AUTHORITATIVE_MARKER"
+
+# Formation input provenance failure constants — candidate_formation_admissibility.md §2 (WQ-170)
+MISSING_FORMATION_PROVENANCE = "MISSING_FORMATION_PROVENANCE"
+INCOMPLETE_PROVENANCE = "INCOMPLETE_PROVENANCE"
+
+# Source reference failure constants — source_resolution_contract.md §3/§5 (WQ-171)
+MISSING_SOURCE_REFERENCE = "MISSING_SOURCE_REFERENCE"
+DERIVED_SUBSTITUTION = "DERIVED_SUBSTITUTION"
+UNRESOLVED_SOURCE = "UNRESOLVED_SOURCE"
+
+# Field authority map failure constants — field_authority_tracking.md §4 (WQ-175)
+MISSING_FIELD_AUTHORITY_MAP = "MISSING_FIELD_AUTHORITY_MAP"
+FIELD_AUTHORITY_DANGLING_REFERENCE = "FIELD_AUTHORITY_DANGLING_REFERENCE"
+FIELD_AUTHORITY_CLASS_MISMATCH = "FIELD_AUTHORITY_CLASS_MISMATCH"
+FIELD_AUTHORITY_ILLEGAL_PROMOTION = "FIELD_AUTHORITY_ILLEGAL_PROMOTION"
+UNMARKED_NON_AUTHORITATIVE_FIELD = "UNMARKED_NON_AUTHORITATIVE_FIELD"
+FIELD_CANDIDATE_AUTHORITY_CONFLICT = "FIELD_CANDIDATE_AUTHORITY_CONFLICT"
+FIELD_AUTHORITY_INCOMPLETE_MAP = "FIELD_AUTHORITY_INCOMPLETE_MAP"
+
+# Non-authoritative source classes — candidate_state_schema.md §2.3 (WQ-117)
+NON_AUTHORITATIVE_SOURCE_CLASSES = {
+    "exploratory_reasoning_artifact",
+    "signal_state",
+    "audit_context",
+}
+
+# Exempt fields — field_authority_tracking.md §6 (WQ-175)
+# These structural metadata fields do not require entries in field_authority_map.
+FIELD_AUTHORITY_EXEMPT_FIELDS = {
+    "candidate_id",
+    "formed_at",
+    "formation_context",
+    "field_authority_map",
+}
+
+# Top-level containers that are recursed into for value-bearing leaf fields,
+# but whose container key itself does not need an entry.
+FIELD_AUTHORITY_RECURSE_CONTAINERS = {
+    "candidate_admissibility",
+}
+
+# Top-level structural metadata containers whose contents are fully exempt —
+# not determined by formation inputs.
+FIELD_AUTHORITY_EXEMPT_CONTAINERS = {
+    "source_artifact_classes",
+    "non_authoritative_marker",
+    "formation_input_provenance",
+    "source_reference",
+}
+
+# Allowed resolution_status values — source_resolution_contract.md §3 (WQ-171)
+VALID_RESOLUTION_STATUSES = {"resolved", "unresolved", "ambiguous", "conflicting"}
+
+# Artifact classes that cannot be the sole authority — source_resolution_contract.md §5 (WQ-171)
+NON_AUTHORITATIVE_ARTIFACT_CLASSES = {"derived", "wiki"}
+
 # Enumerated constructable admissibility classes — WQ-123 §2
 CONSTRUCTABLE_CLASSES = {
     "constructable-authoritative",
@@ -84,6 +154,80 @@ CONSTRUCTABLE_CLASSES = {
 INFLUENCE_BEARING_CLASSES = {
     "constructable-authoritative",
 }
+
+
+def _validate_source_reference(source_reference: Any) -> Optional[ConstructionResult]:
+    """
+    Validate source_reference field structure (WQ-171).
+
+    Returns a ConstructionResult on failure, or None if valid.
+    Notes are appended for UNRESOLVED_SOURCE but do not cause rejection.
+    """
+    # Must be present and a non-empty list
+    if source_reference is None or not isinstance(source_reference, list):
+        return ConstructionResult(
+            ok=False,
+            failure_type=MISSING_SOURCE_REFERENCE,
+            missing_fields=["source_reference"],
+            detail="source_reference is missing or not a list"
+        )
+    if len(source_reference) == 0:
+        return ConstructionResult(
+            ok=False,
+            failure_type=MISSING_SOURCE_REFERENCE,
+            missing_fields=["source_reference"],
+            detail="source_reference must contain at least one entry"
+        )
+
+    # Validate each entry structure
+    for i, entry in enumerate(source_reference):
+        if not isinstance(entry, dict):
+            return ConstructionResult(
+                ok=False,
+                failure_type=MISSING_SOURCE_REFERENCE,
+                missing_fields=[f"source_reference[{i}]"],
+                detail=f"source_reference entry {i} must be a dict"
+            )
+        # Required fields: artifact_path, artifact_class, resolution_status
+        for field in ("artifact_path", "artifact_class", "resolution_status"):
+            val = entry.get(field)
+            if not val or not isinstance(val, str) or not val.strip():
+                return ConstructionResult(
+                    ok=False,
+                    failure_type=MISSING_SOURCE_REFERENCE,
+                    missing_fields=[f"source_reference[{i}].{field}"],
+                    detail=f"source_reference entry {i} missing required non-empty {field}"
+                )
+        # Validate resolution_status value
+        status = entry.get("resolution_status", "")
+        if status not in VALID_RESOLUTION_STATUSES:
+            return ConstructionResult(
+                ok=False,
+                failure_type=MISSING_SOURCE_REFERENCE,
+                missing_fields=[f"source_reference[{i}].resolution_status"],
+                detail=(
+                    f"source_reference entry {i} has invalid resolution_status "
+                    f"'{status}'; must be one of {sorted(VALID_RESOLUTION_STATUSES)}"
+                )
+            )
+
+    # At least one entry must have artifact_class NOT in NON_AUTHORITATIVE_ARTIFACT_CLASSES
+    has_authoritative = any(
+        entry.get("artifact_class") not in NON_AUTHORITATIVE_ARTIFACT_CLASSES
+        for entry in source_reference
+    )
+    if not has_authoritative:
+        return ConstructionResult(
+            ok=False,
+            failure_type=DERIVED_SUBSTITUTION,
+            missing_fields=["source_reference"],
+            detail=(
+                "all source_reference entries have non-authoritative artifact_class "
+                "(derived/wiki) — at least one must be 'canonical' or 'source'"
+            )
+        )
+
+    return None  # valid
 
 
 class CandidateConstructionGate:
@@ -221,7 +365,298 @@ class CandidateConstructionGate:
                 detail=f"admissibility_class '{admissibility_class}' is not a constructable class"
             )
 
+        # --- WQ-117 §3 / §6: source_artifact_classes and grounding_map validation ---
+
+        source_artifact_classes = candidate.get("source_artifact_classes")
+        if not source_artifact_classes or not isinstance(source_artifact_classes, dict):
+            return ConstructionResult(
+                ok=False,
+                failure_type=MISSING_GROUNDING_MAP,
+                missing_fields=["source_artifact_classes"],
+                detail="source_artifact_classes block is missing or not a dict"
+            )
+
+        allowed_classes = source_artifact_classes.get("allowed_classes")
+        if not allowed_classes or not isinstance(allowed_classes, list) or len(allowed_classes) == 0:
+            return ConstructionResult(
+                ok=False,
+                failure_type=MISSING_GROUNDING_MAP,
+                missing_fields=["source_artifact_classes.allowed_classes"],
+                detail="allowed_classes is missing or empty — candidate must enumerate allowed source artifact classes"
+            )
+
+        grounding_map = source_artifact_classes.get("grounding_map")
+        if not grounding_map or not isinstance(grounding_map, dict) or len(grounding_map) == 0:
+            return ConstructionResult(
+                ok=False,
+                failure_type=MISSING_GROUNDING_MAP,
+                missing_fields=["source_artifact_classes.grounding_map"],
+                detail="grounding_map is missing or empty — every source artifact must be mapped"
+            )
+
+        # Every source artifact must have an entry in grounding_map
+        source_artifacts_list = admissibility.get("source_artifacts", [])
+        for artifact_id in source_artifacts_list:
+            if artifact_id not in grounding_map:
+                return ConstructionResult(
+                    ok=False,
+                    failure_type=UNMAPPED_SOURCE_ARTIFACT,
+                    missing_fields=[f"source_artifact_classes.grounding_map.{artifact_id}"],
+                    detail=f"source artifact '{artifact_id}' has no entry in grounding_map"
+                )
+
+        # Every class in grounding_map must be in allowed_classes
+        allowed_set = set(allowed_classes)
+        for artifact_id, artifact_class in grounding_map.items():
+            if artifact_class not in allowed_set:
+                return ConstructionResult(
+                    ok=False,
+                    failure_type=DISALLOWED_SOURCE_CLASS,
+                    missing_fields=[f"source_artifact_classes.grounding_map.{artifact_id}"],
+                    detail=(
+                        f"artifact '{artifact_id}' has class '{artifact_class}' "
+                        f"which is not in allowed_classes {allowed_classes}"
+                    )
+                )
+
+        # --- WQ-169: Non-authoritative marker validation ---
+        # candidate_state_schema.md §5.2 / §9 step 9
+        # A candidate requires non_authoritative_marker when:
+        #   - admissibility_class is "constructable-non-authoritative", OR
+        #   - provenance authority_class is not "canonical" or "source"
+        authority_class = provenance.get("authority_class", "")
+        needs_marker = admissibility_class == "constructable-non-authoritative"
+        if authority_class not in ("canonical", "source"):
+            needs_marker = True
+
+        if needs_marker:
+            marker = candidate.get("non_authoritative_marker")
+            if not marker or not isinstance(marker, dict):
+                return ConstructionResult(
+                    ok=False,
+                    failure_type=MISSING_NON_AUTHORITATIVE_MARKER,
+                    missing_fields=["non_authoritative_marker"],
+                    detail=(
+                        "candidate with non-authoritative inputs must carry "
+                        "non_authoritative_marker with reason and source_of_unverifiability"
+                    )
+                )
+            # Validate required marker fields are non-empty strings
+            reason = marker.get("reason")
+            source_of_unverifiability = marker.get("source_of_unverifiability")
+            marker_missing: List[str] = []
+            if not reason or not isinstance(reason, str) or not reason.strip():
+                marker_missing.append("non_authoritative_marker.reason")
+            if (not source_of_unverifiability
+                    or not isinstance(source_of_unverifiability, str)
+                    or not source_of_unverifiability.strip()):
+                marker_missing.append("non_authoritative_marker.source_of_unverifiability")
+            if marker_missing:
+                return ConstructionResult(
+                    ok=False,
+                    failure_type=MISSING_NON_AUTHORITATIVE_MARKER,
+                    missing_fields=marker_missing,
+                    detail=(
+                        "non_authoritative_marker must contain non-empty "
+                        "reason and source_of_unverifiability"
+                    )
+                )
+
+        # --- WQ-170 §2: formation_input_provenance validation ---
+        # Every candidate must carry formation_input_provenance — a non-empty list
+        # of provenance entries, one per formation input.
+        formation_provenance = candidate.get("formation_input_provenance")
+        if formation_provenance is None or not isinstance(formation_provenance, list):
+            return ConstructionResult(
+                ok=False,
+                failure_type=MISSING_FORMATION_PROVENANCE,
+                missing_fields=["formation_input_provenance"],
+                detail="formation_input_provenance is missing or not a list"
+            )
+        if len(formation_provenance) == 0:
+            return ConstructionResult(
+                ok=False,
+                failure_type=MISSING_FORMATION_PROVENANCE,
+                missing_fields=["formation_input_provenance"],
+                detail="formation_input_provenance must contain at least one entry"
+            )
+
+        # Validate each provenance entry has all 5 required fields
+        _provenance_required_fields = [
+            "source_id", "authority_class", "produced_at",
+            "canonical_state_at", "provenance_chain"
+        ]
+        for i, entry in enumerate(formation_provenance):
+            if not isinstance(entry, dict):
+                return ConstructionResult(
+                    ok=False,
+                    failure_type=INCOMPLETE_PROVENANCE,
+                    missing_fields=[f"formation_input_provenance[{i}]"],
+                    detail=f"formation_input_provenance entry {i} must be a dict"
+                )
+            entry_missing: List[str] = []
+            for field in _provenance_required_fields:
+                val = entry.get(field)
+                if field == "provenance_chain":
+                    if val is None or not isinstance(val, list):
+                        entry_missing.append(
+                            f"formation_input_provenance[{i}].{field}"
+                        )
+                else:
+                    if not val or not isinstance(val, str) or not val.strip():
+                        entry_missing.append(
+                            f"formation_input_provenance[{i}].{field}"
+                        )
+            if entry_missing:
+                return ConstructionResult(
+                    ok=False,
+                    failure_type=INCOMPLETE_PROVENANCE,
+                    missing_fields=entry_missing,
+                    detail=f"formation_input_provenance entry {i} missing required fields"
+                )
+            # Lightweight timestamp check on canonical_state_at
+            csa = entry.get("canonical_state_at", "")
+            if "T" not in csa and not _looks_like_iso8601(csa):
+                return ConstructionResult(
+                    ok=False,
+                    failure_type=INCOMPLETE_PROVENANCE,
+                    missing_fields=[f"formation_input_provenance[{i}].canonical_state_at"],
+                    detail=(
+                        f"canonical_state_at '{csa}' does not look like a timestamp "
+                        f"(must contain 'T' or match ISO8601-like pattern)"
+                    )
+                )
+
+        # --- WQ-175 Step 9a: field_authority_map presence check ---
+        field_authority_map = candidate.get("field_authority_map")
+        if field_authority_map is None or not isinstance(field_authority_map, dict):
+            return ConstructionResult(
+                ok=False,
+                failure_type=MISSING_FIELD_AUTHORITY_MAP,
+                missing_fields=["field_authority_map"],
+                detail="field_authority_map is absent, null, or not a dict"
+            )
+
+        # --- WQ-175 Step 9b: field authority map consistency check ---
+        source_artifacts_set = set(source_artifacts_list)
+        for field_name, entry in field_authority_map.items():
+            if not isinstance(entry, dict):
+                continue
+            # 9b-1: source_artifact_id must exist in source_artifacts[]
+            sa_id = entry.get("source_artifact_id")
+            if sa_id not in source_artifacts_set:
+                return ConstructionResult(
+                    ok=False,
+                    failure_type=FIELD_AUTHORITY_DANGLING_REFERENCE,
+                    missing_fields=[f"field_authority_map.{field_name}.source_artifact_id"],
+                    detail=(
+                        f"field '{field_name}' references source_artifact_id '{sa_id}' "
+                        f"which is not in source_artifacts[]"
+                    )
+                )
+            # 9b-2: source_class must match grounding_map[source_artifact_id]
+            entry_source_class = entry.get("source_class")
+            expected_class = grounding_map.get(sa_id)
+            if entry_source_class != expected_class:
+                return ConstructionResult(
+                    ok=False,
+                    failure_type=FIELD_AUTHORITY_CLASS_MISMATCH,
+                    missing_fields=[f"field_authority_map.{field_name}.source_class"],
+                    detail=(
+                        f"field '{field_name}' has source_class '{entry_source_class}' "
+                        f"but grounding_map[{sa_id}] is '{expected_class}'"
+                    )
+                )
+            # 9b-3: non-authoritative source class cannot have authority_class "authoritative"
+            authority = entry.get("authority_class")
+            if entry_source_class in NON_AUTHORITATIVE_SOURCE_CLASSES and authority == "authoritative":
+                return ConstructionResult(
+                    ok=False,
+                    failure_type=FIELD_AUTHORITY_ILLEGAL_PROMOTION,
+                    missing_fields=[f"field_authority_map.{field_name}.authority_class"],
+                    detail=(
+                        f"field '{field_name}' has non-authoritative source_class "
+                        f"'{entry_source_class}' but authority_class is 'authoritative'"
+                    )
+                )
+
+        # --- WQ-175 Step 9c: field-candidate authority consistency check ---
+        if admissibility_class == "constructable-authoritative":
+            # All value-bearing fields must be in field_authority_map
+            value_bearing = _get_value_bearing_fields(candidate)
+            missing_from_map = value_bearing - set(field_authority_map.keys())
+            if missing_from_map:
+                return ConstructionResult(
+                    ok=False,
+                    failure_type=FIELD_AUTHORITY_INCOMPLETE_MAP,
+                    missing_fields=sorted(missing_from_map),
+                    detail=(
+                        f"authoritative candidate has {len(missing_from_map)} value-bearing "
+                        f"field(s) not in field_authority_map"
+                    )
+                )
+            # No entry may have authority_class "non-authoritative"
+            for field_name, entry in field_authority_map.items():
+                if isinstance(entry, dict) and entry.get("authority_class") == "non-authoritative":
+                    return ConstructionResult(
+                        ok=False,
+                        failure_type=FIELD_CANDIDATE_AUTHORITY_CONFLICT,
+                        missing_fields=[f"field_authority_map.{field_name}.authority_class"],
+                        detail=(
+                            f"candidate is constructable-authoritative but field "
+                            f"'{field_name}' has authority_class 'non-authoritative'"
+                        )
+                    )
+
+        # --- WQ-171: source_reference validation ---
+        sr_result = _validate_source_reference(candidate.get("source_reference"))
+        if sr_result is not None:
+            return sr_result
+
         return ConstructionResult(ok=True)
+
+
+def _get_value_bearing_fields(candidate: Dict[str, Any]) -> set:
+    """
+    Extract the set of value-bearing field names from a candidate,
+    excluding exempt fields and containers per field_authority_tracking.md §6.
+
+    Uses dot-notation for nested fields. Only leaf fields (non-dict, non-list-of-dict)
+    are considered value-bearing.
+    """
+    result = set()
+
+    def _walk(obj: Any, prefix: str) -> None:
+        if not isinstance(obj, dict):
+            return
+        for key, value in obj.items():
+            full_key = f"{prefix}.{key}" if prefix else key
+            # Skip exempt top-level fields
+            if not prefix and key in FIELD_AUTHORITY_EXEMPT_FIELDS:
+                continue
+            # Skip exempt containers (and all their contents) at top level
+            if not prefix and key in FIELD_AUTHORITY_EXEMPT_CONTAINERS:
+                continue
+            # Recurse into containers that hold value-bearing sub-fields
+            if not prefix and key in FIELD_AUTHORITY_RECURSE_CONTAINERS:
+                _walk(value, full_key)
+                continue
+            if isinstance(value, dict):
+                _walk(value, full_key)
+            elif isinstance(value, list):
+                # Lists are leaf values (not containers to recurse into)
+                result.add(full_key)
+            else:
+                result.add(full_key)
+
+    _walk(candidate, "")
+    return result
+
+
+def _looks_like_iso8601(value: str) -> bool:
+    """Lightweight check: does value look like an ISO8601 timestamp?"""
+    import re
+    return bool(re.match(r"^\d{4}-\d{2}-\d{2}", value))
 
 
 class MemoryEventConstructionGate:
@@ -464,6 +899,11 @@ class QueueItemConstructionGate:
                     )
                 )
 
+        # --- WQ-171: source_reference validation ---
+        sr_result = _validate_source_reference(queue_item.get("source_reference"))
+        if sr_result is not None:
+            return sr_result
+
         return ConstructionResult(ok=True)
 
 
@@ -595,6 +1035,59 @@ class DerivedArtifactConstructionGate:
                     detail=(
                         "derived artifact with authority_class='derived' must carry "
                         "a non-empty provenance_chain"
+                    )
+                )
+
+        # --- WQ-173: Provenance chain integrity validation ---
+        # Validate provenance_chain structure when present
+        chain = (provenance or {}).get("provenance_chain")
+        if chain is not None:
+            # provenance_chain must be a non-empty list
+            if not isinstance(chain, list) or len(chain) == 0:
+                return ConstructionResult(
+                    ok=False,
+                    failure_type=EMPTY_PROVENANCE_CHAIN,
+                    missing_fields=["source_provenance.provenance_chain"],
+                    detail="provenance_chain must be a non-empty list"
+                )
+
+            # Each entry must have source_id (non-empty string) and authority_class (non-empty string)
+            for i, entry in enumerate(chain):
+                if not isinstance(entry, dict):
+                    return ConstructionResult(
+                        ok=False,
+                        failure_type=EMPTY_PROVENANCE_CHAIN,
+                        missing_fields=[f"source_provenance.provenance_chain[{i}]"],
+                        detail=f"provenance_chain entry {i} must be a dict with source_id and authority_class"
+                    )
+                sid = entry.get("source_id")
+                if not sid or not isinstance(sid, str) or len(sid.strip()) == 0:
+                    return ConstructionResult(
+                        ok=False,
+                        failure_type=EMPTY_PROVENANCE_CHAIN,
+                        missing_fields=[f"source_provenance.provenance_chain[{i}].source_id"],
+                        detail=f"provenance_chain entry {i} missing required non-empty source_id"
+                    )
+                ac = entry.get("authority_class")
+                if not ac or not isinstance(ac, str) or len(ac.strip()) == 0:
+                    return ConstructionResult(
+                        ok=False,
+                        failure_type=EMPTY_PROVENANCE_CHAIN,
+                        missing_fields=[f"source_provenance.provenance_chain[{i}].authority_class"],
+                        detail=f"provenance_chain entry {i} missing required non-empty authority_class"
+                    )
+
+            # Terminal entry (last in chain) must have authority_class in {"canonical", "source"}
+            terminal = chain[-1]
+            terminal_ac = terminal.get("authority_class", "")
+            if terminal_ac not in TERMINAL_AUTHORITY_CLASSES:
+                return ConstructionResult(
+                    ok=False,
+                    failure_type=BROKEN_CHAIN_TERMINAL,
+                    missing_fields=[f"source_provenance.provenance_chain[{len(chain) - 1}].authority_class"],
+                    detail=(
+                        f"provenance_chain terminal entry must have authority_class "
+                        f"in {TERMINAL_AUTHORITY_CLASSES}; got '{terminal_ac}'"
                     )
                 )
 

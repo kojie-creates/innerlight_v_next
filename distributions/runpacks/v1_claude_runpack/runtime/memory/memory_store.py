@@ -29,6 +29,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from runtime.admissibility.construction_gates import MemoryEventConstructionGate
+
+_gate = MemoryEventConstructionGate()
+
 # Required fields per the locked memory_event schema.
 _REQUIRED_FIELDS: tuple[str, ...] = ("what", "when", "why", "who", "where", "how")
 
@@ -102,6 +106,12 @@ def append(event: dict[str, Any]) -> None:
 
     if not isinstance(event["who"], list):
         raise ValueError("memory_event field 'who' must be a list")
+
+    result = _gate.validate(event)
+    if not result.ok:
+        raise ValueError(
+            f"memory_event rejected by MemoryEventConstructionGate: {result.detail}"
+        )
 
     record = dict(event)
     _store.append(record)

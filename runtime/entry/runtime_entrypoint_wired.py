@@ -29,6 +29,7 @@ from ..state.runtime_bootstrap import ensure_runtime_dirs
 from ..router.host_router import HostRouter, CommandContext
 from ..resolution.profile_resolver import profile_resolver
 from .execution_proof import run_execution_proof
+from ..diagnostics.regression_tracker import RegressionTracker
 from .hook_dispatcher import fire_pre_model_hook, fire_post_turn_hook
 from ..memory.memory_store import count as _mem_count, session_events as _mem_session_events
 from ..memory.memory_access import bounded_query as _mem_bounded_query
@@ -40,6 +41,7 @@ from ..memory.persistent_context import (
     mark_session_extracted as _pc_mark_session_extracted,
     _CONTEXT_FILE as _pc_context_file,
 )
+from ..diagnostics.environment_parity import EnvironmentParity, ParityResult
 
 @dataclass
 class TurnResult:
@@ -398,6 +400,84 @@ def _state_packet() -> dict[str, object]:
     return dict(state) if isinstance(state, dict) else {}
 
 
+def _environment_parity_section() -> str:
+    """Run environment parity checks and return a formatted debug section.
+
+    Non-blocking: any exception is caught and reported as a skip.
+    """
+    try:
+        # Locate config.yaml relative to project root
+        project_root = Path(__file__).resolve().parents[2]
+        config_candidates = [
+            project_root / "runner" / "config.yaml",
+            project_root / "config.yaml",
+        ]
+        config_path = None
+        for candidate in config_candidates:
+            if candidate.exists():
+                config_path = candidate
+                break
+
+        if config_path is None:
+            return (
+                "Environment parity\n"
+                "- skipped: config.yaml not found (checked runner/config.yaml, config.yaml)\n\n"
+            )
+
+        parity = EnvironmentParity(str(config_path))
+        result: ParityResult = parity.check()
+
+        total_checks = len(result.observations)
+        failure_count = len(result.mismatches)
+        passed = total_checks - failure_count
+
+        lines = ["Environment parity"]
+        lines.append(f"- status: {'pass' if result.ok else 'fail'}")
+        lines.append(f"- checks: {passed}/{total_checks} passed")
+
+        if result.mismatches:
+            for m in result.mismatches:
+                tag = "BLOCKING" if m.blocking else "WARNING"
+                lines.append(f"- [{tag}] {m.check}: expected {m.expected}, actual {m.actual}")
+
+        lines.append("")
+        return "\n".join(lines) + "\n"
+    except Exception as exc:
+        return (
+            "Environment parity\n"
+            f"- skipped: {type(exc).__name__}: {exc}\n\n"
+        )
+
+
+def _persistence_health() -> str:
+    """Read-only health check for persistence files."""
+    memory_dir = STATE_ROOT / "memory"
+    files = [
+        "persistent_context.md",
+        "persistent_context_meta.json",
+        "memory_events.jsonl",
+    ]
+    lines: list[str] = []
+    for fname in files:
+        fpath = memory_dir / fname
+        exists = fpath.is_file()
+        if exists:
+            readable = os.access(str(fpath), os.R_OK)
+            try:
+                mtime = datetime.fromtimestamp(
+                    fpath.stat().st_mtime, tz=timezone.utc
+                ).strftime("%Y-%m-%dT%H:%M:%SZ")
+            except OSError:
+                mtime = "unknown"
+        else:
+            readable = False
+            mtime = "n/a"
+        lines.append(
+            f"- {fname}: exists={exists}, readable={readable}, last_modified={mtime}"
+        )
+    return "\n".join(lines)
+
+
 def _render_debug() -> str:
     event_state = router.last_event_state or router.last_route_state or {}
     health_state = router.runtime_health_state or {}
@@ -575,6 +655,9 @@ def _render_debug() -> str:
         + "Outcome boundary (WQ-077)\n"
         + f"- last_verdict: {router.app_state.last_outcome_validation_verdict or 'none'}\n"
         + f"- last_reason: {router.app_state.last_outcome_validation_reason or 'none'}\n\n"
+        + _environment_parity_section()
+        + "Persistence health\n"
+        + _persistence_health() + "\n\n"
     )
 
 
@@ -899,6 +982,23 @@ invalid: /clent test-user
         f"  detail: {proof.detail}\n"
     )
 
+    # --- Regression tracking (WQ-191) ---
+    manifest_path = STATE_ROOT / "run_manifest.jsonl"
+    try:
+        if manifest_path.exists():
+            tracker = RegressionTracker(str(manifest_path))
+            reg_result = tracker.evaluate()
+            s = reg_result.summary
+            regression_block = (
+                f"\nRegression state: {s.get('proven', 0)} proven, "
+                f"{s.get('unproven', 0)} unproven, "
+                f"{s.get('regressed', 0)} regressed\n"
+            )
+        else:
+            regression_block = "\nRegression tracking: no manifest available\n"
+    except Exception:
+        regression_block = "\nRegression tracking: tracker error, skipped\n"
+
     if failures:
         sections = [
             "command: /verify",
@@ -920,9 +1020,9 @@ invalid: /clent test-user
                 ]
             )
         behavioral_output = "\n".join(sections).rstrip() + "\n"
-        return behavioral_output + proof_block
+        return behavioral_output + regression_block + proof_block
 
-    return "command: /verify\nstatus: executed\n\nSYSTEM VERIFIED\n" + proof_block
+    return "command: /verify\nstatus: executed\n\nSYSTEM VERIFIED\n" + regression_block + proof_block
 
 
 def _parse_memory_filters(args_text: str) -> dict:
@@ -1251,6 +1351,12 @@ router = HostRouter(
 # Does not modify host_router.py or admissibility_gate.py.
 from runtime.admissibility.execution_boundary_gate import install_execution_boundary
 install_execution_boundary(router)
+
+# WQ-184 — Delivery artifact gate.
+# Wraps profile_resolver with derived-artifact admissibility validation.
+# Does not modify host_router.py or admissibility_gate.py.
+from runtime.admissibility.delivery_artifact_gate import install_delivery_gate
+install_delivery_gate(router)
 
 # WQ-073 — Register session-end extraction as a process-exit handler.
 # Handles the implicit termination boundary (process close / host shutdown).

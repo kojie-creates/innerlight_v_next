@@ -120,7 +120,9 @@ candidate_admissibility:
     authority_class:    string        # "canonical" | "derived" | "non-authoritative"
     produced_at:        ISO8601
     canonical_state_at: string        # canonical state identifier at production time
-    provenance_chain:   string[]      # required for "derived"; empty for "canonical"
+    provenance_chain:   list[dict]    # required for "derived"; empty for "canonical"
+                                      # each entry: { source_id: string, authority_class: string }
+                                      # terminal entry authority_class must be "canonical" or "source"
   authority_context:    string        # authority binding (per authority_context_contract.md)
   source_artifacts:     string[]      # list of artifact IDs grounding this candidate
   freshness_marker:     string        # canonical state identifier at formation time
@@ -180,7 +182,9 @@ Required at construction time for any artifact or knowledge entry used as a form
 derived_artifact_admissibility:
   authority_class:      string        # "canonical" | "derived" | "non-authoritative"
   source:               string        # originating canonical or raw artifact ID
-  provenance_chain:     string[]      # ordered source IDs to canonical root (required for "derived")
+  provenance_chain:     list[dict]    # ordered entries to canonical root (required for "derived")
+                                      # each entry: { source_id: string, authority_class: string }
+                                      # terminal entry authority_class must be "canonical" or "source"
   produced_at:          ISO8601
   usage_constraint:     string        # "formation-eligible" | "context-only"
 ```

@@ -289,10 +289,14 @@ class QueueIngestionGate:
                     item_id=item_id,
                 )
 
+            # WQ-181: Canonical reference resolution (warning only, non-blocking).
+            canonical_warnings = self._check_canonical_references(candidate)
+
             return IngestionResult(
                 ok=True,
                 status="admitted",
                 item_id=item_id,
+                warnings=canonical_warnings,
             )
 
         except Exception as exc:

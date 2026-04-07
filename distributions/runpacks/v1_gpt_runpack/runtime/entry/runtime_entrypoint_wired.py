@@ -29,6 +29,7 @@ from ..state.runtime_bootstrap import ensure_runtime_dirs
 from ..router.host_router import HostRouter, CommandContext
 from ..resolution.profile_resolver import profile_resolver
 from .execution_proof import run_execution_proof
+from ..diagnostics.regression_tracker import RegressionTracker
 from .hook_dispatcher import fire_pre_model_hook, fire_post_turn_hook
 from ..memory.memory_store import count as _mem_count, session_events as _mem_session_events
 from ..memory.memory_access import bounded_query as _mem_bounded_query
@@ -40,6 +41,7 @@ from ..memory.persistent_context import (
     mark_session_extracted as _pc_mark_session_extracted,
     _CONTEXT_FILE as _pc_context_file,
 )
+from ..diagnostics.environment_parity import EnvironmentParity, ParityResult
 
 @dataclass
 class TurnResult:
@@ -398,6 +400,84 @@ def _state_packet() -> dict[str, object]:
     return dict(state) if isinstance(state, dict) else {}
 
 
+def _environment_parity_section() -> str:
+    """Run environment parity checks and return a formatted debug section.
+
+    Non-blocking: any exception is caught and reported as a skip.
+    """
+    try:
+        # Locate config.yaml relative to project root
+        project_root = Path(__file__).resolve().parents[2]
+        config_candidates = [
+            project_root / "runner" / "config.yaml",
+            project_root / "config.yaml",
+        ]
+        config_path = None
+        for candidate in config_candidates:
+            if candidate.exists():
+                config_path = candidate
+                break
+
+        if config_path is None:
+            return (
+                "Environment parity\n"
+                "- skipped: config.yaml not found (checked runner/config.yaml, config.yaml)\n\n"
+            )
+
+        parity = EnvironmentParity(str(config_path))
+        result: ParityResult = parity.check()
+
+        total_checks = len(result.observations)
+        failure_count = len(result.mismatches)
+        passed = total_checks - failure_count
+
+        lines = ["Environment parity"]
+        lines.append(f"- status: {'pass' if result.ok else 'fail'}")
+        lines.append(f"- checks: {passed}/{total_checks} passed")
+
+        if result.mismatches:
+            for m in result.mismatches:
+                tag = "BLOCKING" if m.blocking else "WARNING"
+                lines.append(f"- [{tag}] {m.check}: expected {m.expected}, actual {m.actual}")
+
+        lines.append("")
+        return "\n".join(lines) + "\n"
+    except Exception as exc:
+        return (
+            "Environment parity\n"
+            f"- skipped: {type(exc).__name__}: {exc}\n\n"
+        )
+
+
+def _persistence_health() -> str:
+    """Read-only health check for persistence files."""
+    memory_dir = STATE_ROOT / "memory"
+    files = [
+        "persistent_context.md",
+        "persistent_context_meta.json",
+        "memory_events.jsonl",
+    ]
+    lines: list[str] = []
+    for fname in files:
+        fpath = memory_dir / fname
+        exists = fpath.is_file()
+        if exists:
+            readable = os.access(str(fpath), os.R_OK)
+            try:
+                mtime = datetime.fromtimestamp(
+                    fpath.stat().st_mtime, tz=timezone.utc
+                ).strftime("%Y-%m-%dT%H:%M:%SZ")
+            except OSError:
+                mtime = "unknown"
+        else:
+            readable = False
+            mtime = "n/a"
+        lines.append(
+            f"- {fname}: exists={exists}, readable={readable}, last_modified={mtime}"
+        )
+    return "\n".join(lines)
+
+
 def _render_debug() -> str:
     event_state = router.last_event_state or router.last_route_state or {}
     health_state = router.runtime_health_state or {}
@@ -575,6 +655,9 @@ def _render_debug() -> str:
         + "Outcome boundary (WQ-077)\n"
         + f"- last_verdict: {router.app_state.last_outcome_validation_verdict or 'none'}\n"
         + f"- last_reason: {router.app_state.last_outcome_validation_reason or 'none'}\n\n"
+        + _environment_parity_section()
+        + "Persistence health\n"
+        + _persistence_health() + "\n\n"
     )
 
 
@@ -899,6 +982,23 @@ invalid: /clent test-user
         f"  detail: {proof.detail}\n"
     )
 
+    # --- Regression tracking (WQ-191) ---
+    manifest_path = STATE_ROOT / "run_manifest.jsonl"
+    try:
+        if manifest_path.exists():
+            tracker = RegressionTracker(str(manifest_path))
+            reg_result = tracker.evaluate()
+            s = reg_result.summary
+            regression_block = (
+                f"\nRegression state: {s.get('proven', 0)} proven, "
+                f"{s.get('unproven', 0)} unproven, "
+                f"{s.get('regressed', 0)} regressed\n"
+            )
+        else:
+            regression_block = "\nRegression tracking: no manifest available\n"
+    except Exception:
+        regression_block = "\nRegression tracking: tracker error, skipped\n"
+
     if failures:
         sections = [
             "command: /verify",
@@ -920,9 +1020,9 @@ invalid: /clent test-user
                 ]
             )
         behavioral_output = "\n".join(sections).rstrip() + "\n"
-        return behavioral_output + proof_block
+        return behavioral_output + regression_block + proof_block
 
-    return "command: /verify\nstatus: executed\n\nSYSTEM VERIFIED\n" + proof_block
+    return "command: /verify\nstatus: executed\n\nSYSTEM VERIFIED\n" + regression_block + proof_block
 
 
 def _parse_memory_filters(args_text: str) -> dict:
@@ -1251,6 +1351,12 @@ router = HostRouter(
 # Does not modify host_router.py or admissibility_gate.py.
 from runtime.admissibility.execution_boundary_gate import install_execution_boundary
 install_execution_boundary(router)
+
+# WQ-184 — Delivery artifact gate.
+# Wraps profile_resolver with derived-artifact admissibility validation.
+# Does not modify host_router.py or admissibility_gate.py.
+from runtime.admissibility.delivery_artifact_gate import install_delivery_gate
+install_delivery_gate(router)
 
 # WQ-073 — Register session-end extraction as a process-exit handler.
 # Handles the implicit termination boundary (process close / host shutdown).
@@ -1589,109 +1695,4 @@ def handle_user_turn_structured(
     The textual output is identical to what handle_user_turn() produces.
     """
     # Turn ID: generated once per structured turn, shared across pre and post hooks.
-    # Enables WQ-015 closure logic to correlate pre_model and post_turn results by turn.
-    # Format: YYYYMMDDTHHMMSSZ — consistent with execution_proof session ID format.
-    from datetime import datetime, timezone as _tz
-    _turn_id = datetime.now(_tz.utc).strftime("%Y%m%dT%H%M%SZ")
-
-    # Pre-model lifecycle hook — fires before execution begins.
-    fire_pre_model_hook(
-        state_root=STATE_ROOT,
-        router=router,
-        raw_user_input=raw_user_input,
-        turn_id=_turn_id,
-    )
-
-    output = handle_user_turn(
-        raw_user_input,
-        suppress_startup_ack=suppress_startup_ack,
-        artifact_handoff_handler=artifact_handoff_handler,
-        model_host=model_host,
-        ingress_surface=ingress_surface,
-    )
-
-    event_state = router.last_event_state or {}
-    command_name = event_state.get("command_name") or None
-    execution_status = str(event_state.get("execution_status") or "")
-    mode = str(event_state.get("mode") or "")
-    blocked_stage = str(event_state.get("blocked_stage") or "")
-    target_slug = str(event_state.get("target_slug") or "")
-
-    requires_snapshot_append = (
-        command_name == "/runtime"
-        and execution_status in {"complete", ""}
-    )
-    requires_artifact_handoff = command_name == "/client"
-
-    # Post-turn lifecycle hook — fires after TurnResult is assembled.
-    fire_post_turn_hook(
-        state_root=STATE_ROOT,
-        router=router,
-        output=output,
-        command_name=command_name,
-        execution_status=execution_status,
-        mode=mode,
-        blocked_stage=blocked_stage,
-        target_slug=target_slug,
-        turn_id=_turn_id,
-    )
-
-    # Closure gate — automatic post-turn eligibility evaluation (WQ-019).
-    # Reads the hook record written by fire_post_turn_hook() for this turn_id,
-    # evaluates ClosureGate, and writes the verdict alongside the hook files.
-    # Non-blocking: all exceptions are suppressed; gate failure never affects the turn.
-    try:
-        import json as _json
-        from .verification_result_consumer import VerificationResultConsumer
-        from .closure_gate import ClosureGate
-        _hook_result = VerificationResultConsumer(STATE_ROOT).get_post_turn(_turn_id)
-        _closure_verdict = ClosureGate().evaluate(_hook_result)
-        _verdict_record = {
-            "turn_id": _turn_id,
-            "timestamp_utc": datetime.now(_tz.utc).strftime("%Y%m%dT%H%M%SZ"),
-            "eligible": _closure_verdict.eligible,
-            "basis": _closure_verdict.basis,
-            "gap": _closure_verdict.gap,
-            "verdict_turn_id": _closure_verdict.turn_id,
-        }
-        _verdict_path = STATE_ROOT / "hooks" / f"closure_verdict_{_turn_id}.json"
-        _verdict_path.parent.mkdir(parents=True, exist_ok=True)
-        _verdict_path.write_text(
-            _json.dumps(_verdict_record, indent=2), encoding="utf-8"
-        )
-    except Exception:
-        pass
-
-    return TurnResult(
-        output=output,
-        command_name=command_name,
-        execution_status=execution_status,
-        mode=mode,
-        blocked_stage=blocked_stage,
-        requires_snapshot_append=requires_snapshot_append,
-        requires_artifact_handoff=requires_artifact_handoff,
-        target_slug=target_slug,
-    )
-
-
-if __name__ == "__main__":
-    import sys
-    raw_input_text = " ".join(sys.argv[1:]).strip()
-    if not raw_input_text:
-        raise SystemExit("Usage: python runtime_entrypoint_wired.py '<input>'")
-
-    def artifact_handoff_handler(bundle_path: Path) -> bool:
-        try:
-            # replace this with real host-native attachment later
-            print(f"[ATTACHMENT] {bundle_path}", file=sys.stderr)
-            return True
-        except Exception:
-            return False
-
-    print(
-        handle_user_turn(
-            raw_input_text,
-            artifact_handoff_handler=artifact_handoff_handler,
-        ),
-        end="",
-    )
+    # Enables WQ-015 closure logic to correlate pre_model and po

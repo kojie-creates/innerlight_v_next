@@ -32,11 +32,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Path resolution — mirrors Tier 3 (memory_store.py) pattern.
@@ -99,7 +102,8 @@ def _parse_blocks() -> list[dict[str, Any]]:
 
     try:
         content = _CONTEXT_FILE.read_text(encoding="utf-8")
-    except Exception:
+    except Exception as exc:
+        logger.warning("persistent_context read failed: %s — returning empty facts", exc)
         return []
 
     blocks: list[dict[str, Any]] = []
@@ -222,8 +226,8 @@ def _mark_superseded(fact_id: str) -> None:
 
         if found_target:
             _CONTEXT_FILE.write_text("".join(updated_lines), encoding="utf-8")
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("persistent_context supersession write failed: %s — prior fact remains active", exc)
 
 
 def _append_block(
@@ -259,7 +263,8 @@ def _load_meta() -> dict[str, Any]:
         return {}
     try:
         return json.loads(_META_FILE.read_text(encoding="utf-8"))
-    except Exception:
+    except Exception as exc:
+        logger.warning("persistent_context_meta read failed: %s — returning empty metadata", exc)
         return {}
 
 
@@ -268,8 +273,8 @@ def _save_meta(data: dict[str, Any]) -> None:
     try:
         _META_FILE.parent.mkdir(parents=True, exist_ok=True)
         _META_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("persistent_context_meta write failed: %s — session tracking lost", exc)
 
 
 # ---------------------------------------------------------------------------
@@ -382,8 +387,8 @@ def mark_session_extracted(session_id: str) -> None:
         if "last_extraction_at" not in meta:
             meta["last_extraction_at"] = datetime.now(timezone.utc).isoformat()
         _save_meta(meta)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("mark_session_extracted failed: %s — duplicate extraction possible", exc)
 
 
 def get_metadata() -> dict[str, Any]:

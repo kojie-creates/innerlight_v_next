@@ -142,6 +142,8 @@ This file is the primary navigation catalog for the wiki. The LLM reads it at th
 - [Governance in the Project](queries/governance-in-the-project.md) — 2026-04-05 | How governance shows across work routing, role chain, and execution boundaries
 - [What Are Entities](queries/what-are-entities.md) — 2026-04-05 | Definition, current state, and candidates for entity pages
 - [Project Status](queries/project-status-2026-04-05.md) — 2026-04-05 | Current status: architecture, wiki, and governance (WQ-111 through WQ-115)
+- [Governance Implementation Progress](queries/governance-implementation-2026-04-07.md) — 2026-04-07 | 8 construction gate tickets (WQ-168–175): source artifact classes, authority tracking, provenance, source references
+- [Project Status](queries/project-status-2026-04-07.md) — 2026-04-07 | Full session status: 26 tickets, 882 tests, enforcement + observability + distribution closed
 
 ---
 

@@ -544,6 +544,25 @@ def profile_resolver(slug: str) -> dict[str, Any] | None:
     if not _is_build_ready_profile_payload(cache_payload):
         return None
 
+    # If payload carries candidate_state fields, validate through construction gate
+    if cache_payload.get("candidate_admissibility"):  # type: ignore[union-attr]
+        from ..admissibility.construction_gates import CandidateConstructionGate
+
+        gate_result = CandidateConstructionGate().validate(cache_payload)  # type: ignore[arg-type]
+        if not gate_result.ok:
+            logger.warning(
+                "CandidateConstructionGate rejected %s: %s — %s",
+                slug,
+                gate_result.failure_type,
+                gate_result.detail,
+            )
+            return None
+    else:
+        logger.debug(
+            "Construction gate validation skipped for %s — payload lacks candidate_admissibility",
+            slug,
+        )
+
     # Always materialize — domain adaptation requires a fresh build when
     # an API key is available. This is a build-time operation (contract §5.3)
     # and the cost of re-materializing is low.
