@@ -153,10 +153,23 @@ class InnerLightMCPServer:
         env["INNERLIGHT_SURFACE"] = env.get("INNERLIGHT_SURFACE", "mcp")
         env["INNERLIGHT_DELIVERY_MODE"] = "visible_path"
 
-        # Ensure API keys propagate to subprocess for domain adaptation.
-        for _propagate_key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY"):
-            if _propagate_key in os.environ and _propagate_key not in env:
-                env[_propagate_key] = os.environ[_propagate_key]
+        # Load API keys from .env into subprocess env for domain adaptation.
+        # os.environ.copy() may not have them if the MCP server's shell
+        # didn't export them — load directly from .env as fallback.
+        for _env_file in [
+            self.runtime_root / ".env",
+            self.runtime_root / "server" / ".env",
+            _PROJECT_ROOT / ".env",
+        ]:
+            if _env_file.is_file():
+                for _line in _env_file.read_text(encoding="utf-8").splitlines():
+                    _line = _line.strip()
+                    if _line and not _line.startswith("#") and "=" in _line:
+                        _k, _, _v = _line.partition("=")
+                        _k, _v = _k.strip(), _v.strip()
+                        if _k and _k not in env:
+                            env[_k] = _v
+                break
 
         cmd = [sys.executable, str(bootstrap)]
         if resolved_host:
