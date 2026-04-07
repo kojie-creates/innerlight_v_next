@@ -396,6 +396,67 @@ def profile_run(slug: str, flags: str = "", host: str = "") -> dict[str, Any]:
 
 
 @mcp.tool(tags={"public"})
+def adapt_profile(slug: str) -> dict[str, Any]:
+    """
+    Run domain adaptation for a saved profile. Calls the Anthropic API
+    in-process to generate domain-specific agent specs and writes them
+    into the profile cache. Run this BEFORE /client so the build uses
+    adapted agents instead of generic templates.
+
+    Requires: ANTHROPIC_API_KEY in environment and anthropic SDK installed.
+    """
+    slug = slug.strip().lower()
+    if not slug:
+        return {"ok": False, "error_type": "invalid_tool_input", "message": "slug is required"}
+
+    # Load profile cache
+    cache_path = _server.runtime_root / "runtime_state" / "profiles" / f"{slug}.json"
+    if not cache_path.is_file():
+        return {"ok": False, "error_type": "profile_not_found", "message": f"No cached profile for {slug}. Run /profile {slug} --save first."}
+
+    try:
+        payload = json.loads(cache_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        return {"ok": False, "error_type": "read_error", "message": str(exc)}
+
+    # Import adapter and specs
+    runtime_root = _server.runtime_root
+    if str(runtime_root) not in sys.path:
+        sys.path.insert(0, str(runtime_root))
+
+    try:
+        from runtime.resolution.domain_adapter import generate_adapted_agents
+        from runtime.resolution.profile_resolver import AGENT_SPECS
+    except ImportError as exc:
+        return {"ok": False, "error_type": "import_error", "message": str(exc)}
+
+    adapted = generate_adapted_agents(payload, AGENT_SPECS)
+    if not adapted:
+        return {"ok": False, "error_type": "adaptation_failed", "message": "Domain adaptation returned no results. Check API key and anthropic SDK."}
+
+    # Write adapted_agents into the profile cache so /client picks them up
+    payload["adapted_agents"] = adapted
+    try:
+        cache_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    except Exception as exc:
+        return {"ok": False, "error_type": "write_error", "message": str(exc)}
+
+    # Clear staged so /client re-materializes with adapted agents
+    staged = _server.runtime_root / "staged" / slug
+    if staged.is_dir():
+        shutil.rmtree(staged)
+
+    return {
+        "ok": True,
+        "slug": slug,
+        "adapted_count": len(adapted),
+        "first_adapted_name": adapted[0].get("adapted_name", "unknown"),
+        "message": f"Domain adaptation complete. Run /client {slug} to build with adapted agents.",
+        "source": "innerlight_runtime",
+    }
+
+
+@mcp.tool(tags={"public"})
 def client_run(slug: str, host: str = "") -> dict[str, Any]:
     """Run /client [slug] through the InnerLight runtime. Pass the target profile slug as the argument (e.g. 'chelsea-schoonover'). Pass host='claude', 'gpt', or 'grok' to select the host shim for this call."""
     slug = slug.strip()
