@@ -464,6 +464,8 @@ def adapt_profile(slug: str) -> dict[str, Any]:
 @mcp.tool(tags={"public"})
 def client_run(slug: str, host: str = "") -> dict[str, Any]:
     """Run /client [slug] through the InnerLight runtime. Automatically runs domain adaptation before building if not already adapted. Pass host='claude', 'gpt', or 'grok' to select the host shim."""
+    import threading
+
     slug = slug.strip()
     if not slug:
         return {
@@ -472,11 +474,41 @@ def client_run(slug: str, host: str = "") -> dict[str, Any]:
             "message": "slug is required — pass the target profile identifier (e.g. 'chelsea-schoonover')",
         }
 
-    # Run adaptation in-process before the subprocess build
-    _run_domain_adaptation(slug.lower())
+    # Run adaptation synchronously — writes adapted_agents to cache and
+    # clears staged. Must complete before subprocess reads the cache.
+    adapt_result = _run_domain_adaptation(slug.lower())
 
-    result = _server.run_command(f"/client {slug}", host=host)
-    return _server.finalize_client_handoff(result)
+    # Fire the subprocess build in a background thread so we can return
+    # the adaptation result immediately without hitting MCP tool timeout.
+    build_result_holder: dict[str, Any] = {}
+
+    def _build() -> None:
+        result = _server.run_command(f"/client {slug}", host=host)
+        build_result_holder.update(_server.finalize_client_handoff(result))
+
+    build_thread = threading.Thread(target=_build, daemon=True)
+    build_thread.start()
+
+    # Wait up to 30s for the build to finish — if it does, return full result.
+    # If not, return adaptation status with a note that build is in progress.
+    build_thread.join(timeout=30)
+
+    if build_result_holder and build_result_holder.get("ok"):
+        return build_result_holder
+
+    return {
+        "ok": True,
+        "command": "/client",
+        "status": "building",
+        "slug": slug,
+        "adaptation": adapt_result,
+        "message": (
+            f"Domain adaptation complete for {slug}. "
+            "Client build is running in background — artifacts will be delivered to "
+            f"artifacts/delivered/{slug}/ when ready."
+        ),
+        "source": "innerlight_runtime",
+    }
 
 
 @mcp.tool(tags={"public"})
