@@ -2434,3 +2434,41 @@
   - Format must match the established pattern from george/01_spec_architect.md through 07_rails_keeper.md
   - Do not change the delivery path — files remain in `artifacts/delivered/[slug]/agent_prompts/`
   - Existing `/client` build contract stages 1, 2, 4–8 are unchanged
+
+## WQ-167 — Domain-Adapted Agent Content Generation for /client Build
+
+- **date:** 2026-04-06
+- **status:** closed
+- **closed_date:** 2026-04-06
+- **resolution:** Domain adaptation contract written at `canonical/governance/domain_adaptation_contract.md` (10 sections). Defines adapted agent spec schema (9 fields), adaptation authority (model inference at build time via host adapter), rendering contract (mapping to Claude Code format per WQ-166), fallback contract (per-agent fallback to static AGENT_SPECS), and 8 quality criteria. `profile_resolver.py` updated: `_resolve_agent_spec()` merges adapted specs over static specs by archetype match with schema validation (4+ principles, 4 starters). `_agent_prompt_text()` renders adapted specs with `## Operating Principles` section and domain-specific content. `_materialize_cached_profile()` reads `payload.get("adapted_agents")` from upstream MCP/host adapter. Partial adaptation supported — each agent independently falls back to static if its adaptation is missing or invalid. All 4 QA checks pass: static fallback, adapted merge, adapted rendering, partial fallback. The MCP `/client` command or host adapter populates `adapted_agents` via model inference before calling the resolver. QA PASS. Truth-cleared 2026-04-06.
+- **priority:** P1
+- **signal:** structural_design
+- **primary_owner:** Architect
+- **supporting_roles:**
+  - Engineering
+  - QA Tester
+- **source:** Product gap — `/client` produces agents with generic archetype names, descriptions, instructions, and conversation starters. Handcrafted agents (e.g., lisa_pizzoni/) demonstrate significantly higher quality: domain-specific humanized names ("The Framework Architect" vs "The System Architect"), domain-grounded instructions ("Think like a constitutional designer who works in Indigenous legal systems"), profession-specific operating principles, and conversation starters tailored to the client's actual work. The static `AGENT_SPECS` in `profile_resolver.py` cannot produce this level of adaptation.
+- **admissibility_basis:** WQ-166 resolved the format gap (Claude Code subagent structure). This ticket resolves the content gap — the generated agents must be domain-adapted, not generically templated. Evidence: comparison of `.claude/agents/lisa_pizzoni/01_framework_architect.md` (handcrafted, domain-specific) vs runtime output `01_weaver.md` (generic archetype template with client context appended).
+- **goal:**
+  - The `/client [slug]` build must produce 7 agent files where the name, description, instructions, operating principles, and conversation starters are adapted to the client's specific profession, domain, and context — not generic archetype templates with profile data appended.
+- **tasks:**
+  - Architect: define the domain adaptation contract — what fields must be adapted (name, description, instructions body, operating principles, conversation starters, boundaries) and what the adaptation authority is (the profile payload + archetype function, resolved by model inference at build time)
+  - Architect: specify the adaptation interface — how the host adapter or MCP command layer produces domain-adapted AGENT_SPECS before passing to the resolver
+  - Engineering: implement domain adaptation step in the `/client` build pipeline — the host adapter (claude/gpt/grok) generates domain-specific agent specs from the profile payload using model inference, then passes them to `_agent_prompt_text()` for formatting
+  - Engineering: ensure `_agent_prompt_text()` accepts domain-adapted specs (custom name, description, instructions, starters) while falling back to static AGENT_SPECS if adaptation is unavailable
+  - QA Tester: validate that `/client [slug]` produces agents with domain-specific content — names reference the client's domain, instructions reference their actual work, starters are grounded in real scenarios from the profile
+- **success_criteria:**
+  - Agent names are humanized and domain-specific (e.g., "The Framework Architect" not "The System Architect" for a governance architect)
+  - Agent descriptions reference the client's specific domain (e.g., "builds governance frameworks grounded in tikanga" not "Turns signal into structures")
+  - Instructions contain domain-specific operating principles (e.g., "Start from sovereignty, not compliance")
+  - Conversation starters reference the client's actual work, audience, and friction (e.g., "Help me design a data governance framework for an iwi authority" not "Help me turn this system into a clean external framework")
+  - Boundaries are contextual to the client's role ecosystem (e.g., "You do not design frameworks or run engagements" not generic archetype boundaries)
+  - Output still conforms to Claude Code subagent format (WQ-166)
+  - Fallback to static AGENT_SPECS if domain adaptation fails — never produce empty or broken agents
+- **constraints:**
+  - Domain adaptation must happen at the host adapter layer (model inference) — `profile_resolver.py` remains a formatter, not a generator
+  - Adaptation must use only the profile payload as input — no external lookups or web searches
+  - The 7 archetype functions (Weaver, Mystic, etc.) remain fixed — adaptation changes the surface expression, not the structural role
+  - Do not modify the archetype registry or signal-to-archetype mapping
+  - Format must remain WQ-166 compliant (YAML frontmatter + imperative body + conversation starters)
+- **stop_condition:** Stop if the adaptation requires changing the archetype registry, signal mapping, or introducing non-deterministic content that cannot be reproduced from the same profile payload.
