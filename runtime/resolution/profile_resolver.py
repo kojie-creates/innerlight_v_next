@@ -3,9 +3,15 @@ from __future__ import annotations
 from ..state.runtime_bootstrap import ensure_runtime_dirs
 
 import json
+import logging
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from .domain_adapter import generate_adapted_agents
+
+logger = logging.getLogger(__name__)
 
 
 RUNTIME_ROOT = Path(__file__).resolve().parents[2]
@@ -512,6 +518,17 @@ def _materialize_cached_profile(slug: str, payload: dict[str, Any]) -> Path:
     )
 
     adapted_agents: list[dict[str, Any]] | None = payload.get("adapted_agents")
+
+    # Domain adaptation: if no pre-supplied adapted_agents, attempt model
+    # inference per canonical/governance/domain_adaptation_contract.md section 5.
+    if not adapted_agents:
+        logger.info("Attempting domain adaptation for %s", slug)
+        adapted_agents = generate_adapted_agents(payload, AGENT_SPECS)
+        if adapted_agents:
+            logger.info("Domain adaptation succeeded for %s (%d agents)", slug, len(adapted_agents))
+        else:
+            logger.info("Domain adaptation unavailable for %s — using static specs", slug)
+
     for static_spec in AGENT_SPECS:
         spec = _resolve_agent_spec(static_spec, adapted_agents)
         (prompts_dir / spec["filename"]).write_text(
@@ -528,16 +545,47 @@ def profile_resolver(slug: str) -> dict[str, Any] | None:
         return None
 
     staged = STAGED_ROOT / slug
-    if not staged.exists():
-        staged = _materialize_cached_profile(slug, cache_payload)  # type: ignore[arg-type]
+    needs_materialize = not staged.exists()
 
-    required_paths = [
-        staged / "profile.json",
-        staged / "profession_os.md",
-        staged / "reflection.md",
-        staged / "agent_prompts",
-    ]
-    if not all(path.exists() for path in required_paths):
+    if not needs_materialize:
+        required_paths = [
+            staged / "profile.json",
+            staged / "profession_os.md",
+            staged / "reflection.md",
+            staged / "agent_prompts",
+        ]
+        if not all(path.exists() for path in required_paths):
+            needs_materialize = True
+
+    # Re-materialize if adaptation is now available but prompts are static.
+    # Detect by checking whether any existing prompt contains the adapted
+    # frontmatter pattern (adapted agents use domain-specific names that
+    # differ from the static AGENT_SPECS names).
+    if not needs_materialize and os.environ.get("ANTHROPIC_API_KEY", "").strip():
+        prompts_dir = staged / "agent_prompts"
+        if prompts_dir.is_dir():
+            static_names = {s["name"] for s in AGENT_SPECS}
+            any_adapted = False
+            for prompt_file in prompts_dir.glob("*.md"):
+                try:
+                    head = prompt_file.read_text(encoding="utf-8")[:500]
+                    # If the name: field doesn't match any static name, it's adapted
+                    for line in head.split("\n"):
+                        if line.startswith("name:"):
+                            kebab_name = line.split(":", 1)[1].strip()
+                            static_kebabs = {_to_kebab_case(n) for n in static_names}
+                            if kebab_name not in static_kebabs:
+                                any_adapted = True
+                                break
+                    if any_adapted:
+                        break
+                except Exception:
+                    continue
+            if not any_adapted:
+                logger.info("API key present but prompts are static — re-materializing %s", slug)
+                needs_materialize = True
+
+    if needs_materialize:
         staged = _materialize_cached_profile(slug, cache_payload)  # type: ignore[arg-type]
 
     return {
