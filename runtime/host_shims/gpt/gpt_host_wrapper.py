@@ -11,10 +11,13 @@ Purpose:
 """
 
 
+import logging
 import re
 import sys
 from pathlib import Path
 from typing import Callable
+
+logger = logging.getLogger(__name__)
 
 from ...entry.runtime_entrypoint_wired import (
     handle_user_turn_structured,
@@ -32,7 +35,8 @@ def _extract_delivery_bundle_path(output: str) -> Path | None:
     try:
         path = Path(match.group(1).strip()).expanduser().resolve()
         return path if path.exists() and path.is_file() else None
-    except Exception:
+    except Exception as exc:
+        logger.warning("gpt_host_wrapper: delivery bundle path extraction failed: %s", exc)
         return None
 
 
@@ -61,8 +65,9 @@ def _mark_successful_handoff(delivery_mode: str) -> None:
             "host_attachment",
             "download_link",
         }
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("gpt_host_wrapper: mark_successful_handoff failed: %s", exc)
+
 
 
 def _hybrid_artifact_handoff(bundle_path: Path) -> bool:
@@ -91,7 +96,8 @@ def _hybrid_artifact_handoff(bundle_path: Path) -> bool:
             return True
 
         return False
-    except Exception:
+    except Exception as exc:
+        logger.warning("gpt_host_wrapper: hybrid_artifact_handoff failed: %s", exc)
         return False
 
 
@@ -124,7 +130,8 @@ def process_user_turn(
                 handed_off = False
                 try:
                     handed_off = bool(artifact_handoff_handler(bundle_path))
-                except Exception:
+                except Exception as exc:
+                    logger.warning("gpt_host_wrapper: artifact_handoff_handler callback failed: %s", exc)
                     handed_off = False
 
                 if handed_off:

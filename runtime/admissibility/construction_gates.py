@@ -87,6 +87,11 @@ DISALLOWED_SOURCE_CLASS = "DISALLOWED_SOURCE_CLASS"
 # Non-authoritative marker failure constant — candidate_state_schema.md §6/§9 (WQ-169)
 MISSING_NON_AUTHORITATIVE_MARKER = "MISSING_NON_AUTHORITATIVE_MARKER"
 
+# Compression field failure constants — memory_event_schema.md §Optional Compression Fields (WQ-202)
+INVALID_COMPRESSION_MARKER = "INVALID_COMPRESSION_MARKER"
+MISSING_COMPRESSED_RANGE = "MISSING_COMPRESSED_RANGE"
+INVALID_COMPRESSED_RANGE = "INVALID_COMPRESSED_RANGE"
+
 # Formation input provenance failure constants — candidate_formation_admissibility.md §2 (WQ-170)
 MISSING_FORMATION_PROVENANCE = "MISSING_FORMATION_PROVENANCE"
 INCOMPLETE_PROVENANCE = "INCOMPLETE_PROVENANCE"
@@ -767,6 +772,65 @@ class MemoryEventConstructionGate:
                 missing_fields=missing_body,
                 detail=f"memory event missing required body fields: {missing_body}"
             )
+
+        # WQ-202: Optional compression fields validation
+        compression_marker = memory_event.get("compression_marker")
+        compressed_range = memory_event.get("compressed_range")
+
+        if compression_marker is not None or compressed_range is not None:
+            # Co-dependency: both must be present together
+            if compression_marker is not None and compressed_range is None:
+                return ConstructionResult(
+                    ok=False,
+                    failure_type=MISSING_COMPRESSED_RANGE,
+                    missing_fields=["compressed_range"],
+                    detail="compression_marker is present but compressed_range is missing — both must appear together"
+                )
+            if compressed_range is not None and compression_marker is None:
+                return ConstructionResult(
+                    ok=False,
+                    failure_type=MISSING_COMPRESSED_RANGE,
+                    missing_fields=["compression_marker"],
+                    detail="compressed_range is present but compression_marker is missing — both must appear together"
+                )
+
+            # Validate compression_marker value
+            if compression_marker != "summary":
+                return ConstructionResult(
+                    ok=False,
+                    failure_type=INVALID_COMPRESSION_MARKER,
+                    missing_fields=["compression_marker"],
+                    detail=f"compression_marker must be 'summary'; got '{compression_marker}'"
+                )
+
+            # Validate compressed_range structure
+            if not isinstance(compressed_range, dict):
+                return ConstructionResult(
+                    ok=False,
+                    failure_type=INVALID_COMPRESSED_RANGE,
+                    missing_fields=["compressed_range"],
+                    detail="compressed_range must be a dict"
+                )
+
+            range_start = compressed_range.get("start")
+            range_end = compressed_range.get("end")
+            source_count = compressed_range.get("source_count")
+
+            range_errors: List[str] = []
+            if not isinstance(range_start, str) or len(range_start) == 0:
+                range_errors.append("compressed_range.start")
+            if not isinstance(range_end, str) or len(range_end) == 0:
+                range_errors.append("compressed_range.end")
+            if not isinstance(source_count, int) or source_count < 1:
+                range_errors.append("compressed_range.source_count")
+
+            if range_errors:
+                return ConstructionResult(
+                    ok=False,
+                    failure_type=INVALID_COMPRESSED_RANGE,
+                    missing_fields=range_errors,
+                    detail=f"compressed_range has invalid or missing fields: {range_errors}"
+                )
 
         return ConstructionResult(ok=True)
 
