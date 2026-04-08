@@ -10,10 +10,13 @@ Goal:
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import sys
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
@@ -34,6 +37,7 @@ def main() -> int:
     try:
         from runtime.host_shims.gpt.gpt_host_wrapper import process_user_turn
     except Exception as exc:
+        logger.warning("gpt_handoff_validation_sweep: import failed: %s", exc)
         print("GPT HANDOFF VALIDATION SWEEP")
         print("RESULT: FAIL")
         print()
