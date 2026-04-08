@@ -134,9 +134,50 @@ def count() -> int:
     return len(_store)
 
 
+def _filter_compressed(store: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """WQ-203 — Exclude source events covered by a compressed summary.
+
+    For each summary event (compression_marker == "summary"), any non-summary
+    event whose 'when' falls within the summary's compressed_range is excluded.
+    Summaries themselves are always included.
+    """
+    # Collect compressed ranges from summaries
+    ranges: list[tuple[str, str]] = []
+    for e in store:
+        if e.get("compression_marker") == "summary":
+            cr = e.get("compressed_range")
+            if isinstance(cr, dict):
+                start = cr.get("start", "")
+                end = cr.get("end", "")
+                if start and end:
+                    ranges.append((start, end))
+
+    if not ranges:
+        return list(store)
+
+    result: list[dict[str, Any]] = []
+    for e in store:
+        if e.get("compression_marker") == "summary":
+            result.append(e)
+            continue
+        when = e.get("when", "")
+        excluded = False
+        for r_start, r_end in ranges:
+            if r_start <= when <= r_end:
+                excluded = True
+                break
+        if not excluded:
+            result.append(e)
+    return result
+
+
 def read_all(n: int = 20) -> list[dict[str, Any]]:
     """
     Return the N most recent memory events, most recent first.
+
+    WQ-203 — Compressed-range filtering (S3.4): when summary events exist,
+    source events that fall within a compressed range are excluded from the
+    return set. This is a read-path filter; _store is unchanged.
 
     Args:
         n: Maximum number of events to return. Defaults to 20.
@@ -144,7 +185,8 @@ def read_all(n: int = 20) -> list[dict[str, Any]]:
     Returns:
         A list of memory_event dicts, most recent first. Empty list if none recorded.
     """
-    return list(reversed(_store[-n:]))
+    filtered = _filter_compressed(_store)
+    return list(reversed(filtered[-n:]))
 
 
 def get_all_events() -> list[dict[str, Any]]:

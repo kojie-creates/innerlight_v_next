@@ -64,6 +64,40 @@ Memory events sit alongside — and are distinct from — the following layers:
 
 ---
 
+## Optional Compression Fields
+
+These fields are reserved for the session compression system (WQ-201). They are
+**optional** on all memory events. Normal (non-compressed) events do not carry them
+and remain fully valid without them.
+
+When present, both fields must appear together. A memory event must not carry
+`compression_marker` without `compressed_range`, or vice versa.
+
+These fields must not be set by normal event creation paths. Only the compression
+system (`compress_session`) may produce events that carry them.
+
+```yaml
+# Optional — present only on compression-produced summary events
+compression_marker: "summary"     # identifies this event as a compression product
+                                  # only valid value: "summary" (or absent/null)
+compressed_range:
+  start: ""                       # ISO 8601 timestamp — earliest source event
+  end: ""                         # ISO 8601 timestamp — latest source event
+  source_count: 0                 # int — number of source events compressed
+```
+
+| Field | Type | Required | Purpose |
+|---|---|---|---|
+| `compression_marker` | `str` | No (null for normal events) | Identifies event as a compression product. Only valid value: `"summary"` |
+| `compressed_range` | `object` | No (null for normal events) | Temporal span and source count of compressed window |
+| `compressed_range.start` | `str` (ISO 8601) | Yes (when `compressed_range` present) | Earliest source event timestamp |
+| `compressed_range.end` | `str` (ISO 8601) | Yes (when `compressed_range` present) | Latest source event timestamp |
+| `compressed_range.source_count` | `int` | Yes (when `compressed_range` present) | Number of source events compressed |
+
+Relates to: `canonical/governance/session_compression_contract.md` (WQ-201)
+
+---
+
 ## Constraints
 
 - Do not introduce emotion into schema fields
@@ -71,3 +105,4 @@ Memory events sit alongside — and are distinct from — the following layers:
 - Do not treat this as a logging system
 - Do not modify existing command output schemas
 - No retrieval system required at initial implementation; append-only
+- Compression fields (`compression_marker`, `compressed_range`) are reserved for the compression system only

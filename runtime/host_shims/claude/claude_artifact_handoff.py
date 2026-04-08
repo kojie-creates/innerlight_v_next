@@ -14,9 +14,12 @@ Claude-specific handoff rules:
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Callable
 import re
+
+logger = logging.getLogger(__name__)
 
 
 _ATTACHMENT_BLOCKED_STAGE = "blocked_stage: artifact_handoff"
@@ -123,7 +126,8 @@ def finalize_client_handoff(
     handed_off = False
     try:
         handed_off = bool(artifact_handoff_handler(bundle_path))
-    except Exception:
+    except Exception as exc:
+        logger.warning("claude_artifact_handoff: finalize_client_handoff failed: %s", exc)
         handed_off = False
 
     if not handed_off:

@@ -1,6 +1,29 @@
 from __future__ import annotations
 
+import logging
+import os
 from typing import Any
+
+
+MAX_ORCHESTRATION_ITERATIONS = int(
+    os.environ.get("INNERLIGHT_MAX_ORCHESTRATION_ITERATIONS", "10")
+)
+
+_logger = logging.getLogger(__name__)
+
+
+class OrchestrationIterationLimitError(RuntimeError):
+    """Raised when the orchestration iteration limit is exceeded."""
+
+    def __init__(self, iteration_count: int, chain_path: list[str]) -> None:
+        self.iteration_count = iteration_count
+        self.chain_path = list(chain_path)
+        path_display = " -> ".join(chain_path) if chain_path else "(empty)"
+        super().__init__(
+            f"ORCHESTRATION_ITERATION_LIMIT: iteration_count={iteration_count} "
+            f"reached limit={MAX_ORCHESTRATION_ITERATIONS}. "
+            f"Chain path: {path_display}"
+        )
 
 
 PROCESS_AGENTS = [
@@ -50,17 +73,44 @@ def derive_active_agents_from_delta(
     *,
     delta_packet: dict[str, object] | None = None,
     diagnostics_available: bool = True,
+    iteration_count: int = 0,
+    chain_path: list[str] | None = None,
 ) -> dict[str, object]:
+    """Derive active agents from a delta packet.
+
+    Parameters
+    ----------
+    iteration_count:
+        Number of orchestration iterations already completed. Incremented on
+        each call. When it reaches MAX_ORCHESTRATION_ITERATIONS, an
+        OrchestrationIterationLimitError is raised.
+    chain_path:
+        List of owner names traversed so far, used for diagnostics on limit hit.
+    """
+    chain_path = list(chain_path or [])
+
+    if iteration_count >= MAX_ORCHESTRATION_ITERATIONS:
+        _logger.error(
+            "ORCHESTRATION_ITERATION_LIMIT: iteration_count=%d limit=%d chain_path=%s",
+            iteration_count,
+            MAX_ORCHESTRATION_ITERATIONS,
+            " -> ".join(chain_path) if chain_path else "(empty)",
+        )
+        raise OrchestrationIterationLimitError(iteration_count, chain_path)
+
     process_agents = list(PROCESS_AGENTS)
 
     if not diagnostics_available:
-        return _base_activation_payload(
+        result = _base_activation_payload(
             process_agents=process_agents,
             active_agents=["Kernel Observer"],
             active_owner="Kernel Observer",
             trigger="missing_diagnostics",
             delta="visibility_only",
         )
+        result["iteration_count"] = iteration_count + 1
+        result["chain_path"] = chain_path + ["Kernel Observer"]
+        return result
 
     delta_packet = dict(delta_packet or {})
     owner = str(delta_packet.get("owner") or "").strip()
@@ -81,7 +131,7 @@ def derive_active_agents_from_delta(
     if owner and owner not in {"none", "Router / Dispatcher", "Kernel Observer"}:
         active.append(owner)
 
-    return _base_activation_payload(
+    result = _base_activation_payload(
         process_agents=process_agents,
         active_agents=active,
         active_owner=owner or "none",
@@ -94,6 +144,9 @@ def derive_active_agents_from_delta(
         target_slug=target_slug,
         missing_inputs=missing_inputs,
     )
+    result["iteration_count"] = iteration_count + 1
+    result["chain_path"] = chain_path + [owner or "none"]
+    return result
 
 
 def derive_active_agents(**_: Any) -> dict[str, object]:

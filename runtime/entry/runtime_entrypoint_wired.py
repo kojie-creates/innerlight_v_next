@@ -34,7 +34,8 @@ from ..resolution.profile_resolver import profile_resolver
 from .execution_proof import run_execution_proof
 from ..diagnostics.regression_tracker import RegressionTracker
 from .hook_dispatcher import fire_pre_model_hook, fire_post_turn_hook
-from ..memory.memory_store import count as _mem_count, session_events as _mem_session_events
+from ..memory.memory_store import count as _mem_count, session_events as _mem_session_events, append as _mem_append, get_all_events as _mem_get_all_events
+from ..memory.compression import compress_session as _compress_session
 from ..memory.memory_access import bounded_query as _mem_bounded_query
 from ..memory.memory_retrieval import query as _mem_query
 from ..memory.persistent_context import (
@@ -45,6 +46,8 @@ from ..memory.persistent_context import (
     _CONTEXT_FILE as _pc_context_file,
 )
 from ..diagnostics.environment_parity import EnvironmentParity, ParityResult
+from ..diagnostics.causal_trace import TraceEmitter, INGRESS_EVENT, RECOVERY_ACTION
+from ..diagnostics.orchestrator_recovery import recover as _recover_from_failure
 
 @dataclass
 class TurnResult:
@@ -1140,6 +1143,14 @@ def _render_trace() -> str:
         str(handoff_packet.get("artifacts_state") or "none").strip() or "none"
     )
 
+    # WQ-198 — Causal trace section
+    causal_events = _trace_emitter.get_trace()
+    causal_event_count = len(causal_events)
+    first_failure = _trace_emitter.get_first_failure()
+    causal_first_failure = "none"
+    if first_failure is not None:
+        causal_first_failure = f"seq={first_failure.sequence} type={first_failure.event_type} cause={first_failure.cause}"
+
     return (
         "command: /trace\n"
         "status: executed\n\n"
@@ -1155,7 +1166,10 @@ def _render_trace() -> str:
         f"- active_owner: {active_owner}\n\n"
         "Delivery routing state\n"
         f"- delivery_mode: {delivery_mode}\n"
-        f"- artifacts_state: {artifacts_state}\n"
+        f"- artifacts_state: {artifacts_state}\n\n"
+        "Causal trace\n"
+        f"- event_count: {causal_event_count}\n"
+        f"- first_failure: {causal_first_failure}\n"
     )
 
 
@@ -1352,6 +1366,9 @@ router = HostRouter(
     profile_resolver=profile_resolver,
 )
 
+# WQ-198 — Causal trace emitter (in-memory, per-turn).
+_trace_emitter = TraceEmitter()
+
 # WQ-145 — Execution boundary gate (bind point 1.3).
 # Wraps registered handlers with execution proof enforcement.
 # Does not modify host_router.py or admissibility_gate.py.
@@ -1363,6 +1380,15 @@ install_execution_boundary(router)
 # Does not modify host_router.py or admissibility_gate.py.
 from runtime.admissibility.delivery_artifact_gate import install_delivery_gate
 install_delivery_gate(router)
+
+# WQ-203 — Session-start compression pass.
+# After module init (which triggers _load_store), compress if eligible.
+try:
+    _start_summaries = _compress_session(_mem_get_all_events())
+    for _s in _start_summaries:
+        _mem_append(_s)
+except Exception as _exc:
+    logger.warning("runtime_entrypoint_wired: session-start compression failed: %s", _exc)
 
 # WQ-073 — Register session-end extraction as a process-exit handler.
 # Handles the implicit termination boundary (process close / host shutdown).
@@ -1377,7 +1403,8 @@ import atexit as _atexit
 
 
 def _session_end_with_extraction() -> None:
-    """WQ-085 — Extract current-session memory events as facts before session-end marking."""
+    """WQ-085 — Extract current-session memory events as facts before session-end marking.
+    WQ-203 — Run compression pass after extraction, before process exit."""
     try:
         events = _mem_session_events()
         facts = [
@@ -1389,6 +1416,14 @@ def _session_end_with_extraction() -> None:
         logger.warning("runtime_entrypoint_wired: session event retrieval failed: %s", exc)
         facts = None
     handle_session_end(facts=facts or None)
+
+    # WQ-203 — Session-end compression pass (after extraction).
+    try:
+        end_summaries = _compress_session(_mem_get_all_events())
+        for s in end_summaries:
+            _mem_append(s)
+    except Exception as exc:
+        logger.warning("runtime_entrypoint_wired: session-end compression failed: %s", exc)
 
 
 _atexit.register(_session_end_with_extraction)
@@ -1608,6 +1643,17 @@ def handle_user_turn(
         # Also store deployment_default so policy can reference it per-turn.
         router.runtime_health_state["deployment_default_provider"] = deployment_default or "host_unspecified"
 
+    # WQ-198 — Reset causal trace at turn start; emit ingress event.
+    _trace_emitter.reset()
+    _trace_emitter.emit(
+        INGRESS_EVENT,
+        "entrypoint",
+        {"ingress_surface": resolved_surface, "raw_input_length": len(raw_user_input), "batch_mode": False},
+        {"resolved_host": resolved_host or "host_unspecified", "deployment_default": deployment_default or "host_unspecified"},
+        "pass",
+        turn_number=getattr(router.app_state, "turn_number", 0),
+    )
+
     parts = _split_batch(raw_user_input)
     outputs: list[str] = []
     batch_mode = len(parts) > 1
@@ -1682,6 +1728,21 @@ def handle_user_turn(
             )
         if text:
             outputs.append(text)
+
+    # WQ-199 — Orchestrator recovery: if any trace failure, run state machine.
+    _first_failure = _trace_emitter.get_first_failure()
+    if _first_failure is not None:
+        _recovery_result = _recover_from_failure(_first_failure, retry_count=0)
+        _trace_emitter.emit(
+            RECOVERY_ACTION,
+            "orchestrator_recovery",
+            {"failure_trace_id": _first_failure.trace_id, "failure_cause": _first_failure.cause or "unknown"},
+            {"terminal_state": _recovery_result.terminal_state.value, "action_detail": _recovery_result.action_detail},
+            _recovery_result.terminal_state.value,
+            cause=_first_failure.cause,
+            turn_number=_first_failure.turn_number,
+        )
+
     return "\n\n".join(outputs).rstrip() + ("\n" if outputs else "")
 
 
