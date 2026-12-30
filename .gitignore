@@ -12,3 +12,4 @@ artifacts/delivered/
 staged/
 
 node_modules/
+.env
